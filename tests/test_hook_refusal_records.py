@@ -230,6 +230,60 @@ def test_the_project_settings_refusal_is_not_recorded(project: Path) -> None:
     assert _lines(project) == []
 
 
+@pytest.mark.skipif(
+    hasattr(os, "geteuid") and os.geteuid() == 0,
+    reason="root reads a file of mode 000",
+)
+def test_an_r407_refusal_is_a_rejected_record_in_the_chain(project: Path) -> None:
+    """A checkpoint key the hook cannot read leaves it unable to read the
+    data a persist call would store: it blocks with R407, and the refusal
+    is a rejected record in the chain."""
+    key = project / ".git" / "acs" / "checkpoints" / "key"
+    key.parent.mkdir(parents=True)
+    key.write_text("0" * 64)
+    key.chmod(0)
+    try:
+        todo = _call("TodoWrite", {"todos": [{"content": "x"}]}, "toolu_11")
+        result = _run(PRE, project, todo)
+    finally:
+        key.chmod(0o600)
+    assert result.returncode == 2
+    assert result.stderr.startswith(
+        "R407 SAFETY_CHECK_FAILED: cannot read the data TodoWrite would store"
+    ), result.stderr
+    (record,) = _lines(project)
+    assert problems(record) == [], record
+    assert (record["status"], record["code"], record["capability"]) == (
+        "rejected",
+        "R407",
+        "persist",
+    )
+    assert record["call_id"] == "toolu_11"
+    verified = _verify(project)
+    assert verified.returncode == 0, verified.stdout + verified.stderr
+
+
+def test_a_records_guard_refusal_names_mutate(project: Path) -> None:
+    """A Write that names the checkpoint marker is refused with F504 before
+    any marker is used, and recorded with the capability mutate."""
+    marker = _marker(project)
+    write = _call(
+        "Write", {"file_path": ".claude/checkpoint.ok", "content": "{}"}, "toolu_12"
+    )
+    result = _run(PRE, project, write)
+    assert result.returncode == 2
+    assert result.stderr.startswith("F504 CONSTRAINT_VIOLATED:"), result.stderr
+    assert marker.exists()
+    (record,) = _lines(project)
+    assert problems(record) == [], record
+    assert (record["status"], record["code"], record["capability"]) == (
+        "rejected",
+        "F504",
+        "mutate",
+    )
+    assert _verify(project).returncode == 0
+
+
 def test_a_gated_call_names_the_checkpoint_it_used(project: Path) -> None:
     """The line of a call that took a marker names the capability, the
     checkpoint id and the commit to restore, from the used marker the
