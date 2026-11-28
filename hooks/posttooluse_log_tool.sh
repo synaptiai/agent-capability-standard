@@ -35,8 +35,10 @@ case $- in *p*) ;; *) exec bash -p "$0" "$@" ;; esac
 #   - capability: the capability the pre-tool-use hook classified the call
 #     as, where it is known: "mutate" for a call that used a checkpoint
 #     marker (every call that takes one is a gated mutate), and, on a
-#     refusal, the class the hook had given the call when it refused it
-#     (none when it refused before classifying)
+#     refusal, the class the hook had given the call when it refused it:
+#     "persist" for a persist tool's data, "checkpoint" for a git stash
+#     create put to a person, "rollback" for a restore, "mutate" for any
+#     other gated call (none when it refused before classifying)
 #   - call_id: the call's tool_use_id, when the input names one
 #   - code: on a refusal, its code (F501, F502, F504 or R407)
 #   - details: {"event": the hook event ("PreToolUse" on a refusal),
