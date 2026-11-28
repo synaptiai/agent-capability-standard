@@ -73,7 +73,7 @@ Each step gives what happens, the expected result, and where the operator looks 
 Commands for step 4:
 
 ```bash
-jq -c 'select(.tool == "Write") | {timestamp, status, call_id}' .claude/audit.log
+jq -c 'select(.tool == "Write" and .status == "executed") | {timestamp, status, call_id, checkpoint_id: .details.checkpoint_id, commit: .details.commit}' .claude/audit.log
 ls .claude/checkpoints/used/ | grep -F ".<call_id>."
 jq -r .commit .claude/checkpoints/used/<checkpoint_id>.<call_id>.<suffix>
 ```

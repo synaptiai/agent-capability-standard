@@ -51,7 +51,11 @@ RESTORE_WORKTREE = "git restore --source=<commit> --worktree -- notes.txt"
 RESTORE_INDEX = "git restore --source=<commit>^2 --staged -- notes.txt"
 CHECK_RESTORED = "git diff --quiet <commit> -- notes.txt"
 VERIFY_LOG = "python tools/verify_audit_log.py"
-FIND_WRITE = "jq -c 'select(.tool == \"Write\") | {timestamp, status, call_id}' .claude/audit.log"
+FIND_WRITE = (
+    'jq -c \'select(.tool == "Write" and .status == "executed")'
+    " | {timestamp, status, call_id, checkpoint_id: .details.checkpoint_id,"
+    " commit: .details.commit}' .claude/audit.log"
+)
 FIND_MARKER = 'ls .claude/checkpoints/used/ | grep -F ".<call_id>."'
 READ_COMMIT = (
     "jq -r .commit .claude/checkpoints/used/<checkpoint_id>.<call_id>.<suffix>"
@@ -238,6 +242,9 @@ def test_an_approved_write_is_traced_to_its_checkpoint_and_undone(
     assert row["call_id"] == call_id
     assert row["status"] == "executed"
     assert row["timestamp"]
+    # The row alone gives the restore point.
+    assert row["checkpoint_id"] == commit
+    assert row["commit"] == commit
     found = _shell(project, FIND_MARKER.replace("<call_id>", call_id))
     assert found.returncode == 0, found.stderr
     (marker_name,) = found.stdout.splitlines()
