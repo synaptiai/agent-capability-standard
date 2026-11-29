@@ -145,7 +145,7 @@ const nextFig = () => ++fig;
         </section>
         {gi === 0 && (
           <Figure id={id('fig-requirements')} n={nextFig()} title={REQUIREMENTS_FIG_TITLE} caption={requirementsCaption()} kind="bar-list">
-            <ul class="bar-list" style={`--bar-words: ${Math.max(...reqs.map((c) => requirementWords(c).length))}ch`}>
+            <ul class="bar-list bar-list--long" style={`--bar-words: ${Math.max(...reqs.map((c) => requirementWords(c).length))}ch; --bar-label: ${Math.max(...reqs.map((c) => `§${c.n} ${c.title}`.length))}ch`}>
               {reqs.map((c) => (
                 <li class="bar-list__row">
                   <span class="bar-list__label">§{c.n} {c.title}</span>

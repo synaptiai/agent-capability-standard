@@ -25,7 +25,7 @@ export const STATUS_ANCHOR = 'status-of-domain-profiles';
 
 /** What a member §5.21.2 does not mark informative does once a host applies the profile (Standard 1.2.0 §5.21.3, §4.4.2, §5.20, §8.3, §11.6). */
 const ENFORCED_EFFECTS: Readonly<Record<string, string>> = {
-  trust_weights: 'Replace source weights where a host computes trust scores',
+  trust_weights: 'Replaces source weights where a host computes trust scores',
   risk_thresholds: 'Raises the flags of steps and calls: more need approval, or a person',
   checkpoint_policy: 'Raises requires_checkpoint for the capabilities it names',
   evidence_policy: 'A grounding policy: an ungrounded output fails, F505; one below minimum_confidence fails, F504',
