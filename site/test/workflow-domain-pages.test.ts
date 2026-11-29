@@ -81,7 +81,7 @@ describe('domain guide figures', () => {
     expect(c.required.filter((r) => r.present).map((r) => r.type)).toEqual(required.filter((t) => u.anchors.includes(t)));
   });
 
-  it('lists a proposed workflow\'s capabilities in the order the guide writes them', () => {
+  it('lists the capabilities a guide gives for a workflow in the order it writes them', () => {
     const text = repoText('docs/domains/audio/README.md');
     const block = text.slice(text.indexOf('### 1. Speech Recognition Pipeline'), text.indexOf('### 2.'));
     const ids = [...block.matchAll(/^- `([a-z_]+)`/gm)].map((m) => m[1]!);

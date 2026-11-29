@@ -2453,6 +2453,18 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   shell-like tool. The plugin's text readers (the
   records guard, the Bash classification, the send and audit skills'
   command hooks) are documented as advisory, not as the boundary.
+- Workflow catalogs for the vision, audio and multimodal domains,
+  `schemas/workflows/{vision,audio,multimodal}_workflows.yaml` (Standard
+  1.2.0 headers), with three workflows each: image classification, object
+  detection and visual quality inspection; speech recognition, audio
+  classification and audio quality assessment; image captioning, visual
+  question answering and cross-modal search. Each keeps its result with a
+  `persist` step that declares `requires_checkpoint`, after a `checkpoint`
+  step, and passes strict validation with and without its profile. The
+  three profiles no longer list `image_generation_review`,
+  `speaker_verification` or `text_to_image_generation`: each releases or
+  discloses data with a `send` step whose approver and destination are not
+  decided, and the domain guides say so.
 - Domain profiles (Standard 1.2.0 §5.21, RFC-0010): the core loads and
   checks them (`profile::Policy`), the validator and the executor apply
   them (raised flags, a person for `require_human` and `block_autonomous`
