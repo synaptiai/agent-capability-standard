@@ -1324,6 +1324,8 @@ def test_credential_variables_of_the_environment(
         "RAILS_MASTER_KEY",
         "AZURE_STORAGE_ACCOUNT_KEY",
         "DJANGO_SIGNINGKEY",
+        "MYSQL_PWD",
+        "DB_PWD",
     ],
 )
 def test_the_redactors_credential_names_are_unset(
@@ -1332,6 +1334,18 @@ def test_the_redactors_credential_names_are_unset(
     monkeypatch.setenv(name, "x")
     sandbox = _adapter(tmp_path).wrap_options(_options(project)).sandbox
     assert name in {e["name"] for e in sandbox["credentials"]["envVars"]}
+
+
+def test_the_working_directory_variables_are_kept(
+    tmp_path: Path, project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """PWD and OLDPWD are the working directories, not passwords."""
+    monkeypatch.setenv("PWD", str(project))
+    monkeypatch.setenv("OLDPWD", str(tmp_path))
+    sandbox = _adapter(tmp_path).wrap_options(_options(project)).sandbox
+    unset = {e["name"] for e in sandbox["credentials"]["envVars"]}
+    assert "PWD" not in unset
+    assert "OLDPWD" not in unset
 
 
 def test_a_linked_credential_directory(

@@ -103,10 +103,11 @@ CREDENTIAL_ENV_VARS: tuple[str, ...] = (
 )
 
 # A variable name that looks like a credential's: the redactor's credential
-# names among them (a passphrase, a signing, encryption, HMAC, master or
-# account key).
+# names among them (a passphrase, a password named PWD after `_`, a signing,
+# encryption, HMAC, master or account key). PWD and OLDPWD, the working
+# directories, do not match.
 CREDENTIAL_NAME = re.compile(
-    r"(?i)(TOKEN|SECRET|PASSW(OR)?D|PASSPHRASE|CREDENTIAL|"
+    r"(?i)(TOKEN|SECRET|PASSW(OR)?D|PASSPHRASE|_PWD(?![A-Z0-9])|CREDENTIAL|"
     r"(API|ACCESS|PRIVATE|SESSION|SIGNING|ENCRYPTION|HMAC|MASTER|ACCOUNT)_?KEY|"
     r"AUTH)"
 )
