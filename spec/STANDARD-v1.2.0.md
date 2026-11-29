@@ -161,14 +161,9 @@ output of a capability is the claim its step or call makes:
 
 F505 (`PROVENANCE_MISSING`) reports an output that breaks this section.
 Checking is opt-in (§5.20); where no grounding policy applies, this section
-is its producer's obligation.
-
-Grounding establishes that the producer had the evidence its anchors cite.
-It does not establish that the output's claims are true or follow from that
-evidence, or that an explanation describes the reasoning that produced a
-decision. The run's trace and action records (§6.4) are the account of what
-a run decided and did; an explanation that differs from them is wrong where
-it differs.
+is its producer's obligation. Grounding shows that the producer had the
+evidence, not that the claims follow from it; the trace and the action
+records (§6.4) are the account of a run.
 
 ### 3.2 Auditable Transforms
 Every transformation MUST be either:

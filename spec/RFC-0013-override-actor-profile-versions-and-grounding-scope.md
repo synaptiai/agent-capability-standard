@@ -192,14 +192,13 @@ as these rules require. It runs in CI.
 
 ### 7) The scope of grounding
 
-§3.1 gains a paragraph, and §5.20 a sentence that refers to it: grounding
-establishes that the producer had the evidence its anchors cite, and that
-an anchor to a workflow value cites what the step binds. It does not establish that the
-output's claims are true, that they follow from that evidence, or that an
-explanation describes the reasoning that produced a decision. The run's
-trace and action records are the account of what the run decided and did,
-and an explanation that differs from them is wrong where they differ.
-`spec/SECURITY.md` §1.3 and the `explain` skill state the same.
+§3.1 and §5.20 each gain a sentence: grounding shows that the producer
+had the evidence its anchors cite, not that the output's claims follow from
+it, and the run's trace and action records are the account of what the run
+decided and did. `spec/SECURITY.md` §1.3 and the `explain` skill say more:
+grounding does not show that an explanation describes the reasoning that
+produced a decision, and where an explanation differs from the records,
+the records are right.
 
 ### 8) §7.2 becomes informative; §7.3 says whom it binds
 
