@@ -1855,8 +1855,7 @@ class TestCheckProfileVersions:
         base_dir, head_dir = tmp_path / "base", tmp_path / "head"
         base_dir.mkdir()
         head_dir.mkdir()
-        base = self._base()
-        assert base["version"] == "2.0.0"
+        base = {**self._base(), "version": "2.0.0"}
         head = yaml.safe_load(self.PROFILE.read_text())
         if edit == "weights":
             key = next(iter(head["trust_weights"]))
