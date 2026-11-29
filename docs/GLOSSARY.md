@@ -256,9 +256,9 @@ A document of rules for one domain that tighten flags, checks, evidence, confide
 
 ### Identity Resolution
 Defining entities and resolving aliases across sources. Identity resolution:
-- Assigns unique IDs to entities
-- Scores alias confidence
-- Applies merge/split rules with hard constraints
+- Assigns unique IDs to entities (Standard §7.1)
+- Scores alias confidence, by a heuristic the host chooses (§7.2, informative)
+- Applies merge/split rules with hard constraints, which bind a host that merges or splits entity records (§7.3)
 
 ### Authority Trust Model
 A model for ranking sources by trustworthiness. The model supports:

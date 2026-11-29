@@ -330,6 +330,16 @@ evidence_anchors:
 - Acknowledge when topic is outside expertise
 - Do not oversimplify to the point of inaccuracy
 - Flag where explanation is incomplete
+- When explaining a decision a workflow or an agent made, describe what its
+  trace and action records show, and say where the explanation goes beyond
+  them
+
+**What grounding does not show.** A grounding check (Standard 1.2.0 §3.1,
+§5.20) establishes that this output's `evidence_anchors` cite evidence its
+producer had, not that the explanation's claims follow from that evidence
+or describe how the decision was actually made. The run's trace and action
+records are the account of what was decided and done; where an
+explanation differs from them, the records are right.
 
 ## Composition Patterns
 

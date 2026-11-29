@@ -278,21 +278,35 @@ def test_manual_override_records_no_secret() -> None:
 
 def test_manual_override_refusals() -> None:
     model = yaml.safe_load(TRUST.read_text(encoding="utf-8"))
+    alice = {"principal": "alice", "kind": "human"}
     anchors = [{"ref": "file:review.md", "kind": "file"}]
-    with pytest.raises(OverrideRefused, match="anchor"):
+    with pytest.raises(OverrideRefused, match="anchor") as refusal:
         manual_override(
             model,
             target="t",
             previous=0,
             value=1,
-            actor_identity=None,
+            actor_identity=alice,
             anchors=[],
             record=lambda r: None,
         )
+    assert refusal.value.reason == "no_anchor"
     off = {**model, "overrides": {**model["overrides"], "allow_manual_override": False}}
-    with pytest.raises(OverrideRefused, match="no manual override"):
+    with pytest.raises(OverrideRefused, match="no manual override") as refusal:
         manual_override(
             off,
+            target="t",
+            previous=0,
+            value=1,
+            actor_identity=alice,
+            anchors=anchors,
+            record=lambda r: None,
+        )
+    assert refusal.value.reason == "overrides_off"
+    # Every override names who made it; it is no longer recorded as "agent".
+    with pytest.raises(OverrideRefused) as refusal:
+        manual_override(
+            model,
             target="t",
             previous=0,
             value=1,
@@ -300,6 +314,19 @@ def test_manual_override_refusals() -> None:
             anchors=anchors,
             record=lambda r: None,
         )
+    assert refusal.value.reason == "no_actor"
+    # The shipped model lets only a person override.
+    with pytest.raises(OverrideRefused) as refusal:
+        manual_override(
+            model,
+            target="t",
+            previous=0,
+            value=1,
+            actor_identity={"principal": "planner", "kind": "agent"},
+            anchors=anchors,
+            record=lambda r: None,
+        )
+    assert refusal.value.reason == "person_required"
 
     def broken(record: dict[str, Any]) -> None:
         raise OSError("store offline")
@@ -310,24 +337,27 @@ def test_manual_override_refusals() -> None:
             target="t",
             previous=0,
             value=1,
-            actor_identity=None,
+            actor_identity=alice,
             anchors=anchors,
             record=broken,
         )
-    # Without audit_required, nothing is handed to record.
+    # Every override is recorded: a model that says otherwise is refused, at
+    # load and at the override, and nothing is handed to record.
     loose = {**model, "overrides": {**model["overrides"], "audit_required": False}}
-    assert (
+    with pytest.raises(OverrideRefused) as refusal:
+        TrustModel.from_mapping(loose)
+    assert refusal.value.reason == "invalid_model"
+    with pytest.raises(OverrideRefused) as refusal:
         manual_override(
             loose,
             target="t",
             previous=0,
             value=1,
-            actor_identity=None,
+            actor_identity=alice,
             anchors=anchors,
             record=broken,
-        )["status"]
-        == "executed"
-    )
+        )
+    assert refusal.value.reason == "invalid_model"
 
 
 def test_the_audit_skills_documented_line() -> None:

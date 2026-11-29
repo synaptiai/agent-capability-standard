@@ -81,6 +81,10 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   `approval="off"` for the earlier approval behaviour
   ([Python SDK tools](#upgrade-sdk-tools)). `strict_mode=False` needs
   `acknowledge_unenforced_checks=True` ([strict mode](#upgrade-strict-mode)).
+- Python SDK: `manual_override` refuses an override with no actor identity,
+  and under the shipped trust model one by an agent or a service; a trust
+  model with `overrides.requires_anchors: false`, `audit_required: false`
+  or an unknown member of `overrides` is refused when it loads ([overrides](#upgrade-overrides)).
 - Runs of 1.1 workflows can end differently. An approved step that fails has
   a `failed` record, with its code, from the moment it fails, also when its
   failure mode's rollback or checkpoint then fails (F503, F501) or finds no
@@ -91,6 +95,19 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   `failed` with code R402. A version-1 snapshot of a run in progress
   restores with the record members 1.2 adds
   ([failed record](#upgrade-failed-record), [snapshots](#upgrade-snapshots)).
+- The plugin's hooks need Claude Code 2.1.295 or later, the first version
+  that honours `onFailure: "block"`; an older one runs a call whose hook
+  failed or timed out. Set `disableSkillShellExecution`: no hook sees the
+  shell commands a skill's file embeds
+  ([requirements](#upgrade-claude-code)).
+- The hooks' and the Python Bash classifier's reading of shell text is
+  advisory. The security review of the safety layers fixed 130 confirmed
+  defects in five rounds and stopped at its cap without converging, about
+  20 new medium defects a round, many of them in reading shell text. The
+  review of the other layers (the binding and the TypeScript package, the
+  redactors, the SDK adapter) has not converged either. Rely on Claude
+  Code's strict sandbox as the boundary for Bash, not on the hooks'
+  reading of commands ([review](#upgrade-review-not-converged)).
 
 **Requirements.**
 
@@ -98,6 +115,13 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   are no longer supported. The extension's stable-ABI floor is 3.14.
 - Building from source needs Rust 1.88 or newer (was 1.86), because `sha2`
   0.11 requires it.
+- <a id="upgrade-claude-code"></a>The plugin's hooks need Claude Code 2.1.295 or later, the first
+  version that honours `onFailure: "block"`; an older one runs a call
+  whose hook failed or timed out. Set Claude Code's
+  `disableSkillShellExecution` in user or managed settings: no hook sees
+  the shell commands a skill's file embeds, and the plugin's own verify,
+  search and audit skills embed such commands
+  ([SECURITY.md §5.5](spec/SECURITY.md#decisions-on-the-host-gaps)).
 
 **Python SDK: tool calls and the adapter (Standard 1.2.0 §5.18).**
 
@@ -122,6 +146,21 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   enforced. The mode lets a call run without the checkpoint, prerequisite
   and internal checks it fails, which is outside class SL; the adapter logs
   a warning when it starts in it.
+- <a id="upgrade-overrides"></a>Python SDK, `grounded_agency.trust` (Standard 1.2.0 §8.4, RFC-0013):
+  `manual_override` and `TrustModel.manual_override` raise `OverrideRefused`
+  with `reason` `no_actor` when `actor_identity` is `None` or is not an
+  agent identity with a non-empty `principal` and a `kind` of `agent`,
+  `human` or `service` (it was recorded as actor `agent`), and with
+  `person_required` when the model's `overrides.requires_person` is true
+  and the actor is not `human`; the shipped
+  `schemas/authority_trust_model.yaml` sets it. Pass the identity of the
+  person who made the override, or set `requires_person: false` in your own
+  model. `TrustModel.from_mapping` and `manual_override` refuse a model
+  whose `overrides` sets `requires_anchors: false` or `audit_required:
+  false`, has a member other than `allow_manual_override`,
+  `requires_anchors`, `requires_person`, `audit_required` and `x-...`, or
+  gives one a value that is not a boolean (`invalid_model`): every override
+  that takes effect cites at least one anchor and is recorded first.
 - Python SDK, the Bash classifier (security round 5): a command the
   read-only list would let pass, `git stash create` and a recorded restore
   take the worst case where the program the shell finds for the first word
@@ -1219,6 +1258,19 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   pass outright. Remove the other link outside the session. The hook needs
   perl, or `find`, `awk` and a GNU or BSD `stat`, to count the links (R407
   without them, or when a directory of the records cannot be read).
+- <a id="upgrade-review-not-converged"></a>Plugin hooks and the safety layers (released with plugin 3.0.0): the
+  hooks' and the Python Bash classifier's reading of shell text is
+  advisory. Rounds 1 to 5 of the security review of the safety layers
+  confirmed 30, 17, 15, 18 and 21 new medium defects (130 confirmed
+  defects in all, every one fixed) and stopped at their cap without
+  converging; many were in reading shell text. The review of the layers
+  outside shell reading has not converged either: round 6, on the
+  Standard Agents binding and the TypeScript package, confirmed 3 new
+  medium defects, and the redactors, the SDK adapter's permission callback
+  and checkpoint recorder, and the hooks' handling of their own records
+  have had no round since round 5. Rely on Claude Code's strict sandbox as
+  the boundary for Bash
+  ([SECURITY.md §5.5](spec/SECURITY.md#55-hooks-and-the-safety-layer-class)).
 - <a id="upgrade-jq-marker"></a>Plugin hooks (released with plugin 3.0.0): the PreToolUse hook reads only
   Claude Code's JSON payload and needs `jq`; anything else is blocked with
   R407, as is a failure of the hook. The checkpoint marker is used up by the
@@ -1267,8 +1319,8 @@ that works with v2.0.0, each linked to its entry under Upgrading.
 - Plugin hooks, fail-closed fixes (released with plugin 3.0.0):
   - <a id="upgrade-every-tool"></a>The PreToolUse hook is registered for every tool (matcher `*`), with
     `onFailure: "block"` and a 30-second `timeout`, so a run that fails,
-    cannot start or times out blocks the call where Claude Code supports
-    that setting. A tool the SDK mapper maps to a capability that needs
+    cannot start or times out blocks the call from Claude Code 2.1.295
+    ([requirements](#upgrade-claude-code)). A tool the SDK mapper maps to a capability that needs
     neither a checkpoint nor approval (Read, Grep, Glob, WebFetch,
     TodoWrite, ...) still needs nothing; `Skill`, `Agent` and `Task` are
     `mutate` (a skill's embedded shell commands and a subagent's hooks and
@@ -2080,8 +2132,9 @@ that works with v2.0.0, each linked to its entry under Upgrading.
 
 ### Added
 - Standard 1.2.0 (Candidate Standard), `spec/STANDARD-v1.2.0.md`, with
-  capability ontology 2.2.0, accepted by RFC-0005 to RFC-0011 (RFC-0002
-  stays a Draft). Appendix D lists every change from 1.1.0 and
+  capability ontology 2.2.0, accepted by RFC-0005 to RFC-0011 (RFC-0002,
+  RFC-0012 and RFC-0013 are Drafts; the text carries RFC-0013's
+  amendments). Appendix D lists every change from 1.1.0 and
   `spec/CHANGELOG.md` summarises them; the entries below follow the RFCs.
   Ontology 2.2.0 is additive (§11.6, which now says how the ontology is
   versioned): every output contract declares `confidence`,
@@ -2461,6 +2514,30 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   shell-like tool. The plugin's text readers (the
   records guard, the Bash classification, the send and audit skills'
   command hooks) are documented as advisory, not as the boundary.
+- Standard 1.2.0, override actors, profile versions and the scope of
+  grounding
+  ([RFC-0013](spec/RFC-0013-override-actor-profile-versions-and-grounding-scope.md),
+  a Draft whose amendments bind once it is Accepted; #162, #163, #164,
+  #150): the text of §3.1, §5.20, §5.21.2, §7.2, §7.3, §8.4, §10.3 and
+  D.9. Every manual override names its actor
+  identity, cites evidence and is recorded before it takes effect; `overrides` gains
+  `requires_person` and is closed; override vectors
+  (`tests/conformance/trust/override.json`) run against
+  `grounded_agency/trust.py` and the TypeScript package's new `trust`
+  module (`manualOverride`, `checkOverrides`). A profile's version rises
+  MAJOR for a change to `trust_weights` or a loosened rule, MINOR for any
+  other change with effect (`standard` and `ontology` included) and PATCH
+  for informative members, and
+  `tools/check_profile_versions.py`, a step of the Validate YAML schemas CI
+  job, compares each shipped profile with the latest release. Grounding is
+  stated to establish that a producer had the evidence it cites, not that
+  its claims follow from it (also in `spec/SECURITY.md` §1.3 and the
+  `explain` skill). §7.2 is informative, and §7.3 binds a host that merges
+  or splits entity records. `tools/validate_canonical_schemas.py` checks
+  the trust model's `overrides`.
+- Standard 1.2.0 §12.4 keys a conformance claim to the component that makes
+  it (a validator's level, class SL or class EX) and points at the
+  adoption guide, `docs/guides/ADOPTION.md` (#175).
 - Domain profiles (Standard 1.2.0 §5.21, RFC-0010): the core loads and
   checks them (`profile::Policy`), the validator and the executor apply
   them (raised flags, a person for `require_human` and `block_autonomous`
@@ -2985,6 +3062,12 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   - **A new file in the records directory.** An Edit or a Write through a link to the audit records' directory, naming a file not yet there, was allowed on macOS: BSD `readlink -f` fails when the last part of the path does not exist. The audit and send skills now resolve the directory and keep the name.
   - **A path into the records asked instead of refused.** Under bash 3.2, the records guard's path resolution joined the rest of a path into one word after following a link, so `touch ./deep/../notes/todo.md` (where `deep` links to `notes` and `notes/todo.md` to the records) was asked for approval rather than refused. The rest of the path is now copied part by part.
   - **The wrong file followed.** A link whose target ends in a line break was read as its target without that line break, because BSD `readlink` prints no extra line break after such a target. The hooks and the persist skill now read a link's target with perl where perl is installed.
+- The rollback skill's command hook ran `git rev-parse` with no time
+  bound, so a repository whose configuration includes a FIFO or
+  `/dev/ptmx` held it until its 30-second timeout. It now runs git as the
+  plugin's hooks do, for at most 5 seconds with no object fetched, and
+  refuses the restore (F503) when git does not answer, saying that git
+  did not answer (#145).
 - Python SDK: the I-JSON checks of a capability output and of a call's or a
   binding's arguments built each child's whole path when its parent was
   read, so a long member name above a wide array cost the name's length
