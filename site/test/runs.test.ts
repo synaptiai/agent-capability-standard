@@ -7,7 +7,7 @@
 import { readFileSync } from 'node:fs';
 import { slug } from 'github-slugger';
 import { describe, expect, it } from 'vitest';
-import { assertMeasured, reportLines, standardUrlFrom, summarise } from '../scripts/check-runs.mjs';
+import { assertMeasured, nearAnnotation, nearLines, reportLines, standardUrlFrom, summarise } from '../scripts/check-runs.mjs';
 import { loadVersions } from '../src/data/versions';
 import { currentStandardText } from '../src/lib/spec-figures';
 import {
@@ -19,11 +19,14 @@ import {
   measureRuns,
   pageMatches,
   RUN_LIMIT_VH,
+  RUN_MARGIN_PX,
   RUN_VIEWPORT,
+  runHeadings,
+  type Heading,
   type PageGeometry,
 } from '../src/lib/runs';
 
-const fixture = JSON.parse(readFileSync('test/fixtures/runs-page.json', 'utf8')) as { geometry: PageGeometry };
+const fixture = JSON.parse(readFileSync('test/fixtures/runs-page.json', 'utf8')) as { geometry: PageGeometry; headings: Heading[] };
 
 /**
  * `text` with its HTML comments cut out, read once from left to right: a
@@ -100,6 +103,19 @@ describe('measureRuns on the fixture page', () => {
     ]);
   });
 
+  it('names the headings each run starts and ends under', () => {
+    // Run 100..1100 starts above every heading; 1400..6200 starts at #notes
+    // (a heading at the run's top counts) and ends under #after (4050);
+    // 6300..8450 starts under #after and ends under #short (8050).
+    expect(runs.map((r) => runHeadings(r, fixture.headings))).toEqual([
+      { from: null, to: null },
+      { from: 'notes', to: 'after' },
+      { from: 'after', to: 'short' },
+    ]);
+    // A heading exactly at the run's bottom opens the next section, not this one.
+    expect(runHeadings({ top: 1400, bottom: 3450 }, fixture.headings)).toEqual({ from: 'notes', to: 'notes' });
+  });
+
   it('treats a page with no figure as one run', () => {
     const r = measureRuns({ body: { top: 10, bottom: 20 }, figures: [], exempt: [] });
     expect(r.map((x) => x.height)).toEqual([10]);
@@ -156,11 +172,17 @@ describe('exempt runs and scope', () => {
       'structured-output:b',
       'budget-enforcement:b',
       'evidence-anchors:b',
+      // Each a single fence (Creating Checkpoints) or a fence with a
+      // one-line lead-in (Consuming Checkpoints).
+      'creating-checkpoints:b',
+      'consuming-checkpoints:b',
       'validation:b',
       'troubleshooting:b',
       'api-reference:b',
     ]);
     // Added at integration: rollback's Intent.
+    // WORKFLOW_PATTERNS' skill template, one SKILL.md fence.
+    expect(rows('/workflows/patterns/')).toEqual(['implementing-patterns-as-skills:b']);
     expect(rows('template:capability')).toEqual(['examples:b']);
     expect(rows('/capabilities/rollback/')).toEqual(['intent:a']);
     expect(rows('template:domain')).toEqual(['customization-guide:b', 'integration-examples:b']);
@@ -238,6 +260,43 @@ describe('the report', () => {
     expect(lines.find((l) => l.includes('/capabilities/x/'))).toMatch(/^FAIL .*; 1 figure\(s\) inside drawn under 96x64px, not counted;/);
     expect(lines.find((l) => l.includes('/start/overview/'))).toMatch(/^exempt .*1500px exempt \(#quick-start \(b\)\), net 1500px/);
     expect(lines.at(-1)).toBe('STALE  exempt run /start/overview/#license: no such heading');
+  });
+
+  it('keeps a margin of five body lines, 150px, under the limit', () => {
+    // 17px text at line height 1.65 is 28.05px a line; five lines are 140px.
+    expect(RUN_MARGIN_PX).toBe(150);
+    expect(summarise(new Map()).near).toBe(1650);
+  });
+
+  it('lists the enforced runs inside the margin, longest first, as warnings that do not fail', () => {
+    const at = (top: number, net: number, from: string | null, to: string | null) => ({ ...run(top, net), from, to });
+    const pages = new Map([
+      ['/capabilities/x/', { wide: { template: 'capability', width: 1440, runs: [at(0, 1650, null, 'a'), at(2000, 1651, 'b', 'c'), at(4000, 1800, 'd', 'd')], missing: [] } }],
+      ['/start/overview/', { wide: { template: 'prose', width: 1440, runs: [at(0, 1700, null, null), at(2000, 1801, 'e', 'f')], missing: [] } }],
+      ['/background/grounded-agency/', { wide: { template: 'prose', width: 1440, runs: [at(0, 1790, 'g', 'h')], missing: [] } }],
+    ]);
+    const s = summarise(pages, { complete: false });
+    // 1650px is at the margin's edge, not inside it; 1801px is over the limit
+    // (a failure, not a warning); the report-only page has no NEAR lines.
+    expect(s.results.map((r) => [r.url, r.near.map((x: { net: number }) => x.net), r.failing.length])).toEqual([
+      ['/capabilities/x/', [1651, 1800], 0],
+      ['/start/overview/', [1700], 1],
+      ['/background/grounded-agency/', [], 0],
+    ]);
+    const near = nearLines(s);
+    expect(near).toEqual([
+      'NEAR   /capabilities/x/ [capability] run of 1800px net under #d, from y=4000px: 0px under the 1800px limit, inside the 150px margin',
+      'NEAR   /start/overview/ [prose] run of 1700px net under the page top, from y=0px: 100px under the 1800px limit, inside the 150px margin',
+      'NEAR   /capabilities/x/ [capability] run of 1651px net from #b to #c, from y=2000px: 149px under the 1800px limit, inside the 150px margin',
+    ]);
+    // reportLines prints them after the runs over the limit.
+    const lines = reportLines(s);
+    expect(lines.slice(-3)).toEqual(near);
+    expect(lines.filter((l) => l.startsWith('FAIL'))).toHaveLength(1);
+    expect(nearAnnotation(near[2])).toBe(
+      '::warning title=Figure gap inside the margin::/capabilities/x/ [capability] run of 1651px net from #b to #c, from y=2000px: 149px under the 1800px limit, inside the 150px margin',
+    );
+    expect(nearAnnotation('NEAR   50% done\nnext')).toBe('::warning title=Figure gap inside the margin::50%25 done%0Anext');
   });
 
   it('calls a template entry stale when no page of its template has the heading', () => {

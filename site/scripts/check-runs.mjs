@@ -4,6 +4,12 @@
 // exempt runs of src/lib/runs.ts, and prints every run longer than two
 // viewport heights. It also reports each page's longest run at 360px.
 //
+// Margin: an enforced run whose net height is within RUN_MARGIN_PX of the
+// limit is printed as a NEAR line, with the headings it lies under. It does
+// not fail the check; in GitHub Actions (GITHUB_ACTIONS=true) each NEAR line
+// is also printed as a warning annotation, so that it shows on the Site
+// workflow's run and its pull request.
+//
 // Enforcing: a run over the limit on a page in the enforced scope fails the
 // check (npm run check:axe, which CI runs). ACS_RUNS_ENFORCE=0 turns it into
 // a report that exits 0 on long runs, for local exploration only. An
@@ -33,8 +39,10 @@ import {
   MIN_DRAWING,
   pageMatches,
   RUN_LIMIT_VH,
+  RUN_MARGIN_PX,
   RUN_TARGET_VH,
   RUN_VIEWPORT,
+  runHeadings,
 } from '../src/lib/runs.ts';
 
 const NARROW = 360;
@@ -64,6 +72,7 @@ export function collectGeometry({ entries, selector, min, vh }) {
   }
   const headings = [...bodyEl.querySelectorAll('h1, h2, h3, h4, h5, h6')].filter((h) => !h.closest('figure'));
   const level = (h) => Number(h.tagName.slice(1));
+  const anchors = headings.filter((h) => h.id).map((h) => ({ id: h.id, top: y(h).top }));
   const exempt = [];
   const missing = [];
   for (const e of entries) {
@@ -97,7 +106,7 @@ export function collectGeometry({ entries, selector, min, vh }) {
     const box = y(open);
     if (code > vh) exempt.push({ key: e.key, label, top: box.top, bottom: box.bottom });
   }
-  return { classes: [...document.body.classList], geometry: { body, figures, exempt }, small, missing };
+  return { classes: [...document.body.classList], geometry: { body, figures, exempt }, headings: anchors, small, missing };
 }
 
 /** collectGeometry's result with the page's template in place of its body classes ('' when none). */
@@ -135,7 +144,7 @@ async function measurePage(page, url, width, standardUrl) {
     template: raw.template,
     width,
     small: raw.small,
-    runs: measureRuns(geometry),
+    runs: measureRuns(geometry).map((run) => ({ ...run, ...runHeadings(run, raw.headings) })),
     missing: raw.missing.filter((k) => applies.has(k)).map((k) => EXEMPT_RUNS[Number(k)]),
   };
 }
@@ -155,7 +164,7 @@ export async function selfCheck(browser) {
     await page.setContent(readFileSync(FIXTURE, 'utf8'));
     const entries = want.entries.map((e, i) => ({ ...e, key: String(i), label: exemptLabel(e) }));
     const got = withTemplate(await page.evaluate(collectGeometry, { entries, selector: INFO_FIGURE_SELECTOR, min: MIN_DRAWING, vh: RUN_VIEWPORT.height }));
-    const expected = { template: want.template, geometry: want.geometry, small: want.small, missing: want.missing };
+    const expected = { template: want.template, geometry: want.geometry, headings: want.headings, small: want.small, missing: want.missing };
     return isDeepStrictEqual(got, expected)
       ? []
       : [`the fixture page measured ${JSON.stringify(got)}, expected ${JSON.stringify(expected)}`];
@@ -235,6 +244,7 @@ export function assertMeasured(paths, results, failed) {
  */
 export function summarise(pages, { complete = true, standardUrl = null } = {}) {
   const limit = RUN_LIMIT_VH * RUN_VIEWPORT.height;
+  const near = limit - RUN_MARGIN_PX;
   const results = [];
   const missing = [];
   const found = new Set();
@@ -247,7 +257,17 @@ export function summarise(pages, { complete = true, standardUrl = null } = {}) {
     for (const e of exemptRunsFor(url, r.wide.template, EXEMPT_RUNS, standardUrl)) if (!r.wide.missing.includes(e)) found.add(e);
     // An entry for this page (not a whole template) must find its heading here.
     for (const e of r.wide.missing) if (!e.page.startsWith('template:')) missing.push(`${url}#${e.anchor}`);
-    results.push({ url, template: r.wide.template, enforced, longest, narrow, over, small: r.wide.small ?? [], failing: enforced ? over.filter((run) => run.net > limit) : [] });
+    results.push({
+      url,
+      template: r.wide.template,
+      enforced,
+      longest,
+      narrow,
+      over,
+      small: r.wide.small ?? [],
+      failing: enforced ? over.filter((run) => run.net > limit) : [],
+      near: enforced ? r.wide.runs.filter((run) => run.net > near && run.net <= limit) : [],
+    });
   }
   // A template entry is stale when no page of the template has its heading.
   const stale = complete
@@ -266,11 +286,40 @@ export function summarise(pages, { complete = true, standardUrl = null } = {}) {
           .map((page) => `exempt run page ${named(page)}`),
       ]
     : [];
-  return { limit, target: RUN_TARGET_VH * RUN_VIEWPORT.height, results, missing: [...missing, ...stale], unmatched };
+  return { limit, near, target: RUN_TARGET_VH * RUN_VIEWPORT.height, results, missing: [...missing, ...stale], unmatched };
 }
 
-/** Report lines: every run over the limit, then the missing anchors, then the pages named but not measured. */
-export function reportLines({ limit, results, missing, unmatched = [] }) {
+/** Where a run lies, by the headings it starts and ends under. */
+function under(run) {
+  const at = (id) => (id ? `#${id}` : 'the page top');
+  if (run.from === undefined) return '';
+  return run.from === run.to ? ` under ${at(run.from)}` : ` from ${at(run.from)} to ${at(run.to)}`;
+}
+
+/**
+ * The enforced runs inside the margin: net height above `near` and at most
+ * the limit, longest first. Each line names the page, the headings the run
+ * lies under, its net height and what is left of the margin.
+ */
+export function nearLines({ limit, near, results }) {
+  const px = (n) => `${Math.round(n)}px`;
+  return results
+    .flatMap((r) => (r.near ?? []).map((run) => ({ r, run })))
+    .sort((a, b) => b.run.net - a.run.net || a.r.url.localeCompare(b.r.url) || a.run.top - b.run.top)
+    .map(
+      ({ r, run }) =>
+        `NEAR   ${r.url} [${r.template}] run of ${px(run.net)} net${under(run)}, from y=${px(run.top)}: ${px(limit - run.net)} under the ${px(limit)} limit, inside the ${px(limit - near)} margin`,
+    );
+}
+
+/** A NEAR line as a GitHub Actions warning annotation (workflow command). */
+export function nearAnnotation(line) {
+  const escape = (t) => t.replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A');
+  return `::warning title=Figure gap inside the margin::${escape(line.replace(/^NEAR\s+/, ''))}`;
+}
+
+/** Report lines: every run over the limit, then the enforced runs inside the margin, then the missing anchors, then the pages named but not measured. */
+export function reportLines({ limit, near = limit, results, missing, unmatched = [] }) {
   const lines = [];
   const px = (n) => `${Math.round(n)}px`;
   for (const r of [...results].sort((a, b) => (b.longest?.net ?? 0) - (a.longest?.net ?? 0))) {
@@ -282,6 +331,7 @@ export function reportLines({ limit, results, missing, unmatched = [] }) {
       lines.push(`${scope.padEnd(6)} ${r.url} [${r.template}] run of ${px(run.height)} from y=${px(run.top)}${ex}${sm}; longest at 360px ${px(r.narrow?.net ?? 0)}`);
     }
   }
+  lines.push(...nearLines({ limit, near, results }));
   for (const m of missing) lines.push(`STALE  exempt run ${m}: no such heading`);
   for (const u of unmatched) lines.push(`STALE  ${u}: not among the pages measured`);
   return lines;
@@ -296,6 +346,7 @@ if (isMain(import.meta.url)) {
   const enforce = process.env.ACS_RUNS_ENFORCE !== '0';
   const summary = await runSweep(dist, { only, log: (m) => console.log(m) });
   for (const l of reportLines(summary)) console.log(`check-runs: ${l}`);
+  if (process.env.GITHUB_ACTIONS === 'true') for (const l of nearLines(summary)) console.log(nearAnnotation(l));
   // --all: every page's longest run at 1440 (net of exempt runs) and at 360.
   if (all)
     for (const r of [...summary.results].sort((a, b) => a.url.localeCompare(b.url)))
@@ -306,7 +357,8 @@ if (isMain(import.meta.url)) {
   const underTarget = summary.results.filter((r) => (r.longest?.net ?? 0) <= summary.target).length;
   console.log(
     `check-runs: ${summary.results.length} pages; ${underTarget} meet the ${summary.target}px target; ` +
-      `${failing.length} enforced page(s) have a run over ${summary.limit}px (${enforce ? 'enforced' : 'report only, because ACS_RUNS_ENFORCE=0'})`,
+      `${failing.length} enforced page(s) have a run over ${summary.limit}px (${enforce ? 'enforced' : 'report only, because ACS_RUNS_ENFORCE=0'}); ` +
+      `${nearLines(summary).length} enforced run(s) inside the ${summary.limit - summary.near}px margin (a warning, not a failure)`,
   );
   for (const f of summary.failed) console.error(`check-runs: ${f}`);
   if (summary.failed.length > 0) process.exit(1);
