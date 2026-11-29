@@ -8,7 +8,7 @@ These hooks directly implement capabilities defined in the standard's VERIFY lay
 
 | Hook | Event | Purpose |
 |------|-------|---------|
-| `pretooluse_require_checkpoint.sh` | PreToolUse (every tool, `onFailure: "block"`) | Classify the call; one checkpoint marker per gated call; ask for approval; let a restore of a recorded checkpoint run as a rollback |
+| `pretooluse_require_checkpoint.sh` | PreToolUse (every tool), PreSkillShellCommand (`Bash`, `PowerShell`); both `onFailure: "block"` | Classify the call; one checkpoint marker per gated call; ask for approval; let a restore of a recorded checkpoint run as a rollback; refuse a gated command that a skill injects as it loads |
 | `posttooluse_take_checkpoint.sh` | PostToolUse (`Bash`) | Write the checkpoint marker after a successful `git stash create`, with its commit entered in the git directory (`<git dir>/acs/checkpoints/commits/`), filing a marker it replaces under `.claude/checkpoints/ended/` |
 | `stop_end_checkpoints.sh` | Stop, StopFailure, UserPromptSubmit, SessionStart, SessionEnd | End the marker's validity, filing it under `.claude/checkpoints/ended/`: the end and the start of a turn or a session are execution boundaries |
 | `posttooluse_log_tool.sh` | PostToolUse, PostToolUseFailure (every tool) | Log every tool call as an action record (§6.4), with the configuration that decided it, for the audit trail and provenance; it is not an `audit` step |
@@ -79,14 +79,35 @@ the tool call as a JSON object on stdin; exit 0 allows the call (with an
 it, with the reason on stderr shown to Claude. Any other non-zero exit, a
 run that cannot start and one that gives no verdict within the hook's
 `timeout` (30 seconds) are failures: `hooks.json` sets `onFailure: "block"`
-on this hook, so Claude Code blocks the call. Claude Code honours the
-setting for command hooks from version 2.1.295; an older Claude Code treats
-a failure as a non-blocking error and runs the tool, so the plugin needs
-2.1.295 or later. Every tool call is routed here (matcher `*`). The reason opens with the
+on this hook, so Claude Code blocks the call. Claude Code honours
+`onFailure` from version 2.1.295; an earlier version treats a failure as a
+non-blocking error and runs the tool, so the plugin needs 2.1.295 or later.
+Every tool call is routed here (matcher `*`). The reason opens with the
 Standard's code and name for the refusal, such as `F501
 CHECKPOINT_REQUIRED:`. Only Claude Code's JSON object is read: a payload that
 is not one, or a system without `jq`, is blocked with `R407
 SAFETY_CHECK_FAILED:`.
+
+The same hook runs on `PreSkillShellCommand` (matcher `Bash|PowerShell`,
+`onFailure: "block"`, 30 seconds): before each shell command that a skill,
+or a command such as `/security-review`, injects as it loads
+(``!`cmd` `` and ```` ```! ```` blocks), which no PreToolUse hook sees.
+Claude Code runs such a command through the Bash or PowerShell tool, and
+the hook classifies it as it classifies that tool's call. On this event a
+hook can block a command but cannot ask a person (Claude Code treats `ask`
+as a block), so a command that needs nothing (an `observe` read, or
+`git stash create`, under the strict sandbox) runs, and every other one,
+a restore included, is refused with `F502 APPROVAL_REQUIRED:`, whatever
+`ACS_HOOK_APPROVAL` and the permission mode say. The refusal is decided
+before the checkpoint marker is read, so it uses no marker. The skill still
+loads, with `[not run: blocked by hook: <reason>]` in place of the
+command's output; Claude can run the command afterwards as a tool call,
+which can be approved. Without the strict sandbox every Bash command is
+gated, so every injected command is refused. The event needs Claude Code
+2.1.332 or later: an earlier version runs injected commands without calling
+it, and shows `Unknown hook event "PreSkillShellCommand" was ignored` when a
+session starts. There, `disableSkillShellExecution` in the user or managed
+settings keeps skills from running injected commands at all.
 
 The hooks' settings (`ACS_HOOK_APPROVAL`, `ACS_CHECKPOINT_MAX_AGE`,
 `AUDIT_HMAC_KEY`, `AUDIT_LOCK_WAIT`), and any variable that is not one of
@@ -178,13 +199,27 @@ Hooks are configured in `hooks.json` (loaded automatically by the Claude Code pl
         ]
       }
     ],
+    "PreSkillShellCommand": [
+      {
+        "matcher": "Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "${CLAUDE_PLUGIN_ROOT}/hooks/pretooluse_require_checkpoint.sh",
+            "timeout": 30,
+            "onFailure": "block"
+          }
+        ]
+      }
+    ],
     "PostToolUse": [
       {
         "matcher": "*",
         "hooks": [
           {
             "type": "command",
-            "command": "${CLAUDE_PLUGIN_ROOT}/hooks/posttooluse_log_tool.sh"
+            "command": "${CLAUDE_PLUGIN_ROOT}/hooks/posttooluse_log_tool.sh",
+            "timeout": 90
           }
         ]
       },
@@ -193,7 +228,8 @@ Hooks are configured in `hooks.json` (loaded automatically by the Claude Code pl
         "hooks": [
           {
             "type": "command",
-            "command": "${CLAUDE_PLUGIN_ROOT}/hooks/posttooluse_take_checkpoint.sh"
+            "command": "${CLAUDE_PLUGIN_ROOT}/hooks/posttooluse_take_checkpoint.sh",
+            "timeout": 90
           }
         ]
       }
@@ -204,7 +240,8 @@ Hooks are configured in `hooks.json` (loaded automatically by the Claude Code pl
         "hooks": [
           {
             "type": "command",
-            "command": "${CLAUDE_PLUGIN_ROOT}/hooks/posttooluse_log_tool.sh"
+            "command": "${CLAUDE_PLUGIN_ROOT}/hooks/posttooluse_log_tool.sh",
+            "timeout": 90
           }
         ]
       }
@@ -214,7 +251,8 @@ Hooks are configured in `hooks.json` (loaded automatically by the Claude Code pl
         "hooks": [
           {
             "type": "command",
-            "command": "${CLAUDE_PLUGIN_ROOT}/hooks/stop_end_checkpoints.sh"
+            "command": "${CLAUDE_PLUGIN_ROOT}/hooks/stop_end_checkpoints.sh",
+            "timeout": 10
           }
         ]
       }
@@ -224,7 +262,8 @@ Hooks are configured in `hooks.json` (loaded automatically by the Claude Code pl
         "hooks": [
           {
             "type": "command",
-            "command": "${CLAUDE_PLUGIN_ROOT}/hooks/stop_end_checkpoints.sh"
+            "command": "${CLAUDE_PLUGIN_ROOT}/hooks/stop_end_checkpoints.sh",
+            "timeout": 10
           }
         ]
       }
@@ -234,7 +273,8 @@ Hooks are configured in `hooks.json` (loaded automatically by the Claude Code pl
         "hooks": [
           {
             "type": "command",
-            "command": "${CLAUDE_PLUGIN_ROOT}/hooks/stop_end_checkpoints.sh"
+            "command": "${CLAUDE_PLUGIN_ROOT}/hooks/stop_end_checkpoints.sh",
+            "timeout": 10
           }
         ]
       }
@@ -244,7 +284,8 @@ Hooks are configured in `hooks.json` (loaded automatically by the Claude Code pl
         "hooks": [
           {
             "type": "command",
-            "command": "${CLAUDE_PLUGIN_ROOT}/hooks/stop_end_checkpoints.sh"
+            "command": "${CLAUDE_PLUGIN_ROOT}/hooks/stop_end_checkpoints.sh",
+            "timeout": 10
           }
         ]
       }
@@ -254,7 +295,8 @@ Hooks are configured in `hooks.json` (loaded automatically by the Claude Code pl
         "hooks": [
           {
             "type": "command",
-            "command": "${CLAUDE_PLUGIN_ROOT}/hooks/stop_end_checkpoints.sh"
+            "command": "${CLAUDE_PLUGIN_ROOT}/hooks/stop_end_checkpoints.sh",
+            "timeout": 10
           }
         ]
       }
@@ -268,7 +310,7 @@ Each hook entry specifies:
 - **hooks**: Array of hook commands to execute
 - **type**: Hook type (`command` for shell scripts)
 - **command**: Path to the hook script (`${CLAUDE_PLUGIN_ROOT}` resolves to the plugin directory)
-- **timeout**: Seconds the hook may run (Claude Code's default otherwise)
+- **timeout**: Seconds the hook may run. Every entry sets one: 30 for the pre-tool-use hook; 90 for the log and checkpoint hooks, above the longest their bounded reads and the log's lock wait (`AUDIT_LOCK_WAIT`, at most 55) can take together; 10 for the boundary hook, which on SessionEnd also raises Claude Code's 1.5-second budget for that event
 - **onFailure**: `block` makes a run that fails, cannot start or times out block the call
 
 ## Checkpoint System
@@ -309,7 +351,10 @@ keeps the hook's tool list and read-only list subsets of the mapper's and its
   skill's file embeds (``!`cmd` `` and ```` ```! ```` blocks, the call's
   arguments substituted into them) as the skill loads, under its
   `allowed-tools`, and the hooks and MCP servers a subagent's definition
-  names as the subagent runs; none of them reaches a hook, and a project's
+  names as the subagent runs; before Claude Code 2.1.332 none of them
+  reaches a hook, and from 2.1.332 the embedded commands reach this hook
+  on `PreSkillShellCommand` (above) but the subagent's hooks and MCP
+  servers still do not. A project's
   skill or agent can take any name (a project's agent replaces a built-in
   one of the same name). The call is asked for approval with the reason
   `<tool> (capability 'mutate': the shell commands a skill's file embeds,
@@ -1603,6 +1648,15 @@ the log is `durable`: a file in the project, which outlives the session,
 with no retention of its own: lines are kept until someone removes them
 (§6.3).
 
+The layer's records grow with use, and the plugin neither rotates nor prunes
+any of them:
+
+| Record | Grows by | Size |
+|--------|----------|------|
+| `.claude/audit.log` | one line per tool call, succeeded or failed | about 0.7 KB a line (689 bytes on average over 30 lines for `Bash` and `Write` calls; a longer tool or skill name, or an anchor's reason, adds its length) |
+| `.claude/checkpoints/used/`, `.claude/checkpoints/ended/` | one marker file per checkpoint: under `used/` when a gated call takes it, under `ended/` when its validity ends unused | about 190 bytes a file (189 for a marker with a 40-digit commit id) |
+| `<git dir>/acs/checkpoints/commits/` | one entry per checkpoint taken, named by its commit | 64 bytes a file (the commit's signature), plus the objects `git stash create` wrote |
+
 Each entry is an action record with these fields, in this order:
 
 | Field | Value |
@@ -1687,8 +1741,55 @@ a CI artifact, a write-once store), and verify with
 `--witness <copy>` (repeatable): a log cut before the witness's entry
 fails, and goes on failing as the log grows again.
 
+`tools/export_audit_witness.py` takes a witness: it copies the head, and
+the anchor where there is one, into a destination directory as new files
+named by the time and the session (`<UTC time>-<session>-head.head`,
+`<UTC time>-<session>-anchor.head`); a copy never replaces another. The
+destination is `--dest`, else `ACS_AUDIT_WITNESS_DIR` from the
+environment, which is not used when the project's settings files set it.
+The export refuses a destination inside the project directory or its git
+directory. `--witness <directory>` checks the log against every witness
+kept there (each file whose name ends in `.head`), and each failure names
+the witness the log fails. A witness shows only a cut of the entries
+before it: witnesses taken at each session's end show a cut of any earlier
+session.
+
 ```bash
-python tools/verify_audit_log.py --witness /mnt/audit-witness/project.head
+python tools/export_audit_witness.py --dest /mnt/audit-witness/project --session "$SESSION_ID"
+python tools/verify_audit_log.py --witness /mnt/audit-witness/project
+```
+
+A local directory the user can write is a test destination only: the
+agent runs as the same user, so its commands can remove or replace the
+witnesses there. A destination counts when it keeps the witnesses out of
+the agent's reach: a mount where the user can add files but not delete or
+overwrite them (an append-only or write-once store), or a copy taken off
+the machine to an account whose credential the agent's commands cannot
+read.
+
+### Checking the records for invariant violations
+
+`tools/check_audit_invariants.py` reads the log, the used checkpoint
+markers under `.claude/checkpoints/used/` and, with `--records`, the SDK
+adapter's exported action records (`export_action_records`). It prints the
+lines by tool, status and settings and the changes of `config_sha256`, and
+it fails (exit 1) on a violation, printed with its call id: a call that ran
+and that the pre-tool-use hook gates by its tool name (Write, Edit, Skill,
+Agent, an MCP or other unbound tool) with no used marker for its call id;
+an executed `mutate` or `send` (or unbound, Skill, Agent or Task) call in
+the adapter's records with no `checkpoint_id` or no approval (a
+control-only tool, recorded with no capability and `control` true, needs
+neither and is not flagged). It also
+fails on an anomaly: a line recorded with `approval` `off`, a change of
+`config_sha256`, or a refusal rate in the adapter's records above
+`--max-refusal-rate` (default 0.2), counted by call: the call ids with a
+`rejected` record over all call ids. A Bash call is gated by its command,
+which the log does not hold, so a Bash call with no marker is counted, not
+flagged. `--verify` adds the checks of `tools/verify_audit_log.py`, with
+`--witness` for the witnesses.
+
+```bash
+python tools/check_audit_invariants.py --verify --witness /mnt/audit-witness/project
 ```
 
 ### The audit key
@@ -1825,14 +1926,14 @@ git that did not answer names no git directory, so the restore is blocked
 with `F503 ROLLBACK_FAILED:`, with a reason that says git did not answer.
 
 A skill's file can also embed shell commands that Claude Code runs while
-it loads the skill. No `PreToolUse` hook sees them, and a skill the person
-runs from the prompt (`/name`) is no tool call at all, so set Claude Code's
-`disableSkillShellExecution` in your user or managed settings. The
-plugin's verify, search and audit skills embed context commands (`pwd`,
-`git status`, `git log`, `find`): with the setting on they do not run and
-the skill loads without that context; with it off they run with no hook
-and no time bound, and `git status` runs the program a repository's
-`core.fsmonitor` names.
+it loads the skill. From Claude Code 2.1.332 the pre-tool-use hook checks
+each one on `PreSkillShellCommand` (above); an earlier Claude Code runs them
+with no hook, so set Claude Code's `disableSkillShellExecution` in your user
+or managed settings. The plugin's verify, search and audit skills embed
+context commands (`pwd`, `git status`, `git log`, `find`): with the setting
+on they do not run and the skill loads without that context; with it off,
+those the hook lets pass run with no time bound, and `git status` runs the
+program a repository's `core.fsmonitor` names.
 
 The `persist` skill's command hook, the `audit` skill's `Bash` hook and
 `pretooluse_require_checkpoint.sh` (for `TodoWrite`, `TaskCreate` and
@@ -1965,10 +2066,10 @@ gives the reasons. Tracked items are in
   host feature request. Until then the hooks refuse every call while the
   project's settings set a variable that is not Claude Code's own; review
   a repository's settings before accepting them.
-- **A skill's embedded commands** run with no `PreToolUse` event. Tracked: a
-  check on Claude Code's `PreSkillShellCommand` event. Until then set
-  `disableSkillShellExecution`. A subagent definition's hooks and MCP
-  servers: accepted, no event covers them.
+- **A skill's embedded commands** run with no `PreToolUse` event. Closed
+  from Claude Code 2.1.332 by the check on `PreSkillShellCommand`; on an
+  earlier version, set `disableSkillShellExecution`. A subagent
+  definition's hooks and MCP servers: accepted, no event covers them.
 - **The Bash tool's shell snapshot and the login shell** reach no hook.
   Accepted: the hooks' reading of a command is advisory, and the sandbox is
   the boundary.
