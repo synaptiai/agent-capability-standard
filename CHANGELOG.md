@@ -79,7 +79,8 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   checkpoint and approval), and `GroundedAgentConfig.approval` defaults to
   `"ask"`. Register an MCP tool with its real capability, and set
   `approval="off"` for the earlier approval behaviour
-  ([Python SDK tools](#upgrade-sdk-tools)).
+  ([Python SDK tools](#upgrade-sdk-tools)). `strict_mode=False` needs
+  `acknowledge_unenforced_checks=True` ([strict mode](#upgrade-strict-mode)).
 - Runs of 1.1 workflows can end differently. An approved step that fails has
   a `failed` record, with its code, from the moment it fails, also when its
   failure mode's rollback or checkpoint then fails (F503, F501) or finds no
@@ -113,6 +114,14 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   MCP tool registered without a `risk` takes its capability's risk (was
   `"medium"`), so a `retrieve` or `search` tool counts against the low-risk
   rate limit.
+- <a id="upgrade-strict-mode"></a>Python SDK, `GroundedAgentConfig` (Changed): `strict_mode=False` raises
+  `ValueError` unless `acknowledge_unenforced_checks=True` is passed with
+  it, also through `dataclasses.replace` and when the adapter is built from
+  a configuration changed after it was made. Set on a built adapter
+  without the acknowledgement, it is not in force: the checks stay
+  enforced. The mode lets a call run without the checkpoint, prerequisite
+  and internal checks it fails, which is outside class SL; the adapter logs
+  a warning when it starts in it.
 - Python SDK, the Bash classifier (security round 5): a command the
   read-only list would let pass, `git stash create` and a recorded restore
   take the worst case where the program the shell finds for the first word
@@ -1170,6 +1179,30 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   release that carries this is a MAJOR version (3.0.0). No workflow,
   ontology or schema changes. The `layer` frontmatter key is removed from
   the 13 skills that had it (the ontology gives a capability's layer).
+- Plugin hooks (released with plugin 3.0.0): every `hooks.json` entry sets
+  a `timeout` of its own. Before, only the pre-tool-use hook did, and the
+  others ran under Claude Code's 600-second default. The log and checkpoint
+  hooks (PostToolUse, PostToolUseFailure) have 90 seconds, above the log's
+  longest lock wait (`AUDIT_LOCK_WAIT`, at most 55) and their 5-second
+  bounded reads together; the boundary hook (UserPromptSubmit, Stop,
+  StopFailure, SessionStart, SessionEnd) has 10 seconds, which on SessionEnd
+  also raises Claude Code's 1.5-second budget. `hooks/README.md` states how
+  the layer's records grow: about 0.7 KB of audit log per tool call, one
+  marker file per checkpoint under `.claude/checkpoints/used/` or `ended/`,
+  and one entry per checkpoint under `<git dir>/acs/checkpoints/commits/`,
+  none rotated. Part of #166.
+- Plugin hooks (released with plugin 3.0.0): the pre-tool-use hook also runs
+  on `PreSkillShellCommand` (matcher `Bash|PowerShell`, `onFailure:
+  "block"`, 30 seconds), before each shell command a skill or a `/name`
+  command injects as it loads, which no PreToolUse hook sees. It classifies
+  the command as a Bash call; one that needs nothing runs, and every other
+  one is refused with F502 before the checkpoint marker is read, since no
+  person can approve a command on that event, whatever `ACS_HOOK_APPROVAL`
+  and the permission mode say. Without the strict sandbox every injected
+  command is refused. The event needs Claude Code 2.1.332 or later, and the
+  plugin as a whole needs 2.1.295 or later, the first version that honours
+  `onFailure`; both floors are stated in `README.md` and `hooks/README.md`.
+  Part of #144.
 - <a id="upgrade-strict-sandbox"></a>Plugin hooks (released with plugin 3.0.0, Changed): without Claude
   Code's strict sandbox, every Bash call needs a checkpoint and approval,
   read-only commands included, and `git stash create` and a restore are
@@ -2775,6 +2808,54 @@ that works with v2.0.0, each linked to its entry under Upgrading.
 - `/grounded-setup` denies sandboxed reads of each git directory's `acs`
   directory, which holds the checkpoint key, in `sandbox.filesystem.denyRead`
   and `sandbox.credentials.files`, as well as by the `Read(...)` rules.
+- Python SDK and TypeScript package: `LivenessWatcher` (#170), exported
+  from `grounded_agency.workflows` and from the `@synaptiai/acs-core`
+  index, keeps the liveness count of one `AwaitEvent` wait. It counts the
+  consecutive missed heartbeats (`push`) or failed probes (`probe`), goes
+  back to zero when the source answers, and answers `{"kind":
+  "LivenessLost"}` once `failure_threshold` are missed in a row; `lost_at`
+  (`lostAt`) gives the time of the loss, so a host can tell R406 from
+  R401, and `next_check_ms` (`nextCheckMs`) says when to look again (an
+  overdue probe is due at once). Both follow the same rules.
+- Plugin: `tools/check_audit_invariants.py` (#172) checks the safety
+  layer's records. It reads `.claude/audit.log`, the used checkpoint
+  markers and, with `--records`, the SDK adapter's exported action records;
+  it counts the lines by tool, status, settings and plugin version, and
+  lists the changes of `config_sha256` and the gaps in the adapter's
+  sequence numbers. It exits 1, printing each call id, on a call gated by
+  its tool name that ran with no used marker, on an executed `mutate`,
+  `send`, unbound, Skill, Agent or Task call in the adapter's records with
+  no checkpoint or no approval (a control-only tool needs neither), and on
+  an anomaly: a line recorded with approval off, a change of the hooks'
+  configuration, or a share of refused calls above `--max-refusal-rate`
+  (default 0.2, counted by call id). It exits 2 when it cannot run.
+  `--verify` adds the checks of `tools/verify_audit_log.py`.
+- Plugin: `tools/export_audit_witness.py` (#143) copies the audit head,
+  and its anchor where there is one, into a destination directory
+  (`--dest`, else `ACS_AUDIT_WITNESS_DIR`), each as a new read-only file
+  named by the time and the session; no copy replaces another. It refuses
+  a destination inside the project directory or its git directories, and
+  `ACS_AUDIT_WITNESS_DIR` when the project's settings files set it.
+  `tools/verify_audit_log.py --witness` also takes a directory and checks
+  every `.head` file in it, naming the witness each failure rests on
+  (`spec/SECURITY.md` §5.5).
+- `tools/check_ontology_version.py` and its step in the Validate YAML
+  schemas CI job: it compares the ontology with the one at the latest
+  `vX.Y.Z` release tag and fails when a safety flag (`risk`, `mutation`,
+  `requires_checkpoint`, `requires_approval`, `mutation_overridable`), a
+  layer, a capability or a `requires`, `precedes` or `conflicts_with` edge
+  changed while `meta.version` kept the release's MAJOR (Standard §11.6).
+  The job checks out with `fetch-depth: 0` so the tags are present. Part of
+  #164.
+- RFC review rule in `spec/GOVERNANCE.md`: a Standard or ontology RFC is
+  open for review for at least 14 days and is accepted by one maintainer
+  that `.github/CODEOWNERS` names. `tools/validate_rfcs.py` requires an
+  Accepted RFC's header to carry `**Review window:**` and `**Accepted
+  by:**`; RFC-0001 and RFC-0003 to RFC-0011, accepted before the rule, are
+  exempt. Part of #164.
+- `.github/CODEOWNERS` names the maintainers who review the ontology, the
+  domain profiles, `hooks/`, `grounded_agency/capabilities/mapper.py`,
+  `spec/` and the file itself. Part of #164.
 - `docs/guides/ADOPTION.md`: one staged adoption path for Standard 1.2.
   Each stage names its component, the level or class that component can
   claim, and a check to run; the guide also gives a starting point for each
@@ -2783,6 +2864,27 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   removed.
 
 ### Changed
+- The reference catalog, `schemas/workflow_catalog.yaml`, targets Standard
+  1.2.0 and carries a manifest (§5.1.1): id `acs.reference`, version 1.0.0,
+  ontology 2.2, exporting all twelve workflows, so another catalog can
+  invoke them by qualified id (`acs.reference/world_model_build`) when it
+  is validated or run with this catalog in its catalog set (#155). Under
+  the 1.2 rules, the rollback steps of `debug_code_change`,
+  `digital_twin_sync_loop` and `model_deployment` have an after-gate that
+  stops the run when `${rollback_out.restored}` is false (§12.5, Checked
+  Rollback), and the `delegate` step of `multi_agent_orchestration`
+  delegates to the literal agent `subtask-worker` in place of
+  `${task.agent_pool[0]}` (§5.15.2); its `synchronize` step coordinates
+  state with that agent, and the workflow no longer takes an `agent_pool`
+  input. The skill-bundled copies are regenerated.
+- `examples/digital_twin_sync_loop.workflow_catalog.yaml` is a catalog of
+  its own, `acs.examples.twin`, whose workflow `plant_twin_bootstrap`
+  invokes `acs.reference/world_model_build` and
+  `acs.reference/digital_twin_sync_loop` in place of copies of them. CI
+  validates the domain catalogs and the examples with the reference
+  catalog in their catalog set (`--with-catalog
+  schemas/workflow_catalog.yaml`), and a test checks that the example's
+  invokes resolve there (#155).
 - `spec/SECURITY.md` §1.4 and §2.2.2: the identity merge constraints of
   Standard §7.3 are a requirement on hosts that merge or split entities;
   the reference layers perform no merge and do not enforce them.
@@ -2851,6 +2953,11 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   validity (Standard 1.2.0 §5.18.6).
 - `wrap_options()` no longer adds `Skill` to `allowed_tools`, so `Skill`
   calls reach the permission callback (the SDK warned that it was shadowed).
+- `GroundedAgentConfig(strict_mode=False)`, outside class SL, raises
+  `ValueError` unless `acknowledge_unenforced_checks=True` is passed with
+  it, and the adapter logs a warning when it starts in that mode; set on a
+  built adapter without the acknowledgement, it is not in force. The SDK
+  guide no longer suggests it for F501, nor `approval="off"` for F502.
 - `SyncStrategy`, `Severity` and `StepStatus` are `StrEnum`s, so `str()` of
   a member is its value.
 - Direct dependencies are at their latest releases. Python: the dev ranges are
