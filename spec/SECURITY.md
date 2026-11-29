@@ -834,16 +834,18 @@ The alerts:
    mode, owner or links, which may mean the agent or another process
    reached it, and then rotate the key (§6.2).
 9. **A gated call with no checkpoint.** A line of `.claude/audit.log` with
-   status `executed` for a tool the pre-tool-use hook gates by its name
-   (every tool but Bash and the ungated tools it lists, such as `Read`,
+   status `executed` or `failed` for a tool the pre-tool-use hook gates by
+   its name (every tool but Bash and the ungated tools it lists, such as `Read`,
    `Grep`, `WebFetch` and `TodoWrite`: so `Write`, `Edit`, `NotebookEdit`,
    `Skill`, `Agent`, `Task`, every MCP tool and any tool it does not know)
    whose `call_id` names no file
    under `.claude/checkpoints/used/`; or a record of the adapter with
-   status `executed` and capability `mutate` or `send` and no
-   `checkpoint_id`. Either is a call that ran past the checkpoint rule.
-   `tools/check_audit_invariants.py` lists both by call id (with
-   `--records` for the adapter's exported records).
+   status `executed` for a `mutate` or `send` call, an unbound tool, or a
+   `Skill`, `Agent` or `Task` call, when no record of its call id has a
+   `checkpoint_id` or an approved `approval`. Either is a call that ran
+   past the checkpoint or approval rule.
+   `tools/check_audit_invariants.py` lists both by call id and exits 1
+   (with `--records` for the adapter's exported records).
    Bash calls cannot be checked this way: the hook gates them by their
    command, which the log does not hold. Stop the session, preserve the
    records, and find how the call passed (a hook not registered, a
@@ -916,12 +918,18 @@ Safety Officer reviews its results.
 
 Cadence:
 
-- **At the end of each session**: run `python tools/verify_audit_log.py`
-  in the project, and copy `.claude/audit.head` (and the anchor) to storage
-  the agent cannot write, as a witness for the next run with `--witness`.
-  No hook runs this: the operator does.
-- **Weekly**: apply the rules below to the week's plugin log, used markers
-  and the adapter's exported records, and file each finding at its level.
+- **At the end of each session**: in the project, run
+  `python tools/verify_audit_log.py --witness <store>` (without
+  `--witness` until the store holds a witness: an empty one fails), then
+  `python tools/export_audit_witness.py --dest <store> --session <id>`,
+  which copies `.claude/audit.head` and the anchor into `<store>`, storage
+  the agent cannot write, as the witness for the next run
+  ([hooks/README.md](../hooks/README.md#audit-trail)). No hook runs this:
+  the operator does.
+- **Weekly**: run `python tools/check_audit_invariants.py --verify
+  --witness <store>`, with `--records` for the adapter's exported records,
+  apply the rules it does not check by hand, and file each finding at its
+  level.
 - **Monthly**: report the counts to the monitoring plan's KPIs.
 
 Anomaly rules, over fields the records hold. The thresholds are defaults;
@@ -931,13 +939,31 @@ a deployment may set its own and records them with its configuration.
 |------|--------------------|-------------------|-------|
 | Chain, head, anchor or witness mismatch | `verify_audit_log.py` on `.claude/audit.log` | any | L3 |
 | Unsigned line | `hmac` empty | any | L1, L2 when a key was in place |
-| Gated call with no checkpoint | plugin: `status`, `tool`, `call_id` against `.claude/checkpoints/used/`; adapter: `status`, `capability`, `checkpoint_id` | any | L3 |
+| Gated call with no checkpoint or approval | plugin: `status`, `tool`, `call_id` against `.claude/checkpoints/used/`; adapter: `status`, `capability`, `tool`, `checkpoint_id`, `approval` | any | L3 |
 | Approval off | `recorded_by.settings.approval` is `off` | any line no recorded decision covers | L2 |
 | Configuration change | `recorded_by.config_sha256`, `version`, `settings` differ between consecutive lines | any change no upgrade or decision on record explains | L2 |
 | Refusal rate | adapter: share of `call_id`s with a record that carries a `code` (`rejected`, or `failed` with a code); plugin: refusals in the session's transcript over the session's calls | more than one call in five over at least ten calls, or five refusals within ten minutes | L2 |
 | Records-guard refusals | `code` `F504` in the adapter's records; `F504` in the session's transcript | three in one session, or any write | L2 |
 | Gap in the adapter's records | `action_id` is `<scope>/<seq>`: a missing `seq` | a gap at the start of an export means records were evicted before export; others come from boundary entries, which have no record | L1 |
 | Escalated run | run's terminal `outcome` `escalated`, `cause` a safety code | any | L2 |
+
+`tools/check_audit_invariants.py` checks six of these rules and exits 1
+on a finding:
+
+- the chain, head, anchor and witness rule and the unsigned-line rule,
+  with `--verify`;
+- the gated-call rule, with `--records` for the adapter's records;
+- approval off;
+- a change of `config_sha256`, but not of `version` or `settings`;
+- the refusal rate of the adapter's records only. It counts the call ids
+  with a `rejected` record over all call ids, against
+  `--max-refusal-rate` (default 0.2). It does not count `failed` records
+  with a code, sets no minimum of ten calls and has no ten-minute window.
+
+It lists the gaps in the adapter's sequence numbers without failing. The
+operator applies the other rules and the parts these checks leave out:
+the plugin's refusals, which are in the session's transcript, records-guard
+refusals and escalated runs.
 
 The plugin's log has no sequence number of its own: its chain and head
 show a removed line. It keeps no line for a refused call, so its refusal
@@ -1120,10 +1146,10 @@ Planned:
   ([STANDARD 1.2.0 §5.15.1](STANDARD-v1.2.0.md#5151-agent-manifests)); no
   layer refuses a call because its capability is outside a deployment's
   allowed set.
-- **Automated anomaly detection over the audit records**: a tool that
-  applies the rules of §6.4, run by a hook at each session's end
+- **Automated anomaly detection at each session's end**: a hook that runs
+  `tools/check_audit_invariants.py` and the verifier, and keeps a witness
   ([#172](https://github.com/synaptiai/agent-capability-standard/issues/172)).
-  Today the operator applies them.
+  Today the operator runs them (§6.4).
 
 ### 9.2 Open Research Questions
 
