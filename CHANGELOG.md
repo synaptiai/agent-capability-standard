@@ -83,8 +83,8 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   `acknowledge_unenforced_checks=True` ([strict mode](#upgrade-strict-mode)).
 - Python SDK: `manual_override` refuses an override with no actor identity,
   and under the shipped trust model one by an agent or a service; a trust
-  model with `overrides.audit_required: false` or an unknown member of
-  `overrides` is refused when it loads ([overrides](#upgrade-overrides)).
+  model with `overrides.requires_anchors: false`, `audit_required: false`
+  or an unknown member of `overrides` is refused when it loads ([overrides](#upgrade-overrides)).
 - Runs of 1.1 workflows can end differently. An approved step that fails has
   a `failed` record, with its code, from the moment it fails, also when its
   failure mode's rollback or checkpoint then fails (F503, F501) or finds no
@@ -136,10 +136,11 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   `schemas/authority_trust_model.yaml` sets it. Pass the identity of the
   person who made the override, or set `requires_person: false` in your own
   model. `TrustModel.from_mapping` and `manual_override` refuse a model
-  whose `overrides` sets `audit_required: false`, has a member other than
-  `allow_manual_override`, `requires_anchors`, `requires_person`,
-  `audit_required` and `x-...`, or gives one a value that is not a boolean
-  (`invalid_model`): every override that takes effect is recorded first.
+  whose `overrides` sets `requires_anchors: false` or `audit_required:
+  false`, has a member other than `allow_manual_override`,
+  `requires_anchors`, `requires_person`, `audit_required` and `x-...`, or
+  gives one a value that is not a boolean (`invalid_model`): every override
+  that takes effect cites at least one anchor and is recorded first.
 - Python SDK, the Bash classifier (security round 5): a command the
   read-only list would let pass, `git stash create` and a recorded restore
   take the worst case where the program the shell finds for the first word
@@ -2478,13 +2479,14 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   a Draft whose amendments bind once it is Accepted; #162, #163, #164,
   #150): the text of §3.1, §5.20, §5.21.2, §7.2, §7.3, §8.4, §10.3 and
   D.9. Every manual override names its actor
-  identity and is recorded before it takes effect; `overrides` gains
+  identity, cites evidence and is recorded before it takes effect; `overrides` gains
   `requires_person` and is closed; override vectors
   (`tests/conformance/trust/override.json`) run against
   `grounded_agency/trust.py` and the TypeScript package's new `trust`
   module (`manualOverride`, `checkOverrides`). A profile's version rises
-  MAJOR for a change to `trust_weights` or a loosened rule, MINOR for a
-  tightening and PATCH for informative members, and
+  MAJOR for a change to `trust_weights` or a loosened rule, MINOR for any
+  other change with effect (`standard` and `ontology` included) and PATCH
+  for informative members, and
   `tools/check_profile_versions.py`, a step of the Validate YAML schemas CI
   job, compares each shipped profile with the latest release. Grounding is
   stated to establish that a producer had the evidence it cites, not that

@@ -4082,7 +4082,7 @@ A **manual override** replaces, by a person's or an agent's decision, what
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
 | `allow_manual_override` | boolean | No | When false, an implementation refuses every override. Default true |
-| `requires_anchors` | boolean | No | When true, an override MUST cite at least one evidence anchor for the value it sets, and one that cites none is refused. Default true |
+| `requires_anchors` | boolean | No | `true` restates that an override MUST cite at least one evidence anchor for the value it sets, and one that cites none is refused; a model that sets it to `false` is invalid |
 | `requires_person` | boolean | No | When true, an override whose actor is not a person (an `actor_identity` whose `kind` is not `human`) is refused. Default false |
 | `audit_required` | boolean | No | `true` restates the rule below; a model that sets it to `false` is invalid |
 
@@ -4106,9 +4106,8 @@ An implementation checks an override in this order and refuses it with the
 first reason that applies: the model's `overrides` is invalid
 (`invalid_model`); `allow_manual_override` is false (`overrides_off`);
 there is no valid actor identity (`no_actor`); `requires_person` is true
-and the actor is not a person (`person_required`); `requires_anchors` is
-true and no anchor is cited (`no_anchor`). The override vectors (§10.3) fix
-these results.
+and the actor is not a person (`person_required`); no anchor is cited
+(`no_anchor`). The override vectors (§10.3) fix these results.
 
 ---
 
@@ -5475,13 +5474,19 @@ Clarifications of 1.1 semantics apply to 1.0 and 1.1 workflows too.
 **New in 1.2.0** (binds implementations of §8.4 and profile authors, not
 workflows):
 
-- Every manual override names its actor identity and is recorded before it
-  takes effect; `overrides.requires_person`; a model with
-  `audit_required: false` or another member of `overrides` is invalid; the
-  order of the refusal reasons; override vectors (§8.4, §10.3)
+- Every manual override names its actor identity, cites an anchor and is
+  recorded before it takes effect; `overrides.requires_person`; a model
+  with `requires_anchors: false`, `audit_required: false` or another member
+  of `overrides` is invalid; the order of the refusal reasons; override
+  vectors (§8.4, §10.3)
 - Profile version semantics: MAJOR for a change to `trust_weights` or a
-  loosened rule, MINOR for a tightening, PATCH for informative members
-  (§5.21.2)
+  loosened rule, MINOR for any other change with effect, PATCH for
+  informative members (§5.21.2)
+
+### D.10 Editorial changes
+
+- Selecting a conformance level: a validator claims L1–L4, a safety layer
+  SL and an executor EX, and the table no longer sets timelines (§12.4)
 
 ---
 

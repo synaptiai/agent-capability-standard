@@ -58,12 +58,14 @@ This changelog tracks changes to the **Agent Capability Standard specification**
   - **[RFC-0013](RFC-0013-override-actor-profile-versions-and-grounding-scope.md)**
     (Draft; binds once Accepted), override actors, profile versions and the scope of grounding (§3.1,
     §5.20, §5.21.2, §7.2, §7.3, §8.4, §10.3, D.9): every manual override
-    names its actor identity and is recorded before it takes effect, a
-    trust model may require a person (`overrides.requires_person`), and a
-    model with `audit_required: false` or another member of `overrides` is
+    names its actor identity, cites evidence and is recorded before it
+    takes effect, a trust model may require a person
+    (`overrides.requires_person`), and a model with `requires_anchors:
+    false`, `audit_required: false` or another member of `overrides` is
     invalid, with override vectors; a profile's version rises MAJOR for a
-    change to `trust_weights` or a loosened rule, MINOR for a tightening and
-    PATCH for informative members; grounding establishes that the producer
+    change to `trust_weights` or a loosened rule, MINOR for any other change
+    with effect (`standard` and `ontology` included) and PATCH for
+    informative members; grounding establishes that the producer
     had the evidence it cites, not that its claims follow from it; §7.2 is
     informative, and §7.3 binds a host that merges or splits entity
     records.

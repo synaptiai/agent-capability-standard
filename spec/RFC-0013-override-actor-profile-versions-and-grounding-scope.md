@@ -17,13 +17,15 @@ already has:
 1. **Manual overrides (§8.4).** Every override names who made it, and is
    refused without an actor identity. A trust model may require that a
    person make it (`overrides.requires_person`). Every override that takes
-   effect is recorded first: the record is no longer optional, and a model
-   that sets `audit_required: false` is invalid. The members of `overrides`
-   are closed.
+   effect cites evidence and is recorded first: the anchors and the record
+   are no longer optional, and a model that sets `requires_anchors: false`
+   or `audit_required: false` is invalid. The members of `overrides` are
+   closed.
 2. **Profile versions (§5.21.2).** A domain profile's `version` follows
    rules: a new version that changes `trust_weights` or loosens any rule
-   raises MAJOR, one that only tightens raises MINOR, and one that changes
-   only informative members raises PATCH.
+   raises MAJOR, one that makes any other change with effect (`standard`
+   and `ontology` included) raises MINOR, and one that changes only
+   informative members raises PATCH.
 3. **What grounding shows (§3.1, §5.20).** The text states that a grounded
    output's anchors show that its producer had the evidence it cites, not
    that its claims follow from that evidence, and names the run's trace and
@@ -42,7 +44,8 @@ are allowed, whether they cite anchors and whether they are recorded. It
 says nothing about who may override. The Python implementation accepted an
 override with no actor identity and recorded its actor as `agent`, which
 can be false. With `audit_required: false` an override took effect and left
-no record, and a test fixed that behaviour. An override is the point at
+no record, and a test fixed that behaviour; with `requires_anchors: false`
+it took effect citing no evidence. An override is the point at
 which a person or an agent sets aside what the trust model computed, so an
 override without an attributable record cannot be reviewed or reversed. The
 perspective review of Standard 1.2.0 (check HF-102, issue #162) scored this
@@ -72,12 +75,17 @@ can be tested against it. Its only artifact,
 `schemas/identity_resolution_policy.yaml`, has eight weights that sum to
 2.1 on a score range of 0 to 1. No reference layer scores aliases. The
 maintainer decided on 2026-11-27 (issue #150, decision 6) that §7.2 is
-informative and §7.3 becomes checkable in 1.3.0 through RFC-0012.
+informative and §7.3 normative and checkable. That decision names no
+version. The same day's decision 2 sends identity resolution to 1.3.0 and
+gives this RFC only tightenings, so RFC-0012 first proposed the §7.2 change
+for 1.3.0. This RFC proposes making it in 1.2.0 instead; accepting this RFC
+is the maintainer's choice between the two.
 
 ## Goals
 
-- An override that takes effect always names its actor and always leaves
-  an action record written before it takes effect.
+- An override that takes effect always names its actor, always cites
+  evidence and always leaves an action record written before it takes
+  effect.
 - A trust model can require a person for every override.
 - A profile version number says whether a new version loosens the
   profile or changes its trust weights, and a repository check enforces the
@@ -125,7 +133,7 @@ override whose actor's `kind` is not `human` is refused. The shipped
 replace what the shipped trust model computed. A deployment that lets an
 agent override sets it to false in its own model.
 
-### 3) The record is not optional
+### 3) The anchors and the record are not optional
 
 Every override that takes effect is recorded as an action record (§6.4)
 before it takes effect, and one whose record cannot be written does not
@@ -136,6 +144,11 @@ rather than overriding without a record. Refusing makes the conflict
 visible to the deployment that wrote `false`; ignoring the member would
 silently record what the model said not to record, and warning would leave
 the override's record to whoever reads warnings.
+
+The same holds for anchors. Every override cites at least one evidence
+anchor for the value it sets. `requires_anchors: true` (or absent) restates
+the rule, and a model that sets it to `false` is invalid: an override that
+cites nothing cannot be checked against the evidence it replaced.
 
 ### 4) The members of `overrides` are closed
 
@@ -151,8 +164,8 @@ host's grounding policy.
 An implementation checks, in this order, and refuses with the first that
 applies: the model's `overrides` is invalid (`invalid_model`); overrides
 are off (`overrides_off`); there is no valid actor identity (`no_actor`);
-a person is required and the actor is not one (`person_required`); anchors
-are required and none is cited (`no_anchor`). The vectors fix the order, so
+a person is required and the actor is not one (`person_required`); no
+anchor is cited (`no_anchor`). The vectors fix the order, so
 that two implementations give the same reason for the same override.
 
 ### 6) Profile version semantics
@@ -216,15 +229,17 @@ for checking them, that no reference layer merges or splits, and that
 RFC-0012 proposes them as checks for 1.3.0. RFC-0012 no longer carries the
 §7.2 change.
 
-This change removes a requirement. It is in this RFC, beside three
-tightenings, because the maintainer's decision for issue #150 made §7.2
-informative for 1.2.0, and an RFC is the route for a change to the text.
+This change removes a requirement. Decision 6 for issue #150 made §7.2
+informative without naming a version; this RFC proposes doing so in 1.2.0,
+beside three tightenings, which decision 2 did not foresee. The maintainer
+accepts or rejects that timing with this RFC. If it is rejected, §7.2 keeps
+its 1.2.0 text and RFC-0012 carries the change to 1.3.0.
 
 ### 9) Where each rule is implemented
 
 | Rule | Implemented in | Tested by |
 |------|----------------|-----------|
-| Override actor, person, record, closed members, refusal order | `grounded_agency/trust.py` (`manual_override`, `TrustModel.from_mapping`); `packages/acs-core/src/trust.ts` (`manualOverride`, `checkOverrides`) | `tests/conformance/trust/override.json`, read by `tests/test_trust.py` and `packages/acs-core/test/trust.test.ts`; `tests/test_audit_records.py` |
+| Override actor, person, anchors, record, closed members, refusal order | `grounded_agency/trust.py` (`manual_override`, `TrustModel.from_mapping`); `packages/acs-core/src/trust.ts` (`manualOverride`, `checkOverrides`) | `tests/conformance/trust/override.json`, read by `tests/test_trust.py` and `packages/acs-core/test/trust.test.ts`; `tests/test_audit_records.py` |
 | The shipped model's `overrides` | `tools/validate_canonical_schemas.py` | `tests/test_validators.py` |
 | Profile versions | `tools/check_profile_versions.py` | `tests/test_validators.py` |
 | Grounding scope, §7.2, §7.3 | Text only | None: no rule to test |
@@ -241,9 +256,9 @@ alter no released version.
 - **Overrides.** A host that called the Python `manual_override` without
   `actor_identity` now gets `OverrideRefused` (`no_actor`), and one that
   passed an agent or service identity under the shipped trust model gets
-  `person_required`. A trust model with `audit_required: false`, or with a
-  member of `overrides` that the table does not list, is refused when it
-  is loaded. The CHANGELOG's upgrading notes list these. No workflow is
+  `person_required`. A trust model with `requires_anchors: false` or
+  `audit_required: false`, or with a member of `overrides` that the table
+  does not list, is refused when it is loaded. The CHANGELOG's upgrading notes list these. No workflow is
   affected: the workflow DSL has no override.
 - **Profile versions.** Every shipped profile already moved from 1.0.0 to
   2.0.0 since the last release, which the rule allows for any change. A
@@ -279,14 +294,16 @@ alter no released version.
 - **`allowed_actors`, a list of kinds** instead of `requires_person`.
   Rejected for 1.2.0: the case that matters is "only a person", and a list
   can be added in a later MINOR version without changing this one.
-- **Keep `audit_required: false` with a warning at load and a note in
-  `recorded_by`** (issue #162, HF-102-D's second option). Rejected: a
-  warning does not stop an unrecorded override.
+- **Keep `audit_required: false` and `requires_anchors: false` with a
+  warning at load and a note in `recorded_by`** (issue #162, HF-102-D's
+  second option). Rejected: a warning does not stop an unrecorded override
+  or one that cites no evidence.
 - **Check profile versions at load time.** Not possible: a single version
   carries no history.
-- **Leave §7.2 normative until 1.3.0**, as RFC-0012 first proposed.
-  Rejected by the maintainer's decision 6: 1.2.0 would be released with a
-  requirement that no implementation can meet in a testable way.
+- **Leave §7.2 normative until 1.3.0**, as RFC-0012 first proposed and
+  as decision 2 places identity resolution. Not proposed here: 1.2.0 would
+  be released with a requirement that no implementation can meet in a
+  testable way. The maintainer chooses between this and the RFC's text.
 
 ## Open questions
 
