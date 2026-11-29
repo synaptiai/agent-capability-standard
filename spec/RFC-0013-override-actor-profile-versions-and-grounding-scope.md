@@ -192,9 +192,9 @@ as these rules require. It runs in CI.
 
 ### 7) The scope of grounding
 
-§3.1 and §5.20 gain an informative paragraph: grounding establishes that
-the producer had the evidence its anchors cite, and that an anchor to a
-workflow value cites what the step binds. It does not establish that the
+§3.1 gains a paragraph, and §5.20 a sentence that refers to it: grounding
+establishes that the producer had the evidence its anchors cite, and that
+an anchor to a workflow value cites what the step binds. It does not establish that the
 output's claims are true, that they follow from that evidence, or that an
 explanation describes the reasoning that produced a decision. The run's
 trace and action records are the account of what the run decided and did,
