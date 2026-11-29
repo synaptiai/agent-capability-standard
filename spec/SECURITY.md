@@ -62,6 +62,13 @@ an output that is neither grounded nor marked inferred, cites evidence its
 producer did not have, or cites a workflow value outside what its step
 binds, fails with F505 (§5.20).
 
+Grounding shows availability, not faithfulness: it establishes that the
+producer had the evidence it cites, not that the output's claims follow
+from it. An `explain` output can cite the right evidence and still describe
+the decision wrongly. The run's trace and action records (§6.4) are the
+account of what a run decided and did; a reviewer who needs to know why
+something happened reads them, not the explanation.
+
 ### 1.4 Identity Merges Are Constrained (Host Requirement)
 
 This invariant is a requirement on hosts, not one the reference layers
