@@ -292,7 +292,17 @@ def test_an_approved_write_is_traced_to_its_checkpoint_and_undone(
         head_path=project / ".claude" / "audit.head",
     )
     assert errors == []
-    assert (total, valid) == (1, 1)
+    # Two lines: step 1's refused write (F501, recorded in the same chain)
+    # and the approved write.
+    assert (total, valid) == (2, 2)
+    lines = [
+        json.loads(line)
+        for line in (project / ".claude" / "audit.log").read_text().splitlines()
+    ]
+    assert [(r["call_id"], r["status"], r.get("code")) for r in lines] == [
+        ("toolu_tt_01", "rejected", "F501"),
+        ("toolu_tt_03", "executed", None),
+    ]
 
 
 def test_the_same_write_is_refused_where_no_person_can_approve(project: Path) -> None:

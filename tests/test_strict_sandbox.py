@@ -513,8 +513,11 @@ def test_a_call_that_asks_to_leave_the_sandbox(
         assert result.stderr.startswith("F501 CHECKPOINT_REQUIRED"), result.stderr
         assert "sets dangerouslyDisableSandbox" in result.stderr
         assert "git stash create" in result.stderr
-        assert "not verified" not in result.stderr
-        assert "README.md" not in result.stderr
+        # The refusal itself (the log hook's no-key notice for the refusal
+        # record follows it on its own line) does not point at the setup.
+        refusal = result.stderr.split("\nposttooluse_log_tool:")[0]
+        assert "not verified" not in refusal
+        assert "README.md" not in refusal
     # The same call without the parameter is relaxed: no state is kept.
     assert_relaxed(run_hook(project, config))
 
