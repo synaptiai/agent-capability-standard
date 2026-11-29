@@ -730,7 +730,8 @@ describe('agent files', () => {
     const html = readFileSync(path.join(dist, 'index.html'), 'utf8');
     const md = readFileSync(path.join(dist, 'index.md'), 'utf8');
     const figs = [...html.matchAll(/<figure class="fig[^"]*"[^>]*aria-labelledby="([^"]+)"[\s\S]*?<figcaption class="fig__caption">([^<]+)<\/figcaption>/g)];
-    expect(figs.length).toBe(3);
+    // The story, where the requirements are, the periodic table and the gallery.
+    expect(figs.length).toBe(4);
     for (const [, label, caption] of figs) {
       const title = new RegExp(`id="${label}">([^<]+)<`).exec(html)![1]!;
       expect(md).toContain(`**Figure: ${title.replace(/&amp;/g, '&')}.** ${caption!.replace(/&amp;/g, '&')}`);

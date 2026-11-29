@@ -183,7 +183,8 @@ describe('exempt runs and scope', () => {
     // Added at integration: rollback's Intent.
     // WORKFLOW_PATTERNS' skill template, one SKILL.md fence.
     expect(rows('/workflows/patterns/')).toEqual(['implementing-patterns-as-skills:b']);
-    expect(rows('template:capability')).toEqual(['examples:b']);
+    // A skill's Live Context: the shell commands run as the skill loads.
+    expect(rows('template:capability')).toEqual(['examples:b', 'live-context:b']);
     expect(rows('/capabilities/rollback/')).toEqual(['intent:a']);
     expect(rows('template:domain')).toEqual(['customization-guide:b', 'integration-examples:b']);
     expect(EXEMPT_RUNS.find((e) => e.page === 'template:capability')?.extent).toBe('open-first-example');
@@ -263,7 +264,7 @@ describe('the report', () => {
   });
 
   it('keeps a margin of five body lines, 150px, under the limit', () => {
-    // 17px text at line height 1.65 is 28.05px a line; five lines are 140px.
+    // 17px text at line height 1.65 is 28.05px a line: 150px is about five lines.
     expect(RUN_MARGIN_PX).toBe(150);
     expect(summarise(new Map()).near).toBe(1650);
   });
@@ -293,7 +294,7 @@ describe('the report', () => {
     const lines = reportLines(s);
     expect(lines.slice(-3)).toEqual(near);
     expect(lines.filter((l) => l.startsWith('FAIL'))).toHaveLength(1);
-    expect(nearAnnotation(near[2])).toBe(
+    expect(nearAnnotation(near[2]!)).toBe(
       '::warning title=Figure gap inside the margin::/capabilities/x/ [capability] run of 1651px net from #b to #c, from y=2000px: 149px under the 1800px limit, inside the 150px margin',
     );
     expect(nearAnnotation('NEAR   50% done\nnext')).toBe('::warning title=Figure gap inside the margin::50%25 done%0Anext');
@@ -317,15 +318,20 @@ describe('the sweep covers every page it names', () => {
     // /workflows/patterns/ and /community/citation/, with the Standard at 9.9.9.
     const urls = ['/spec/9.9.9/', '/start/overview/', '/guides/claude-agent-sdk/', '/capabilities/rollback/', '/compliance/eu-ai-act/', '/rfcs/0001/', '/developers/'];
     const pages = new Map(urls.map((u) => [u, { wide: run }]));
-    expect(summarise(pages, { standardUrl: '/spec/9.9.9/' }).unmatched).toEqual(['enforced page /workflows/patterns/', 'exempt run page /community/citation/']);
+    expect(summarise(pages, { standardUrl: '/spec/9.9.9/' }).unmatched).toEqual([
+      'enforced page /workflows/patterns/',
+      'exempt run page /community/citation/',
+      'exempt run page /workflows/patterns/',
+    ]);
     // Without the Standard's URL its entries match no page.
     expect(summarise(pages).unmatched).toEqual([
       `enforced page ${CURRENT_STANDARD} (unresolved)`,
       'enforced page /workflows/patterns/',
       `exempt run page ${CURRENT_STANDARD} (unresolved)`,
       'exempt run page /community/citation/',
+      'exempt run page /workflows/patterns/',
     ]);
-    expect(reportLines(summarise(pages, { standardUrl: '/spec/9.9.9/' })).at(-1)).toBe('STALE  exempt run page /community/citation/: not among the pages measured');
+    expect(reportLines(summarise(pages, { standardUrl: '/spec/9.9.9/' })).at(-1)).toBe('STALE  exempt run page /workflows/patterns/: not among the pages measured');
     // A sweep of chosen pages (--paths) cannot say what is missing.
     expect(summarise(pages, { complete: false, standardUrl: '/spec/9.9.9/' }).unmatched).toEqual([]);
   });

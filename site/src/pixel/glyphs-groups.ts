@@ -3,7 +3,7 @@
 // Data only, like glyphs.ts, which spreads these into CONCEPT_GLYPHS and
 // GLYPH_ALIASES so every check and the glyph sheet see them.
 
-/** The four group glyphs the spec asks for, 9x9. */
+/** The group glyphs, 9x9: the four the spec asks for, and one for the NIST AI RMF group. */
 export const GROUP_GLYPHS: Readonly<Record<string, readonly string[]>> = {
   // A tile with a plus at its top-right corner.
   'group:skill-authoring': ['......#..', '.....###.', '......#..', '######...', '#....#...', '#....#...', '#....#...', '#....#...', '######...'],
@@ -13,6 +13,8 @@ export const GROUP_GLYPHS: Readonly<Record<string, readonly string[]>> = {
   'group:standard-cert': ['..#####..', '.#######.', '.##...##.', '.##...##.', '.#######.', '..#####..', '..##.##..', '.##...##.', '.#.....#.'],
   // A set square: a right triangle with a triangular hole.
   'group:methodology': ['#........', '##.......', '###......', '##.#.....', '##..#....', '##...#...', '##....#..', '########.', '#########'],
+  // Not in the spec's table: four boxes, the four functions of a framework's core (the NIST AI RMF group).
+  'group:framework': ['####.####', '#..#.#..#', '#..#.#..#', '####.####', '.........', '####.####', '#..#.#..#', '#..#.#..#', '####.####'],
 };
 
 /** Groups whose glyph reuses one with the same meaning. */
@@ -30,6 +32,7 @@ export const LISTING_GROUP_GLYPHS: Readonly<Record<string, string>> = {
   'Skill authoring': 'group:skill-authoring',
   'EU AI Act': 'group:regulation',
   'ISO/IEC 42001': 'group:standard-cert',
+  'NIST AI RMF': 'group:framework',
   Methodology: 'group:methodology',
   Research: 'group:research',
   Proposals: 'section:rfcs',

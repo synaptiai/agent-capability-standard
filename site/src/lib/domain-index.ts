@@ -17,6 +17,44 @@ const squash = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
 export const CHOOSING_ANCHOR = 'choosing-a-domain';
 /** The README section the domain-parameter figure goes under (its GitHub id). */
 export const AGNOSTIC_ANCHOR = 'how-domains-demonstrate-domain-agnostic-capabilities';
+/** The README sections whose heading a profile-effect figure follows. */
+export const CUSTOM_ANCHOR = 'creating-a-custom-domain';
+export const STATUS_ANCHOR = 'status-of-domain-profiles';
+
+/**
+ * What each member of a profile does once a host applies it (Standard 1.2.0
+ * §5.21.3, §4.4.2, §5.20, §8.3; the README's "Status of Domain Profiles"),
+ * and whether it is enforced. Drawn under "Creating a Custom Domain", whose
+ * steps set these members.
+ */
+export const MEMBER_EFFECTS: readonly { member: string; effect: string; enforced: boolean }[] = [
+  { member: 'risk_thresholds', effect: 'Raises the flags of steps and calls: more need approval, or a person', enforced: true },
+  { member: 'checkpoint_policy', effect: 'Raises requires_checkpoint for the capabilities it names', enforced: true },
+  { member: 'evidence_policy', effect: 'A grounding policy: an ungrounded output fails, F505; one below minimum_confidence fails, F504', enforced: true },
+  { member: 'allowed_destinations', effect: 'A destination policy: a send it does not allow fails, F504, before approval', enforced: true },
+  { member: 'trust_weights', effect: 'Replace source weights where a host computes trust scores', enforced: true },
+  { member: 'domain_sources', effect: 'None: informative', enforced: false },
+  { member: 'workflows', effect: 'None: informative', enforced: false },
+];
+export const MEMBERS_TITLE = 'What each member does once a profile is applied';
+export function membersCaption(): string {
+  const n = MEMBER_EFFECTS.filter((m) => m.enforced).length;
+  return `${n} of the ${MEMBER_EFFECTS.length} members change what a run or a call may do, and only ever tighten it (trust weights replace weights either way); the other ${MEMBER_EFFECTS.length - n} are informative.`;
+}
+
+/** Where a profile is applied, and where it is not (the README's "Status of Domain Profiles", Standard 1.2.0 §5.21.1). */
+export const APPLIERS: readonly { who: string; how: string; applies: boolean }[] = [
+  { who: 'The reference executor', how: 'Run.start(profiles=...), WorkflowRunner(profiles=...)', applies: true },
+  { who: 'The validator', how: 'tools/validate_workflows.py --profile', applies: true },
+  { who: 'The Python adapter', how: 'GroundedAgentConfig(profiles=...)', applies: true },
+  { who: 'The Standard Agents binding and TypeScript hosts', how: 'Through the WebAssembly core', applies: true },
+  { who: "A workflow's profile field", how: 'Records the profile it was written for; applies nothing', applies: false },
+  { who: 'The plugin hooks', how: 'Read no profile', applies: false },
+];
+export const APPLIERS_TITLE = 'Who applies a domain profile';
+export function appliersCaption(): string {
+  return `${APPLIERS.filter((a) => a.applies).length} hosts and tools apply the profiles they are given; a workflow's own profile field and the plugin hooks apply none.`;
+}
 
 /** The profile key an H3 title names ("Multi-modal" -> multimodal), or null. */
 export function headingProfileKey(title: string, keys: readonly string[]): string | null {

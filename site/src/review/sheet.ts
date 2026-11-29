@@ -63,7 +63,7 @@ export const GLYPH_FAMILIES: readonly { title: string; keys: readonly string[] }
       'policy:always', 'type:boolean', 'type:list', 'type:record', 'status:candidate', 'fail:request_more_context',
       'tool:executor', 'source:system_log', 'source:document', 'section:rfcs', 'section:spec', 'chapter:scope',
       'domain:multimodal', 'domain:personal_assistant', 'group:skill-authoring', 'skill:composed', 'chapter:references',
-      'status:template',
+      'status:template', 'group:framework',
     ],
   },
   {

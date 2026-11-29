@@ -16,6 +16,7 @@ import StepStrip from '../../components/fig/StepStrip.astro';
 import { indexStripLabel, layersUsed } from '../../lib/workflow-figures';
 import PixelGlyph from '../../pixel/PixelGlyph.astro';
 import WorkflowFamilyMap from '../../components/fig/WorkflowFamilyMap.astro';
+import { ENRICHED_TABLE_MIN_ROWS } from '../../plugins/rehype-prose-figures';
 import '../../styles/figures-workflow.css';
 
 const route = routeByUrl('/workflows/');
@@ -58,7 +59,8 @@ const coreSources = [...new Set(wfs.core.map((w) => w.source))];
           <p>Defined in {coreSources.map((src, k) => <>{k > 0 && ', '}<a href={githubBlobUrl(src)}><code>{src}</code></a></>)}.</p>
         )}
         <TableWrap label={`${g.label} (${g.items.length})`}>
-          <table class="workflow-table">
+          {/* Each row draws its workflow's step strip, layer glyphs and risk badge: an enriched table (visual spec 4.2). */}
+          <table class="workflow-table" data-info-figure={g.items.length >= ENRICHED_TABLE_MIN_ROWS ? 'enriched-table' : undefined}>
             <caption>{g.label} ({g.items.length})</caption>
             <thead>
               <tr><th scope="col">Workflow</th><th scope="col" class="workflow-table__goal-col">Goal</th><th scope="col" class="workflow-table__side">Risk</th><th scope="col" class="workflow-table__side">Steps</th></tr>

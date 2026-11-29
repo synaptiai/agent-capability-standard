@@ -146,6 +146,9 @@ export const EXEMPT_RUNS: readonly ExemptRun[] = [
     extent: 'open-first-example',
     run: 'the open first example, when its fence alone is taller than one viewport',
   },
+  // A skill's Live Context: one lead-in line and the shell commands Claude
+  // Code runs as the skill loads (category b).
+  { page: 'template:capability', anchor: 'live-context', category: 'b', run: 'Live Context (shell commands)' },
   { page: 'template:domain', anchor: 'customization-guide', category: 'b', run: 'Customization Guide' },
   { page: 'template:domain', anchor: 'integration-examples', category: 'b', run: 'Integration Examples' },
   // The numbered RFCs only: the OASF proposal under /rfcs/proposals/ is a

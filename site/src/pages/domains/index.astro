@@ -10,11 +10,12 @@
 // domain parameter the capability it names takes in each catalog.
 import { getEntry, render } from 'astro:content';
 import Figure from '../../components/fig/Figure.astro';
+import TableWrap from '../../components/TableWrap.astro';
 import PageHero from '../../components/PageHero.astro';
 import { sectionHero, splitH1 } from '../../lib/prose-page';
 import DomainGlance from '../../components/fig/DomainGlance.astro';
 import DomainParameter from '../../components/fig/DomainParameter.astro';
-import { AGNOSTIC_ANCHOR, headingProfileKey, parameterAcross } from '../../lib/domain-index';
+import { AGNOSTIC_ANCHOR, APPLIERS, APPLIERS_TITLE, appliersCaption, CUSTOM_ANCHOR, headingProfileKey, MEMBER_EFFECTS, MEMBERS_TITLE, membersCaption, parameterAcross, STATUS_ANCHOR } from '../../lib/domain-index';
 import { cutAfter } from '../../lib/domain-usage';
 import { readRepoFile } from '../../lib/repo';
 import { loadProfiles } from '../../data/profiles';
@@ -51,6 +52,8 @@ const param = parameterAcross(readRepoFile(route.source!));
 const choosing = h2Section(html, CHOOSING_ANCHOR);
 const pieces = cutAfter(html.slice(at), (h) => {
   if (h.level === 2 && h.id === AGNOSTIC_ANCHOR && param) return 'param';
+  if (h.level === 2 && h.id === CUSTOM_ANCHOR) return 'members';
+  if (h.level === 2 && h.id === STATUS_ANCHOR) return 'appliers';
   if (h.level !== 3 || !choosing) return null;
   return headingProfileKey(h.text, keys);
 });
@@ -98,7 +101,27 @@ const pct = (v: number) => `${(((v - axis.min) / (axis.max - axis.min)) * 100).t
       <>
         <div class="doc__body" set:html={piece.html} />
         {piece.after === 'param' && param && <DomainParameter data={param} n={++figN} id={id('Figure domain parameter')} />}
-        {piece.after && piece.after !== 'param' && (
+        {piece.after === 'members' && (
+          <Figure id={id('Figure profile members')} n={++figN} title={MEMBERS_TITLE} caption={membersCaption()} kind="profile-members">
+            <TableWrap label={MEMBERS_TITLE}>
+              <table class="profile-effects">
+                <thead><tr><th scope="col">Member</th><th scope="col">Once applied</th></tr></thead>
+                <tbody>{MEMBER_EFFECTS.map((m) => <tr data-enforced={String(m.enforced)}><td><code>{m.member}</code></td><td>{m.effect}</td></tr>)}</tbody>
+              </table>
+            </TableWrap>
+          </Figure>
+        )}
+        {piece.after === 'appliers' && (
+          <Figure id={id('Figure profile appliers')} n={++figN} title={APPLIERS_TITLE} caption={appliersCaption()} kind="profile-appliers">
+            <TableWrap label={APPLIERS_TITLE}>
+              <table class="profile-effects">
+                <thead><tr><th scope="col">Who</th><th scope="col">Applies a profile</th><th scope="col">How</th></tr></thead>
+                <tbody>{APPLIERS.map((a) => <tr><td>{a.who}</td><td>{a.applies ? 'Yes' : 'No'}</td><td>{a.how}</td></tr>)}</tbody>
+              </table>
+            </TableWrap>
+          </Figure>
+        )}
+        {piece.after && !['param', 'members', 'appliers'].includes(piece.after) && (
           <DomainGlance profile={profiles.find((p) => p.key === piece.after)!} n={++figN} id={id(`Figure profile ${piece.after}`)} />
         )}
       </>

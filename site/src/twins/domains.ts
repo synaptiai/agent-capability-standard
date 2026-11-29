@@ -26,7 +26,7 @@ import {
   workflowCardCaption,
 } from '../lib/domain-figures';
 import { capabilityUsage, listedCapabilities, proposedCaption, usageCaption, usageCheck, usageTitle } from '../lib/domain-usage';
-import { glance, glanceCaption, glanceTitle, parameterAcross } from '../lib/domain-index';
+import { APPLIERS, APPLIERS_TITLE, appliersCaption, glance, glanceCaption, glanceTitle, MEMBER_EFFECTS, MEMBERS_TITLE, membersCaption, parameterAcross } from '../lib/domain-index';
 import { sortedTrustWeights, toYaml } from '../lib/views';
 import { blocks, cell, code, fence, figure, generatedLine, markdownCopy, mdLink, table } from './md';
 import type { Twin } from './types';
@@ -162,6 +162,7 @@ export function domainsIndexTwin(source: string, description: string | null): Tw
       ];
       return figure(glanceTitle(g), glanceCaption(g), rows.join('\n'));
     }),
+    figure(MEMBERS_TITLE, membersCaption(), table(['Member', 'Once applied'], MEMBER_EFFECTS.map((m) => [code(m.member), cell(m.effect)]))),
     param &&
       figure(
         param.title,
@@ -171,6 +172,7 @@ export function domainsIndexTwin(source: string, description: string | null): Tw
           param.rows.map((r) => [r.domain ?? 'reference', r.values.map((v) => `${code(v.value)} (${v.workflows.length})`).join(', ')]),
         ),
       ),
+    figure(APPLIERS_TITLE, appliersCaption(), table(['Who', 'Applies a profile', 'How'], APPLIERS.map((a) => [cell(a.who), a.applies ? 'Yes' : 'No', cell(a.how)]))),
     table(
       ['Domain', 'Description', 'Workflows in a catalog'],
       profiles.map((p) => [mdLink(p.key, `/domains/${p.key}/`), cell(p.description), String(p.workflows.filter((w) => w.defined).length)]),

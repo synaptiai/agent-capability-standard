@@ -17,6 +17,7 @@ import {
 } from './api';
 import { SITE_ORIGIN } from './origin';
 import { ROUTES } from './routes';
+import { MARKDOWN_AGENTS } from '../worker/site';
 
 export const DEVELOPERS_TITLE = 'Agent Capability Standard API and agent access';
 export const DEVELOPERS_NAV_TITLE = 'API and agent access';
@@ -194,6 +195,28 @@ export const MARKDOWN_LINES: readonly string[] = [
   'Each Markdown answer carries X-Markdown-Tokens, an estimate of its length in tokens (one per four characters), and every answer carries Content-Signal: search=yes, ai-input=yes, ai-train=yes: the content may be used in search, as input to AI answers and for AI training.',
   `llms.txt lists the main pages of each section and links one llms.txt per section, which lists every copy. llms-full.txt holds the current Standard, every capability page and every workflow page in one file. The sitemap is at /sitemap.xml.`,
 ];
+
+export const ANSWERS_FIG_TITLE = 'What a request for a page is answered with';
+
+/**
+ * What the site's worker (src/worker/site.ts) answers, for one page
+ * (/capabilities/mutate/) and for a page or API file that does not exist.
+ */
+export const PAGE_ANSWERS: readonly { request: string; answer: string; markdown: boolean }[] = [
+  { request: 'GET /capabilities/mutate/ from a browser (its Accept header names text/html)', answer: 'The HTML page', markdown: false },
+  { request: 'GET /capabilities/mutate/index.md', answer: 'The Markdown copy', markdown: true },
+  { request: 'GET /capabilities/mutate.md', answer: 'The Markdown copy', markdown: true },
+  { request: 'GET /capabilities/mutate/ with an Accept header that prefers text/markdown', answer: 'The Markdown copy', markdown: true },
+  { request: `GET /capabilities/mutate/ from one of the agents ${MARKDOWN_AGENTS.join(', ')}`, answer: 'The Markdown copy, whatever it asks for', markdown: true },
+  { request: 'A page that does not exist, from a client whose Accept header does not name text/html', answer: '404, in Markdown', markdown: true },
+  { request: 'A page that does not exist, from a browser', answer: 'The HTML 404 page', markdown: false },
+  { request: 'A path under /api/ that names no file', answer: '404, with a problem details body (application/problem+json)', markdown: false },
+];
+
+export function answersCaption(): string {
+  const md = PAGE_ANSWERS.filter((a) => a.markdown).length;
+  return `${PAGE_ANSWERS.length} requests and the worker's answers: ${md} of them get Markdown, a browser gets HTML, and a missing API file gets a problem details body.`;
+}
 
 export const MCP_LEAD =
   `The site's worker serves a read-only MCP server at ${MCP_URL}. It speaks Streamable HTTP, keeps no session and needs no authentication. Its tools read the same data as the JSON API and the Markdown copies:`;
