@@ -343,8 +343,8 @@ flowchart TB
 title: What a composite takes from the tools it invokes
 ---
 flowchart TB
-  accDescr: When a bound tool is registered or loaded again, every composite that invokes it, directly or through another composite, is loaded again from its record. If the tool is now unbound, the composite does not load (V107) and is unbound itself. Otherwise it takes the tool's flags, and its call asks for the strictest approval of its own and theirs: the most min_approvers, the shortest expires, and a role one of them sets. A call that reaches a binding needing two approvers or a role is refused with F502.
-  reg["A bound tool is registered or loaded again"] --> again["Each composite that invokes it is loaded again from its record"]
+  accDescr: When a tool is registered or loaded again, every composite that invokes it, directly or through another composite, is loaded again from its record. If the tool is now unbound, the composite does not load (V107) and is unbound itself. Otherwise it takes the tool's flags, and its call asks for the strictest approval of its own and theirs: the most min_approvers, the shortest expires, and a role one of them sets. A call that reaches a binding needing two approvers or a role is refused with F502.
+  reg["A tool is registered or loaded again"] --> again["Each composite that invokes it is loaded again from its record"]
   again --> unbound{"Is the tool now unbound?"}
   unbound -->|yes| v107["The composite does not load: V107; it is unbound"]
   unbound -->|no| flags["The composite takes the tool's flags"]
