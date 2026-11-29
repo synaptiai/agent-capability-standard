@@ -914,16 +914,17 @@ class TestValidateCanonicalSchemas:
         ("old", "new"),
         [
             ("  audit_required: true", "  audit_required: false"),
+            ("  requires_anchors: true", "  requires_anchors: false"),
             ("  requires_person: true", "  require_person: true"),
             ("  requires_person: true", "  requires_person: 'yes'"),
         ],
-        ids=["audit-off", "unknown-member", "not-boolean"],
+        ids=["audit-off", "anchors-off", "unknown-member", "not-boolean"],
     )
     def test_catches_invalid_overrides(
         self, tmp_path: Path, old: str, new: str
     ) -> None:
-        """The members of overrides are closed booleans, and every override is
-        recorded (Standard v1.2 §8.4, RFC-0013)."""
+        """The members of overrides are closed booleans, and every override
+        cites an anchor and is recorded (Standard v1.2 §8.4, RFC-0013)."""
         self._assert_drift_is_caught(tmp_path, "authority_trust_model.yaml", old, new)
 
     def test_catches_trust_class_without_weight(self, tmp_path: Path) -> None:

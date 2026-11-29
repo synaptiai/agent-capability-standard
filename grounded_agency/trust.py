@@ -663,8 +663,9 @@ def check_overrides(overrides: Any) -> dict[str, Any]:
     required, no person required. Raises :class:`OverrideRefused` with
     reason ``invalid_model`` when it is not a mapping, has a member other
     than :data:`OVERRIDE_MEMBERS` and ``x-...`` ones, gives one of those a
-    value that is not a boolean, or sets ``audit_required`` to false: every
-    override is recorded, so a model that says otherwise is refused.
+    value that is not a boolean, or sets ``requires_anchors`` or
+    ``audit_required`` to false: every override cites evidence and is
+    recorded, so a model that says otherwise is refused.
     """
     if overrides is None:
         return {}
@@ -685,6 +686,12 @@ def check_overrides(overrides: Any) -> dict[str, Any]:
                 "invalid_model",
                 f"overrides.{name} must be true or false, got {value!r} (§8.4)",
             )
+    if overrides.get("requires_anchors") is False:
+        raise OverrideRefused(
+            "invalid_model",
+            "overrides.requires_anchors cannot be false: every override cites "
+            "at least one evidence anchor for the value it sets (§8.4)",
+        )
     if overrides.get("audit_required") is False:
         raise OverrideRefused(
             "invalid_model",
@@ -729,8 +736,7 @@ def manual_override(
     (``overrides_off``); ``actor_identity`` is not an agent identity with a
     non-empty ``principal`` and a ``kind`` of :data:`ACTOR_KINDS`
     (``no_actor``); ``requires_person`` is true and its ``kind`` is not
-    ``human`` (``person_required``); ``requires_anchors`` (default true)
-    is true and ``anchors`` is empty (``no_anchor``).
+    ``human`` (``person_required``); ``anchors`` is empty (``no_anchor``).
 
     Otherwise its action record is handed to ``record`` before this
     returns, and an exception ``record`` raises propagates: the override
@@ -758,7 +764,7 @@ def manual_override(
             "person_required",
             "the trust model requires a person for a manual override (§8.4)",
         )
-    if rules.get("requires_anchors", True) and not anchors:
+    if not anchors:
         raise OverrideRefused(
             "no_anchor",
             "a manual override cites at least one evidence anchor for the value "

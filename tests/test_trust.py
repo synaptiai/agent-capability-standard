@@ -707,4 +707,5 @@ def test_the_shipped_model_requires_a_person(schema: dict[str, Any]) -> None:
     rules = check_overrides(schema["overrides"])
     assert rules["requires_person"] is True
     assert rules.get("audit_required", True) is True
+    assert rules.get("requires_anchors", True) is True
     assert TrustModel.from_mapping(schema).overrides == rules

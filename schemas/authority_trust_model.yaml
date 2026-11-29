@@ -105,6 +105,7 @@ overrides:
   # When false, every override is refused.
   allow_manual_override: true
   # An override cites at least one evidence anchor for the value it sets.
+  # False makes the model invalid.
   requires_anchors: true
   # Only a person may override: an override whose actor_identity's kind is
   # not human is refused. Every override names its actor identity.

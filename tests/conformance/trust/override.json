@@ -351,7 +351,7 @@
     },
     {
       "name": "no_anchor",
-      "about": "requires_anchors refuses an override that cites no anchor.",
+      "about": "An override that cites no anchor is refused.",
       "overrides": {
         "allow_manual_override": true,
         "requires_anchors": true,
@@ -374,8 +374,8 @@
       }
     },
     {
-      "name": "anchors_not_required",
-      "about": "With requires_anchors false an override may cite none.",
+      "name": "requires_anchors_false",
+      "about": "A model that sets requires_anchors false is invalid: every override cites an anchor.",
       "overrides": {
         "allow_manual_override": true,
         "requires_anchors": false,
@@ -391,27 +391,20 @@
           "principal": "user:alice",
           "kind": "human"
         },
-        "anchors": []
+        "anchors": [
+          {
+            "ref": "file:reviews/2026-11-29.md",
+            "kind": "file"
+          }
+        ]
       },
       "expect": {
-        "record": {
-          "actor": "human",
-          "actor_identity": {
-            "principal": "user:alice",
-            "kind": "human"
-          },
-          "details": {
-            "target": "source_ranking.weights.primary_api",
-            "previous": 0.88,
-            "value": 0.7
-          },
-          "anchors": []
-        }
+        "refused": "invalid_model"
       }
     },
     {
       "name": "anchor_requirement_absent",
-      "about": "requires_anchors defaults to true.",
+      "about": "Without requires_anchors an override that cites no anchor is refused.",
       "overrides": {},
       "override": {
         "target": "source_ranking.weights.primary_api",

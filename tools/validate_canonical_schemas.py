@@ -228,7 +228,8 @@ OVERRIDE_MEMBERS = (
 
 def validate_overrides(overrides: Any, errors: list[str], name: str) -> None:
     """The trust model's ``overrides`` (§8.4): booleans, no member other than
-    the four and ``x-...``, and never ``audit_required: false``."""
+    the four and ``x-...``, and never ``requires_anchors: false`` or
+    ``audit_required: false``."""
     if overrides is None:
         return
     if not isinstance(overrides, dict):
@@ -244,6 +245,11 @@ def validate_overrides(overrides: Any, errors: list[str], name: str) -> None:
             )
         elif not isinstance(value, bool):
             errors.append(f"[{name}] overrides.{member} = {value!r} is not a boolean")
+    if overrides.get("requires_anchors") is False:
+        errors.append(
+            f"[{name}] overrides.requires_anchors is false: every override "
+            f"cites at least one evidence anchor (§8.4)"
+        )
     if overrides.get("audit_required") is False:
         errors.append(
             f"[{name}] overrides.audit_required is false: every override is "

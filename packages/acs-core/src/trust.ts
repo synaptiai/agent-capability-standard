@@ -52,8 +52,8 @@ function isObject(value: unknown): value is { [key: string]: unknown } {
  * Throws {@link OverrideRefused} with reason `invalid_model` when it is not
  * an object, has a member other than {@link OVERRIDE_MEMBERS} and `x-...`
  * ones, gives one of those a value that is not a boolean, or sets
- * `audit_required` to false: every override is recorded, so a model that
- * says otherwise is refused.
+ * `requires_anchors` or `audit_required` to false: every override cites
+ * evidence and is recorded, so a model that says otherwise is refused.
  */
 export function checkOverrides(overrides: unknown): OverrideRules {
   if (overrides === undefined || overrides === null) return {};
@@ -70,6 +70,12 @@ export function checkOverrides(overrides: unknown): OverrideRules {
       throw new OverrideRefused('invalid_model', `overrides.${name} must be true or false (section 8.4)`);
     }
     rules[name as keyof OverrideRules] = value;
+  }
+  if (rules.requires_anchors === false) {
+    throw new OverrideRefused(
+      'invalid_model',
+      'overrides.requires_anchors cannot be false: every override cites at least one evidence anchor for the value it sets (section 8.4)',
+    );
   }
   if (rules.audit_required === false) {
     throw new OverrideRefused(
@@ -114,8 +120,7 @@ export interface ManualOverride {
  * {@link checkOverrides}); `allow_manual_override` is false
  * (`overrides_off`); there is no valid actor identity (`no_actor`);
  * `requires_person` is true and the actor's `kind` is not `human`
- * (`person_required`); `requires_anchors` (default true) is true and no
- * anchor is cited (`no_anchor`).
+ * (`person_required`); no anchor is cited (`no_anchor`).
  *
  * Otherwise its action record, redacted as section 6.7 says (each anchor
  * as {@link redactAnchor} keeps it), is passed to `record` and awaited
@@ -137,7 +142,7 @@ export async function manualOverride(overrides: unknown, override: ManualOverrid
   if (rules.requires_person === true && actor.kind !== 'human') {
     throw new OverrideRefused('person_required', 'the trust model requires a person for a manual override (section 8.4)');
   }
-  if (rules.requires_anchors !== false && override.anchors.length === 0) {
+  if (override.anchors.length === 0) {
     throw new OverrideRefused('no_anchor', 'a manual override cites at least one evidence anchor for the value it sets (section 8.4)');
   }
   const secrets = override.secrets ?? [];
