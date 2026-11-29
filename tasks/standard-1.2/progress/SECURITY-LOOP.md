@@ -7947,14 +7947,20 @@ the record (§6.7).
 - Fix (`redaction.py`, `redact.ts`): each occurrence of a registered value
   and each pattern's `secret` group are found in the text as given, and each
   run of overlapping spans is replaced by one marker (spans that only touch
-  keep a marker each, as before). The reverse case, a pattern that reads
-  part of a registered value (a value with blanks after `password=`), still
-  gives one marker for the whole value.
-- Tests: vectors `registered_value_inside_token` and, as a control,
-  `pattern_inside_registered_value` in `tests/conformance/secrets/
+  keep a marker each, as before). Then the patterns are read again over the
+  result: a value they read in the text as given only to a blank, `,`, `;`
+  or a quote that a registered value holds (`token=abcd efgh12345678` with
+  `abcd efgh` registered) is read past the marker to its end, as the old
+  order read it. The fix's first form, without that second reading, kept
+  such a tail on 8,006 of 25,006 generated cases; with it, the new
+  redactor keeps a character the old one replaced on 3 cases only, in each
+  a following `&x=1` query parameter that the old one also replaced.
+- Tests: vectors `registered_value_inside_token` and, as controls,
+  `pattern_inside_registered_value` and
+  `value_runs_on_past_registered_value` in `tests/conformance/secrets/
   redact.json` (Python's `test_vector`, the package's `redact.test.ts`).
   On eed03625's `redaction.py` and `redact.ts` the first fails in both and
-  the control passes; with the fix both pass, and the 665 tests of
+  the controls pass; with the fix all three pass, and the 669 tests of
   `tests/test_redaction.py`, the 1 MB timing tests among them, pass.
 
 ### 2. Python read data as JSON text with blanks, the package and the hooks without (low)
@@ -8004,19 +8010,26 @@ let pass.
 
 The module docstring of `redaction.py`, the `Redactor` docstring and the
 header comment of `redact.ts` (the values and the patterns are read in the
-text as given; overlapping secrets become one marker), and `CHANGELOG.md`
-(Fixed).
+text as given, overlapping secrets become one marker, and the patterns are
+read again over the result), and `CHANGELOG.md` (Fixed).
 
 ### Checks after the batch
 
 On the round's fixes over eed03625:
 
-- `tests/test_redaction.py`: 665 passed after the first fix; after the
-  second, the 506 tests selected by `-k "vector or credential or holds"`.
-- `tests/test_pretooluse_hooks.py::TestShellHookPersistSecrets::
-  test_they_agree_on_the_credential_vectors`: passed.
+- `tests/test_redaction.py`: 669 passed (in two runs, 507 and 162).
+- `tests/test_pretooluse_hooks.py -k "vector or credential or secret"`
+  (46 passed), `tests/test_skill_hooks.py -k "secret_scan_vectors or
+  vector"` (247 passed: the shell copies on every credential vector, the
+  data vectors as the audit skill's records, under both bashes),
+  `tests/test_audit_records.py`, `test_checkpoint_secrets.py`,
+  `test_evidence_store.py`, `test_memory_store.py`,
+  `test_runner_evidence.py` and `test_runner_secrets.py` (202 passed), and
+  `test_tool_call_approval.py`.
+- Python against TypeScript on the final code: 2 runs of 6,566 cases; the
+  only differences are the number texts under Reported and not confirmed.
 - TypeScript package: `tsc --noEmit`; `vitest run test/redact.test.ts
-  test/evidence.test.ts` (606 passed).
+  test/evidence.test.ts` (607 passed).
 - Old code: eed03625's `redaction.py` copied in place and then restored:
   the agreement test, `test_vector[registered_value_inside_token]` and the
   `data_read_as_compact_json_text` vector fail; eed03625's `redact.ts`
@@ -8034,8 +8047,11 @@ boundary (`grounded_agency/utils/sandbox.py` and the parts of
 deny rules (`grounded_agency/layer_records.py`), at eed03625 (main), with
 the sandbox pull requests merged. Pull requests #222 and #223 rewrite the
 hooks' writing of their records (refusal records, checkpoint fields, file
-modes), so the hooks' record code was read only where it meets
-`layer_records.py`: the list of records and how a git directory is found.
+modes). The hooks' record code was read at main for what those pull
+requests leave as it is: every path the five hooks create, rename or append
+under `.claude/` and `<git dir>/acs/`, at main and in both pull requests'
+diffs, against what `deny_settings` names, and how the hooks find the git
+directory their records are in.
 
 ### Method
 
@@ -8053,10 +8069,16 @@ with a test on eed03625; no independent verifier per finding.
 4. **Links.** A project whose `.claude` is a symbolic link.
 5. **Per-call checks.** What the adapter re-checks before each Bash call
    (options digest, credential variables set later, settings sources).
+6. **The hooks' records.** The paths above against the deny rules (every
+   one is under `.claude/checkpoint.ok`, `.claude/checkpoints/`,
+   `.claude/audit.log`, `.claude/audit.head` or `<git dir>/acs/`; the
+   audit skill's `.claude/audit/records.jsonl` is the skill's, appended by
+   the agent's own command, and not a hook record), and the log hook's
+   anchor when git refuses the repository.
 
 | Reported | New | Confirmed | High | Medium | Low |
 |---|---|---|---|---|---|
-| 5 | 5 | 3 | 0 | 3 | 0 |
+| 6 | 6 | 4 | 0 | 3 | 1 |
 
 The group has not converged: this round confirmed three new medium defects.
 
@@ -8101,7 +8123,8 @@ directory for the case where the project directory holds it, but not
 audit key or the recorded origin.
 
 - Probe: `wrap_options` with `cwd` the home directory: no rule named
-  `~/.config/acs`.
+  `~/.config/acs`. What a sandboxed command could then do is read from the
+  settings the adapter passes to the CLI; no live sandbox ran here.
 - Fix (`sandbox.py`): `~/.config/acs` of each home directory the boundary
   reads is a protected path (an `Edit` deny rule).
 - Tests: `test_adapter_sandbox.py::
@@ -8115,7 +8138,8 @@ credential's (`CREDENTIAL_NAME`). The rule held `TOKEN`, `SECRET`,
 `PASSWORD`, `PASSWD`, `CREDENTIAL`, `AUTH` and four kinds of key, but not
 the redactor's other credential names, so `GPG_PASSPHRASE`,
 `COSIGN_SIGNING_KEY`, `RAILS_MASTER_KEY` or `AZURE_STORAGE_ACCOUNT_KEY`
-stayed in a sandboxed command's environment.
+stayed in a sandboxed command's environment (read from the
+`credentials.envVars` the adapter passes; no live sandbox ran here).
 
 - Fix (`sandbox.py`): `CREDENTIAL_NAME` also holds `PASSPHRASE` and
   `SIGNING`, `ENCRYPTION`, `HMAC`, `MASTER` and `ACCOUNT` keys (with or
@@ -8124,6 +8148,29 @@ stayed in a sandboxed command's environment.
 - Tests: `test_adapter_sandbox.py::
   test_the_redactors_credential_names_are_unset` (7 names). All 7 fail on
   eed03625's `sandbox.py`.
+
+### 4. With a repository git refuses, the log hook started a removed log anew and said nothing (low)
+
+The log hook keeps a copy of the audit head in `<git dir>/acs/audit.head`
+(the anchor), so that a log removed with its head (`.claude` removed whole,
+`git clean -fdx`) is reported. It read git's exit 128 as "no repository",
+so with an invalid `.git/HEAD` or a bad configuration line it neither read
+nor wrote the anchor: a removed log and head were started anew, the hook
+exited 0, and nothing was said. Low: under the boundary the deny rules keep
+the log and its head from the agent's commands; the anchor is for removals
+the rules do not stop.
+
+- Probe: three logged calls, then `garbage` in `.git/HEAD`, the log and
+  head removed, one more call: exit 0, no message, a new log of one line.
+- Fix (`posttooluse_log_tool.sh`): after an exit 128, where the project
+  directory holds a `.git`, the hook says at each line that git refuses
+  the repository and the anchor is neither read nor kept, and exits 1 as it
+  does for an anchor it cannot keep. A project directory below the
+  repository's top level is not checked (the hook looks for `.git` in the
+  project directory only). No shell-text reader changed.
+- Tests: `test_verify_audit_log.py::TestAnchor::
+  test_a_repository_git_refuses_is_reported` (invalid `HEAD`, bad
+  configuration line). Both fail on eed03625's hook.
 
 ### Reported and not confirmed
 
@@ -8139,7 +8186,9 @@ stayed in a sandboxed command's environment.
 ### Documentation
 
 The docstrings of `layer_records.py` and `BoundaryPaths.protected`, the
-SDK guide's `credentials.envVars` row, the adapter's conformance statement
+log hook's comment and `hooks/README.md` (the anchor where git refuses the
+repository), the SDK guide's `credentials.envVars` row, the adapter's
+conformance statement
 (`tests/conformance/calls/statements/grounded_agency_adapter.json`, its
 write scope), and `CHANGELOG.md` (Fixed).
 
@@ -8157,7 +8206,19 @@ On the round's fixes over eed03625:
   here, so the boundary is unverified.
 - Old code: eed03625's `layer_records.py` and `sandbox.py` copied in place
   and then restored: the 14 new tests fail (5 of
-  `test_layer_records.py`, 9 of `test_adapter_sandbox.py`).
+  `test_layer_records.py`, 9 of `test_adapter_sandbox.py`); with
+  eed03625's log hook, the 2 new tests of `test_verify_audit_log.py` fail.
+- The files that run the log hook: `test_verify_audit_log.py` (75 passed),
+  `test_audit_key_file.py`, `test_audit_records.py`, `test_hmac_sha256.py`,
+  `test_hooks_unit.py` and `test_layer_records.py` (386 passed),
+  `test_hook_git_bound.py`, `test_hook_pipeline_integration.py`,
+  `test_hooks_integration.py` and `test_project_settings.py` (201 passed,
+  2 skipped), `test_tabletop_exercise.py` (6 passed), and the
+  `test_skill_hooks.py` tests that run it (17 passed); the adapter files
+  that wrap options in a repository, `test_checkpoint_where_it_ran.py` and
+  `test_command_programs.py` (with `test_tool_call_approval.py`, 163
+  passed). `bash -n` of the hook under `/bin/bash` 3.2 and Homebrew bash
+  5.3.
 - `ruff check`, `ruff format --check` (0.17.4), `mypy grounded_agency/`.
-- Not run here: the whole Python suite, the hook tests (no hook changed),
-  and the site build.
+- Not run here: the whole Python suite, the rest of `test_skill_hooks.py`
+  and `test_pretooluse_hooks.py`, and the site build.

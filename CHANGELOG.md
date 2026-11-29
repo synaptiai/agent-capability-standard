@@ -3012,8 +3012,9 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   registered value inside a token the patterns read cut the token at the
   marker, and the rest of it stayed in the record (`ghp_[REDACTED]...`,
   `AKIA[REDACTED]...`, `Bearer [REDACTED]...`). The registered values and
-  the patterns are now read in the text as given, and secrets that overlap
-  become one marker.
+  the patterns are now read in the text as given, secrets that overlap
+  become one marker, and the patterns are read again over the result, so a
+  value that runs on past a registered value is replaced to its end.
 - Python SDK: `holds_credential` read data as JSON text with a blank after
   each `:` and `,`, where the TypeScript package and the plugin's hooks read
   compact JSON text, so they could answer differently for the same data
@@ -3024,6 +3025,9 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   the checkpoint key among them, and the Python adapter still relaxed the
   Bash classifier (security round 8). Where a `.git` or `GIT_DIR` is there,
   the script now exits 2 and the adapter reports the boundary unverified.
+  The plugin's log hook, which then neither read nor kept the audit head's
+  anchor, now says so at each line where the project directory holds a
+  `.git` git refuses.
 - Python adapter (security round 8): the strict sandbox's deny rules now
   protect `~/.config/acs/` (the plugin's audit key, and the remote-write
   server's record and work directories) from writes, as the plugin's hook
