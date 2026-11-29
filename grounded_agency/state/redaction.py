@@ -15,7 +15,8 @@ JavaScript write it and as encoders that keep JSON safe inside HTML write it,
 and percent-encoded),
 and what its patterns recognise, each read in the text as given, so a token
 that holds a registered value is still read whole; secrets that overlap
-become one marker. In a JSON value, a number whose JSON text
+become one marker, and the patterns are read again over the result, so a
+value that runs on past a registered value is replaced to its end. In a JSON value, a number whose JSON text
 holds a registered value (a PIN, an account or card number given as a
 number) is replaced whole, as the JSON text's redaction would replace it.
 The default
@@ -997,7 +998,8 @@ def _pointer_token(key: str) -> str:
 class Redactor:
     """Replaces secrets with :data:`MARKER`: each occurrence of a registered
     value and each pattern's ``secret`` group, all read in the text as
-    given, overlapping ones as one marker. A short text it
+    given, overlapping ones as one marker; then the patterns again over the
+    result. A short text it
     found clean is not read again until a value or a pattern is added."""
 
     def __init__(
@@ -1056,6 +1058,12 @@ class Redactor:
         if short and text in clean:
             return text, False
         out = _replace_spans(text, self._secret_spans(text))
+        if out != text:
+            # The patterns again, over the marked text: a value they read
+            # only to a blank, `,`, `;` or a quote in the text as given (a
+            # registered value that holds one) is read past the marker to
+            # its end, as the marker no longer stops it.
+            out = _replace_spans(out, self._pattern_spans(out))
         if short and out == text:
             if len(clean) >= _CLEAN_TEXTS:
                 clean.clear()
@@ -1075,12 +1083,17 @@ class Redactor:
             while start != -1:
                 spans.append((start, start + len(v)))
                 start = text.find(v, start + len(v))
-        for p in self._patterns:
-            for m in p.finditer(text):
-                secret = m.group("secret")
-                if secret is not None and secret != MARKER:
-                    spans.append(m.span("secret"))
-        return spans
+        return spans + self._pattern_spans(text)
+
+    def _pattern_spans(self, text: str) -> list[tuple[int, int]]:
+        """Each pattern's ``secret`` group in ``text`` (one that is the
+        marker aside)."""
+        return [
+            m.span("secret")
+            for p in self._patterns
+            for m in p.finditer(text)
+            if m.group("secret") not in (None, MARKER)
+        ]
 
     def redact(self, value: Any) -> tuple[Any, list[str]]:
         """A JSON value with every secret replaced, and the JSON Pointers

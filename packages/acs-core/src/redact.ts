@@ -15,7 +15,9 @@
  * and percent-encoded),
  * and what the default patterns recognise, each read in the text as given,
  * so a token that holds a registered value is still read whole; secrets
- * that overlap become one marker. In a JSON value, a number whose
+ * that overlap become one marker, and the patterns are read again over the
+ * result, so a value that runs on past a registered value is replaced to its
+ * end. In a JSON value, a number whose
  * JSON text holds a registered value (a PIN, an account or card number given
  * as a number) is replaced whole, as the JSON text's redaction would replace
  * it.
@@ -663,7 +665,10 @@ function holdsRegistered(text: string, values: readonly string[]): boolean {
  * and every pattern's `secret` group, all read in `text` as given.
  * Replacing the values first and reading the patterns in the result would
  * cut a token that holds a registered value at the marker, and the pattern
- * would no longer read the rest of it (`ghp_[REDACTED]...`).
+ * would no longer read the rest of it (`ghp_[REDACTED]...`). Then the
+ * patterns again, over the marked text: a value they read only to a blank,
+ * `,`, `;` or a quote in the text as given (a registered value that holds
+ * one) is read past the marker to its end.
  */
 function redactWith(text: string, values: readonly string[], patterns: readonly RegExp[]): string {
   const spans: [number, number][] = [];
@@ -671,7 +676,11 @@ function redactWith(text: string, values: readonly string[], patterns: readonly 
     for (let at = text.indexOf(v); at !== -1; at = text.indexOf(v, at + v.length)) spans.push([at, at + v.length]);
   }
   for (const p of patterns) secretSpans(text, p, spans);
-  return replaceSpans(text, spans);
+  const out = replaceSpans(text, spans);
+  if (out === text) return out;
+  const again: [number, number][] = [];
+  for (const p of patterns) secretSpans(out, p, again);
+  return replaceSpans(out, again);
 }
 
 /**
