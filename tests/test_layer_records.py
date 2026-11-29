@@ -272,6 +272,44 @@ class TestDenySettings:
             f"{project}/{rel}" for rel, _ in PROJECT_RECORDS
         ]
 
+    # Security round 8: git exits 128 for a repository it refuses as it does
+    # for none, and the rules then named no acs/ for a git directory that
+    # holds the checkpoint key.
+    @pytest.mark.parametrize("damage", ["config", "head"])
+    @pytest.mark.parametrize("where", ["project", "subdirectory"])
+    def test_a_repository_git_refuses_is_an_error(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        damage: str,
+        where: str,
+    ) -> None:
+        project = _repo(tmp_path / "p")
+        (project / ".git" / "acs" / "checkpoints").mkdir(parents=True)
+        if damage == "config":
+            with (project / ".git" / "config").open("a") as f:
+                f.write("\n[core\n")
+        else:
+            (project / ".git" / "HEAD").write_text("garbage\n")
+        monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(project.parent))
+        target = project
+        if where == "subdirectory":
+            target = project / "src"
+            target.mkdir()
+        with pytest.raises(LayerRecordsError, match="git refuses the repository"):
+            layer_records(target)
+        assert main([str(target)]) == 2
+
+    def test_a_git_dir_git_refuses_is_an_error(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        project = Path(os.path.realpath(tmp_path)) / "plain"
+        project.mkdir()
+        monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(project.parent))
+        monkeypatch.setenv("GIT_DIR", str(tmp_path / "missing"))
+        with pytest.raises(LayerRecordsError, match="git refuses the repository"):
+            layer_records(project)
+
     @pytest.mark.parametrize(
         "name", ["p*", "p?", "p[1]", "p{a}", "p(x)", "p\\q", "p\nq"]
     )

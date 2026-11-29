@@ -196,6 +196,34 @@ def test_records_in_a_repository_name_its_real_git_directories(
         assert rule in deny
 
 
+# Security round 8: git exits 128 for a repository it refuses as it does for
+# none; the adapter then named no rule for its acs/ and none for its git
+# configuration, and still relaxed the classifier.
+def test_a_repository_git_refuses_is_not_verified(
+    tmp_path: Path, project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import subprocess
+
+    subprocess.run(["git", "init", "-q", str(project)], check=True)
+    (project / ".git" / "acs" / "checkpoints").mkdir(parents=True)
+    (project / ".git" / "HEAD").write_text("garbage\n")
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(project.parent))
+    adapter = _adapter(tmp_path)
+    adapter.wrap_options(_options(project))
+    assert not _relaxed(adapter)
+
+
+# Security round 8: a project directory that holds the home directory left
+# the plugin's ~/.config/acs/ (the audit key, the remote-write server's
+# record and work directories) writable from the sandbox.
+def test_the_plugins_config_directory_is_denied_to_writes(
+    tmp_path: Path, _own_home: Path
+) -> None:
+    adapter = _adapter(tmp_path)
+    deny = _deny(adapter.wrap_options(_options(_own_home)))
+    assert f"Edit(/{os.path.realpath(_own_home)}/.config/acs)" in deny
+
+
 def test_before_any_wrap_every_bash_call_is_the_worst_case(tmp_path: Path) -> None:
     assert not _relaxed(_adapter(tmp_path))
     mapper = ToolCapabilityMapper()
@@ -1282,6 +1310,28 @@ def test_credential_variables_of_the_environment(
     # these options.
     monkeypatch.setenv("LATER_TOKEN", "z")
     assert not _relaxed(adapter)
+
+
+# Security round 8: the redactor's credential names that the variable rule
+# did not hold reached sandboxed commands.
+@pytest.mark.parametrize(
+    "name",
+    [
+        "GPG_PASSPHRASE",
+        "COSIGN_SIGNING_KEY",
+        "APP_ENCRYPTION_KEY",
+        "WEBHOOK_HMAC_KEY",
+        "RAILS_MASTER_KEY",
+        "AZURE_STORAGE_ACCOUNT_KEY",
+        "DJANGO_SIGNINGKEY",
+    ],
+)
+def test_the_redactors_credential_names_are_unset(
+    tmp_path: Path, project: Path, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    monkeypatch.setenv(name, "x")
+    sandbox = _adapter(tmp_path).wrap_options(_options(project)).sandbox
+    assert name in {e["name"] for e in sandbox["credentials"]["envVars"]}
 
 
 def test_a_linked_credential_directory(

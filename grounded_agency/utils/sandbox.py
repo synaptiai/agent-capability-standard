@@ -102,10 +102,13 @@ CREDENTIAL_ENV_VARS: tuple[str, ...] = (
     "GPG_AGENT_INFO",
 )
 
-# A variable name that looks like a credential's.
+# A variable name that looks like a credential's: the redactor's credential
+# names among them (a passphrase, a signing, encryption, HMAC, master or
+# account key).
 CREDENTIAL_NAME = re.compile(
-    r"(?i)(TOKEN|SECRET|PASSW(OR)?D|CREDENTIAL|API_?KEY|ACCESS_?KEY|"
-    r"PRIVATE_?KEY|SESSION_?KEY|AUTH)"
+    r"(?i)(TOKEN|SECRET|PASSW(OR)?D|PASSPHRASE|CREDENTIAL|"
+    r"(API|ACCESS|PRIVATE|SESSION|SIGNING|ENCRYPTION|HMAC|MASTER|ACCOUNT)_?KEY|"
+    r"AUTH)"
 )
 
 # Files and directories under a home directory that hold credentials: the
@@ -158,7 +161,10 @@ class BoundaryPaths:
             the repository's git configuration and hooks and a linked
             worktree's ``.git`` file, the user's Claude Code settings,
             hooks, plugins, agents, commands and skills and its
-            ``.claude.json``, and the code that runs outside the sandbox
+            ``.claude.json``, the plugin's ``~/.config/acs/`` (the audit
+            key, and the record and work directories of the remote-write
+            server, which runs outside the sandbox, as the plugin's
+            pre-tool-use hook requires), and the code that runs outside the sandbox
             (the layer's and the Agent SDK's packages, the interpreter and
             its packages, the CLI, local plugins, and the files a stdio MCP
             server runs): not writable (``Edit`` deny rules).
@@ -369,6 +375,11 @@ def boundary_paths(
             )
         ),
         _main_config(env),
+        # The plugin's audit key and the remote-write server's origin
+        # record and work directories, which that server, running outside
+        # the sandbox, reads (a project directory that holds the home
+        # directory would otherwise leave them writable).
+        *(os.path.join(h, ".config", "acs") for h in homes),
         *code,
     ]
     credentials = [
