@@ -437,6 +437,7 @@ def test_the_rollback_hook_refuses_a_restore_in_time_when_git_stalls(
     # The refusal names the stall, not a missing checkpoint: the
     # checkpoint was recorded.
     assert "git did not answer within 5 seconds" in err, err
+    assert "for the project's repository" in err, err
     assert "restores no checkpoint" not in err, err
     assert took < LIMIT_S, took
 
@@ -463,6 +464,8 @@ def test_the_rollback_hook_bounds_its_read_of_the_calls_directory(
     # The refusal names the stall, not a missing checkpoint: the
     # checkpoint was recorded.
     assert "git did not answer within 5 seconds" in err, err
+    # It names the repository that stalled: the call's directory's.
+    assert "for the repository of the call's directory" in err, err
     assert "restores no checkpoint" not in err, err
     assert took < LIMIT_S, took
 

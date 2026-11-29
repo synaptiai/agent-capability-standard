@@ -337,13 +337,13 @@ hooks:
               [ "$rb_stopped" != 124 ] || return 124
               return "$rb_status"
             }
-            # rb_stalled=1 when git did not answer, so the refusal names the
-            # stall rather than a missing checkpoint.
-            rb_stalled=0
-            GD="$(rb_git -C "$P" rev-parse --absolute-git-dir 2>/dev/null)" || { rb_s=$?; GD=""; [ "$rb_s" != 124 ] || rb_stalled=1; }
+            # rb_stalled names the repository whose git did not answer, so the
+            # refusal names the stall rather than a missing checkpoint.
+            rb_stalled=""
+            GD="$(rb_git -C "$P" rev-parse --absolute-git-dir 2>/dev/null)" || { rb_s=$?; GD=""; [ "$rb_s" != 124 ] || rb_stalled="the project's repository"; }
             case "$GD" in */.git|*/.git/worktrees/*|*/.git/modules/*) ;; *) GD="" ;; esac
             if [ -n "$GD" ] && [ -n "$CWD" ]; then
-              rb_cwd_gd="$(rb_git -C "$CWD" rev-parse --absolute-git-dir 2>/dev/null)" || { rb_s=$?; rb_cwd_gd=""; [ "$rb_s" != 124 ] || rb_stalled=1; }
+              rb_cwd_gd="$(rb_git -C "$CWD" rev-parse --absolute-git-dir 2>/dev/null)" || { rb_s=$?; rb_cwd_gd=""; [ "$rb_s" != 124 ] || rb_stalled="the repository of the call's directory"; }
               [ "$rb_cwd_gd" = "$GD" ] || GD=""
             fi
             KEY=""
@@ -449,8 +449,8 @@ hooks:
                   if printf '%s\n' "$SIG" | grep -qxE '[0-9a-f]{64}' && [ "$HAVE" = "$SIG" ]; then FOUND=1; fi
                 fi
               fi
-              if [ -z "$FOUND" ] && [ "$rb_stalled" = 1 ]; then
-                printf "F503 ROLLBACK_FAILED: git did not answer within 5 seconds for the project's repository (its configuration may include a FIFO or a terminal), so no recorded checkpoint can be confirmed for 'git stash %s %s'; the restore is refused.\n" "$SUB" "$ARG" >&2
+              if [ -z "$FOUND" ] && [ -n "$rb_stalled" ]; then
+                printf "F503 ROLLBACK_FAILED: git did not answer within 5 seconds for %s (its configuration may include a FIFO or a terminal), so no recorded checkpoint can be confirmed for 'git stash %s %s'; the restore is refused.\n" "$rb_stalled" "$SUB" "$ARG" >&2
                 exit 2
               fi
               if [ -z "$FOUND" ]; then
