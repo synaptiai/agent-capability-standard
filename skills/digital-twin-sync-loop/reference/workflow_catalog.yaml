@@ -10,6 +10,9 @@
 #   - (repo-level) schemas/workflows/personal_assistant_workflows.yaml
 #   - (repo-level) schemas/workflows/data_analysis_workflows.yaml
 #   - (repo-level) schemas/workflows/healthcare_workflows.yaml
+#   - (repo-level) schemas/workflows/vision_workflows.yaml
+#   - (repo-level) schemas/workflows/audio_workflows.yaml
+#   - (repo-level) schemas/workflows/multimodal_workflows.yaml
 #
 # See docs/domains/ for domain documentation and customization guides.
 #

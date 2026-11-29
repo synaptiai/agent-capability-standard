@@ -7,6 +7,9 @@
 #   - schemas/workflows/personal_assistant_workflows.yaml
 #   - schemas/workflows/data_analysis_workflows.yaml
 #   - schemas/workflows/healthcare_workflows.yaml
+#   - schemas/workflows/vision_workflows.yaml
+#   - schemas/workflows/audio_workflows.yaml
+#   - schemas/workflows/multimodal_workflows.yaml
 #
 # See docs/domains/ for domain documentation and customization guides.
 #
