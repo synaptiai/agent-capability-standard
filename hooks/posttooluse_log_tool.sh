@@ -619,6 +619,7 @@ head_file="$log_dir/audit.head"
 # a repository.
 anchor_file=""
 anchor_unkept=0
+anchor_refused=""
 anchor_git_status=0
 if command -v git &> /dev/null; then
   anchor_git=$(GIT_NO_LAZY_FETCH=1 bounded git -c core.fsmonitor=false -c core.hooksPath=/dev/null -C "$project_dir" rev-parse --absolute-git-dir 2>/dev/null && printf x) || anchor_git_status=$?
@@ -627,14 +628,67 @@ if command -v git &> /dev/null; then
     anchor_git="${anchor_git%$'\n'}"
   else
     # 128: no repository there, or one git refuses (a bad configuration
-    # line, an invalid HEAD), said below where the project holds a .git:
+    # line, an invalid HEAD), said below where a GIT_DIR is set or a .git
+    # is in the project directory or one above it, up to where git's
+    # discovery stops (a directory GIT_CEILING_DIRECTORIES names, or a
+    # filesystem boundary unless GIT_DISCOVERY_ACROSS_FILESYSTEM is true):
     # the anchor kept there is then not read, and a log removed with its
     # head would pass unseen. Any other answer (git stopped at its time
     # bound): said below.
     if [ "$anchor_git_status" != 128 ]; then
       anchor_unkept=2
-    elif [ -e "$project_dir/.git" ] || [ -L "$project_dir/.git" ]; then
+    elif [ -n "${GIT_DIR:-}" ]; then
       anchor_unkept=3
+      anchor_refused="$GIT_DIR"
+    else
+      anchor_dir=$(cd -P -- "$project_dir" 2>/dev/null && pwd -P) || anchor_dir="$project_dir"
+      anchor_ceilings=$'\n'
+      anchor_rest="${GIT_CEILING_DIRECTORIES:-}"
+      while [ -n "$anchor_rest" ]; do
+        anchor_c="${anchor_rest%%:*}"
+        if [ "$anchor_c" = "$anchor_rest" ]; then
+          anchor_rest=""
+        else
+          anchor_rest="${anchor_rest#*:}"
+        fi
+        case "$anchor_c" in
+          /*)
+            anchor_c=$(cd -P -- "$anchor_c" 2>/dev/null && pwd -P) || true
+            if [ -n "$anchor_c" ]; then
+              anchor_ceilings="${anchor_ceilings}${anchor_c}"$'\n'
+            fi
+            ;;
+        esac
+      done
+      anchor_across=0
+      case "${GIT_DISCOVERY_ACROSS_FILESYSTEM:-}" in
+        1 | [Tt][Rr][Uu][Ee] | [Yy][Ee][Ss] | [Oo][Nn]) anchor_across=1 ;;
+      esac
+      anchor_dev=$(key_file_id "$anchor_dir")
+      anchor_dev="${anchor_dev%% *}"
+      while :; do
+        if [ -e "$anchor_dir/.git" ] || [ -L "$anchor_dir/.git" ]; then
+          anchor_unkept=3
+          anchor_refused="${anchor_dir%/}/.git"
+          break
+        fi
+        case "$anchor_dir" in
+          / | '') break ;;
+        esac
+        anchor_parent="${anchor_dir%/*}"
+        [ -n "$anchor_parent" ] || anchor_parent=/
+        case "$anchor_ceilings" in
+          *$'\n'"$anchor_parent"$'\n'*) break ;;
+        esac
+        if (( ! anchor_across )) && [ -n "$anchor_dev" ]; then
+          anchor_parent_dev=$(key_file_id "$anchor_parent")
+          anchor_parent_dev="${anchor_parent_dev%% *}"
+          if [ -n "$anchor_parent_dev" ] && [ "$anchor_parent_dev" != "$anchor_dev" ]; then
+            break
+          fi
+        fi
+        anchor_dir="$anchor_parent"
+      done
     fi
     anchor_git=""
   fi
@@ -905,7 +959,7 @@ _do_append() {
         fi
       fi
       if (( anchor_unkept == 3 )); then
-        echo "posttooluse_log_tool: git refuses the repository at ${project_dir}/.git (exit 128: a bad configuration line or an invalid HEAD), so the head's anchor is neither read nor kept; a log removed with its head may not be seen" >&2
+        echo "posttooluse_log_tool: git refuses the repository at ${anchor_refused} (exit 128: a bad configuration line or an invalid HEAD), so the head's anchor is neither read nor kept; a log removed with its head may not be seen" >&2
         head_problem=1
       elif (( anchor_unkept == 2 )); then
         echo "posttooluse_log_tool: git did not say in time which git directory is the project's (exit ${anchor_git_status}; one whose configuration includes a FIFO or a terminal holds git), so the head's anchor is not kept; a log removed with its head may not be seen" >&2

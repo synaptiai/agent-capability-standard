@@ -887,11 +887,21 @@ class TestAnchor:
     # Security round 8: git exits 128 for a repository it refuses as it does
     # for none, so with an invalid HEAD a log removed with its head was
     # started anew and nothing was said.
+    @pytest.mark.parametrize("where", ["project", "subdirectory"])
     @pytest.mark.parametrize("damage", ["head", "config"])
     def test_a_repository_git_refuses_is_reported(
-        self, project: Path, damage: str
+        self, project: Path, damage: str, where: str
     ) -> None:
-        log, head, anchor = self._three(project)
+        """Where the project directory is the repository's top level, or a
+        directory below it (a package of a larger repository)."""
+        hook_dir = project if where == "project" else project / "sub"
+        hook_dir.mkdir(exist_ok=True)
+        for call_id in ("toolu_1", "toolu_2", "toolu_3"):
+            assert TestHead._call(hook_dir, call_id).returncode == 0
+        log = hook_dir / ".claude" / "audit.log"
+        head = hook_dir / ".claude" / "audit.head"
+        anchor = project / ".git" / "acs" / "audit.head"
+        assert anchor.exists()
         if damage == "head":
             (project / ".git" / "HEAD").write_text("garbage\n")
         else:
@@ -899,11 +909,25 @@ class TestAnchor:
                 f.write("\n[core\n")
         log.unlink()
         head.unlink()
-        result = TestHead._call(project, "toolu_4")
+        result = TestHead._call(hook_dir, "toolu_4")
         assert result.returncode == 1
         assert "git refuses the repository" in result.stderr
+        assert f"{os.path.realpath(project)}/.git" in result.stderr
         assert "anchor is neither read nor kept" in result.stderr
         assert anchor.exists()
+
+    def test_a_git_beyond_a_ceiling_is_not_the_projects(
+        self, project: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """git does not look in a directory GIT_CEILING_DIRECTORIES names, so
+        a refused .git there is no repository of the project's."""
+        (project / ".git" / "HEAD").write_text("garbage\n")
+        hook_dir = project / "sub"
+        hook_dir.mkdir()
+        monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(project))
+        result = TestHead._call(hook_dir, "toolu_1")
+        assert result.returncode == 0, result.stderr
+        assert "git refuses" not in result.stderr
 
     def test_without_a_git_directory_there_is_no_anchor(self, tmp_path: Path) -> None:
         for call_id in ("toolu_1", "toolu_2"):
