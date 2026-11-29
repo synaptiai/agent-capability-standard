@@ -42,7 +42,10 @@ Standard 1.2.0 is accepted by
 [RFC-0008](RFC-0008-evidence-grounding-and-secrets.md),
 [RFC-0009](RFC-0009-checkpoint-rollback-send-memory.md),
 [RFC-0010](RFC-0010-profiles-trust-versioning-and-dialect.md) and
-[RFC-0011](RFC-0011-shell-like-tools-and-os-boundary.md). It adds:
+[RFC-0011](RFC-0011-shell-like-tools-and-os-boundary.md). Its text also
+carries the amendments that
+[RFC-0013](RFC-0013-override-actor-profile-versions-and-grounding-scope.md),
+a Draft, proposes. It adds:
 
 - rules for a safety layer over the tool calls a model chooses, with a
   host-neutral tool binding record and a conformance class for safety layers;
@@ -61,7 +64,9 @@ Standard 1.2.0 is accepted by
   contracts;
 - a rule for shell-like tools: a safety layer gives every call of a shell,
   an interpreter or a REPL the tool's worst case unless the call runs under
-  an operating-system boundary the layer declares and verifies.
+  an operating-system boundary the layer declares and verifies;
+- manual overrides that always name their actor and leave a record, and
+  rules for what a profile version number means (RFC-0013, a Draft).
 
 [Appendix D](STANDARD-v1.2.0.md#appendix-d-changes-from-110) of the 1.2.0 text
 lists every change from 1.1.0.

@@ -1,0 +1,794 @@
+{
+  "standard": "1.2.0",
+  "section": "8.4",
+  "status": "normative",
+  "description": "Manual override vectors of STANDARD v1.2.0 section 8.4, as RFC-0013 (a Draft whose amendments the 1.2.0 text carries) states it. Each vector gives the trust model's overrides member (absent: the model has none) and an override: what it targets, the value it had and the value it sets, who made it (actor_identity; absent: none given), the anchors it cites and the time. The expected result is the action record the override produces, recorded before it takes effect, or the reason it is refused: the first of invalid_model, overrides_off, no_actor, person_required and no_anchor that applies. A record is compared on actor, actor_identity, details and anchors, exactly; its intent is a string that names the target; action_id and timestamp are the implementation's. Values are redacted as section 6.7 says. Normative (section 10.3). grounded_agency/trust.py (manual_override) and packages/acs-core/src/trust.ts (manualOverride) are the reference implementations; tests/test_trust.py and packages/acs-core/test/trust.test.ts run them against this file.",
+  "fields": {
+    "name": "The vector's name, unique in this file.",
+    "about": "What the vector covers.",
+    "overrides": "The trust model's overrides member. Absent: the model has no overrides member.",
+    "override": "{target, previous, value, actor_identity?, anchors, now}: the override. actor_identity absent: none given.",
+    "expect": "{record: {actor, actor_identity, details, anchors}} or {refused: <reason>}."
+  },
+  "reasons": [
+    "invalid_model",
+    "overrides_off",
+    "no_actor",
+    "person_required",
+    "no_anchor"
+  ],
+  "vectors": [
+    {
+      "name": "person_override_recorded",
+      "about": "A person's override, with an anchor, under the shipped overrides: recorded, with the actor's kind as actor.",
+      "overrides": {
+        "allow_manual_override": true,
+        "requires_anchors": true,
+        "requires_person": true,
+        "audit_required": true
+      },
+      "override": {
+        "target": "source_ranking.weights.primary_api",
+        "previous": 0.88,
+        "value": 0.7,
+        "now": "2026-11-29T12:00:00.000Z",
+        "actor_identity": {
+          "principal": "user:alice",
+          "kind": "human"
+        },
+        "anchors": [
+          {
+            "ref": "file:reviews/2026-11-29.md",
+            "kind": "file"
+          }
+        ]
+      },
+      "expect": {
+        "record": {
+          "actor": "human",
+          "actor_identity": {
+            "principal": "user:alice",
+            "kind": "human"
+          },
+          "details": {
+            "target": "source_ranking.weights.primary_api",
+            "previous": 0.88,
+            "value": 0.7
+          },
+          "anchors": [
+            {
+              "ref": "file:reviews/2026-11-29.md",
+              "kind": "file"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "no_actor_identity",
+      "about": "An override with no actor identity is refused.",
+      "overrides": {
+        "allow_manual_override": true,
+        "requires_anchors": true,
+        "requires_person": true,
+        "audit_required": true
+      },
+      "override": {
+        "target": "source_ranking.weights.primary_api",
+        "previous": 0.88,
+        "value": 0.7,
+        "now": "2026-11-29T12:00:00.000Z",
+        "anchors": [
+          {
+            "ref": "file:reviews/2026-11-29.md",
+            "kind": "file"
+          }
+        ]
+      },
+      "expect": {
+        "refused": "no_actor"
+      }
+    },
+    {
+      "name": "actor_without_principal",
+      "about": "An actor identity without a principal is not one.",
+      "overrides": {
+        "allow_manual_override": true,
+        "requires_anchors": true,
+        "requires_person": true,
+        "audit_required": true
+      },
+      "override": {
+        "target": "source_ranking.weights.primary_api",
+        "previous": 0.88,
+        "value": 0.7,
+        "now": "2026-11-29T12:00:00.000Z",
+        "actor_identity": {
+          "kind": "human"
+        },
+        "anchors": [
+          {
+            "ref": "file:reviews/2026-11-29.md",
+            "kind": "file"
+          }
+        ]
+      },
+      "expect": {
+        "refused": "no_actor"
+      }
+    },
+    {
+      "name": "actor_with_empty_principal",
+      "about": "An empty principal names no one.",
+      "overrides": {
+        "allow_manual_override": true,
+        "requires_anchors": true,
+        "requires_person": true,
+        "audit_required": true
+      },
+      "override": {
+        "target": "source_ranking.weights.primary_api",
+        "previous": 0.88,
+        "value": 0.7,
+        "now": "2026-11-29T12:00:00.000Z",
+        "actor_identity": {
+          "principal": "",
+          "kind": "human"
+        },
+        "anchors": [
+          {
+            "ref": "file:reviews/2026-11-29.md",
+            "kind": "file"
+          }
+        ]
+      },
+      "expect": {
+        "refused": "no_actor"
+      }
+    },
+    {
+      "name": "actor_of_unknown_kind",
+      "about": "A kind other than agent, human or service is not an agent identity's.",
+      "overrides": {
+        "allow_manual_override": true,
+        "requires_anchors": true,
+        "requires_person": true,
+        "audit_required": true
+      },
+      "override": {
+        "target": "source_ranking.weights.primary_api",
+        "previous": 0.88,
+        "value": 0.7,
+        "now": "2026-11-29T12:00:00.000Z",
+        "actor_identity": {
+          "principal": "x",
+          "kind": "robot"
+        },
+        "anchors": [
+          {
+            "ref": "file:reviews/2026-11-29.md",
+            "kind": "file"
+          }
+        ]
+      },
+      "expect": {
+        "refused": "no_actor"
+      }
+    },
+    {
+      "name": "actor_not_an_object",
+      "about": "An actor identity that is a string is not one.",
+      "overrides": {
+        "allow_manual_override": true,
+        "requires_anchors": true,
+        "requires_person": true,
+        "audit_required": true
+      },
+      "override": {
+        "target": "source_ranking.weights.primary_api",
+        "previous": 0.88,
+        "value": 0.7,
+        "now": "2026-11-29T12:00:00.000Z",
+        "actor_identity": "user:alice",
+        "anchors": [
+          {
+            "ref": "file:reviews/2026-11-29.md",
+            "kind": "file"
+          }
+        ]
+      },
+      "expect": {
+        "refused": "no_actor"
+      }
+    },
+    {
+      "name": "agent_where_person_required",
+      "about": "requires_person refuses an agent.",
+      "overrides": {
+        "allow_manual_override": true,
+        "requires_anchors": true,
+        "requires_person": true,
+        "audit_required": true
+      },
+      "override": {
+        "target": "source_ranking.weights.primary_api",
+        "previous": 0.88,
+        "value": 0.7,
+        "now": "2026-11-29T12:00:00.000Z",
+        "actor_identity": {
+          "principal": "agent:planner",
+          "kind": "agent"
+        },
+        "anchors": [
+          {
+            "ref": "file:reviews/2026-11-29.md",
+            "kind": "file"
+          }
+        ]
+      },
+      "expect": {
+        "refused": "person_required"
+      }
+    },
+    {
+      "name": "service_where_person_required",
+      "about": "requires_person refuses a service.",
+      "overrides": {
+        "allow_manual_override": true,
+        "requires_anchors": true,
+        "requires_person": true,
+        "audit_required": true
+      },
+      "override": {
+        "target": "source_ranking.weights.primary_api",
+        "previous": 0.88,
+        "value": 0.7,
+        "now": "2026-11-29T12:00:00.000Z",
+        "actor_identity": {
+          "principal": "svc:sync",
+          "kind": "service"
+        },
+        "anchors": [
+          {
+            "ref": "file:reviews/2026-11-29.md",
+            "kind": "file"
+          }
+        ]
+      },
+      "expect": {
+        "refused": "person_required"
+      }
+    },
+    {
+      "name": "agent_where_no_person_required",
+      "about": "Without requires_person an agent may override; the record names it.",
+      "overrides": {
+        "allow_manual_override": true,
+        "requires_anchors": true,
+        "requires_person": false,
+        "audit_required": true
+      },
+      "override": {
+        "target": "source_ranking.weights.primary_api",
+        "previous": 0.88,
+        "value": 0.7,
+        "now": "2026-11-29T12:00:00.000Z",
+        "actor_identity": {
+          "principal": "agent:planner",
+          "kind": "agent"
+        },
+        "anchors": [
+          {
+            "ref": "file:reviews/2026-11-29.md",
+            "kind": "file"
+          }
+        ]
+      },
+      "expect": {
+        "record": {
+          "actor": "agent",
+          "actor_identity": {
+            "principal": "agent:planner",
+            "kind": "agent"
+          },
+          "details": {
+            "target": "source_ranking.weights.primary_api",
+            "previous": 0.88,
+            "value": 0.7
+          },
+          "anchors": [
+            {
+              "ref": "file:reviews/2026-11-29.md",
+              "kind": "file"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "person_requirement_absent",
+      "about": "requires_person defaults to false.",
+      "overrides": {
+        "allow_manual_override": true,
+        "requires_anchors": true
+      },
+      "override": {
+        "target": "source_ranking.weights.primary_api",
+        "previous": 0.88,
+        "value": 0.7,
+        "now": "2026-11-29T12:00:00.000Z",
+        "actor_identity": {
+          "principal": "svc:sync",
+          "kind": "service"
+        },
+        "anchors": [
+          {
+            "ref": "file:reviews/2026-11-29.md",
+            "kind": "file"
+          }
+        ]
+      },
+      "expect": {
+        "record": {
+          "actor": "service",
+          "actor_identity": {
+            "principal": "svc:sync",
+            "kind": "service"
+          },
+          "details": {
+            "target": "source_ranking.weights.primary_api",
+            "previous": 0.88,
+            "value": 0.7
+          },
+          "anchors": [
+            {
+              "ref": "file:reviews/2026-11-29.md",
+              "kind": "file"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "no_anchor",
+      "about": "An override that cites no anchor is refused.",
+      "overrides": {
+        "allow_manual_override": true,
+        "requires_anchors": true,
+        "requires_person": true,
+        "audit_required": true
+      },
+      "override": {
+        "target": "source_ranking.weights.primary_api",
+        "previous": 0.88,
+        "value": 0.7,
+        "now": "2026-11-29T12:00:00.000Z",
+        "actor_identity": {
+          "principal": "user:alice",
+          "kind": "human"
+        },
+        "anchors": []
+      },
+      "expect": {
+        "refused": "no_anchor"
+      }
+    },
+    {
+      "name": "requires_anchors_false",
+      "about": "A model that sets requires_anchors false is invalid: every override cites an anchor.",
+      "overrides": {
+        "allow_manual_override": true,
+        "requires_anchors": false,
+        "requires_person": true,
+        "audit_required": true
+      },
+      "override": {
+        "target": "source_ranking.weights.primary_api",
+        "previous": 0.88,
+        "value": 0.7,
+        "now": "2026-11-29T12:00:00.000Z",
+        "actor_identity": {
+          "principal": "user:alice",
+          "kind": "human"
+        },
+        "anchors": [
+          {
+            "ref": "file:reviews/2026-11-29.md",
+            "kind": "file"
+          }
+        ]
+      },
+      "expect": {
+        "refused": "invalid_model"
+      }
+    },
+    {
+      "name": "anchor_requirement_absent",
+      "about": "Without requires_anchors an override that cites no anchor is refused.",
+      "overrides": {},
+      "override": {
+        "target": "source_ranking.weights.primary_api",
+        "previous": 0.88,
+        "value": 0.7,
+        "now": "2026-11-29T12:00:00.000Z",
+        "actor_identity": {
+          "principal": "user:alice",
+          "kind": "human"
+        },
+        "anchors": []
+      },
+      "expect": {
+        "refused": "no_anchor"
+      }
+    },
+    {
+      "name": "no_overrides_member",
+      "about": "A model without overrides: allowed, anchors required, no person required.",
+      "override": {
+        "target": "source_ranking.weights.primary_api",
+        "previous": 0.88,
+        "value": 0.7,
+        "now": "2026-11-29T12:00:00.000Z",
+        "actor_identity": {
+          "principal": "agent:planner",
+          "kind": "agent"
+        },
+        "anchors": [
+          {
+            "ref": "file:reviews/2026-11-29.md",
+            "kind": "file"
+          }
+        ]
+      },
+      "expect": {
+        "record": {
+          "actor": "agent",
+          "actor_identity": {
+            "principal": "agent:planner",
+            "kind": "agent"
+          },
+          "details": {
+            "target": "source_ranking.weights.primary_api",
+            "previous": 0.88,
+            "value": 0.7
+          },
+          "anchors": [
+            {
+              "ref": "file:reviews/2026-11-29.md",
+              "kind": "file"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "overrides_off",
+      "about": "allow_manual_override false refuses every override.",
+      "overrides": {
+        "allow_manual_override": false,
+        "requires_anchors": true,
+        "requires_person": true,
+        "audit_required": true
+      },
+      "override": {
+        "target": "source_ranking.weights.primary_api",
+        "previous": 0.88,
+        "value": 0.7,
+        "now": "2026-11-29T12:00:00.000Z",
+        "actor_identity": {
+          "principal": "user:alice",
+          "kind": "human"
+        },
+        "anchors": [
+          {
+            "ref": "file:reviews/2026-11-29.md",
+            "kind": "file"
+          }
+        ]
+      },
+      "expect": {
+        "refused": "overrides_off"
+      }
+    },
+    {
+      "name": "overrides_off_before_no_actor",
+      "about": "Order: overrides_off before no_actor.",
+      "overrides": {
+        "allow_manual_override": false,
+        "requires_anchors": true,
+        "requires_person": true,
+        "audit_required": true
+      },
+      "override": {
+        "target": "source_ranking.weights.primary_api",
+        "previous": 0.88,
+        "value": 0.7,
+        "now": "2026-11-29T12:00:00.000Z",
+        "anchors": []
+      },
+      "expect": {
+        "refused": "overrides_off"
+      }
+    },
+    {
+      "name": "no_actor_before_person_and_anchor",
+      "about": "Order: no_actor before person_required and no_anchor.",
+      "overrides": {
+        "allow_manual_override": true,
+        "requires_anchors": true,
+        "requires_person": true,
+        "audit_required": true
+      },
+      "override": {
+        "target": "source_ranking.weights.primary_api",
+        "previous": 0.88,
+        "value": 0.7,
+        "now": "2026-11-29T12:00:00.000Z",
+        "actor_identity": {
+          "principal": "x"
+        },
+        "anchors": []
+      },
+      "expect": {
+        "refused": "no_actor"
+      }
+    },
+    {
+      "name": "person_before_anchor",
+      "about": "Order: person_required before no_anchor.",
+      "overrides": {
+        "allow_manual_override": true,
+        "requires_anchors": true,
+        "requires_person": true,
+        "audit_required": true
+      },
+      "override": {
+        "target": "source_ranking.weights.primary_api",
+        "previous": 0.88,
+        "value": 0.7,
+        "now": "2026-11-29T12:00:00.000Z",
+        "actor_identity": {
+          "principal": "agent:planner",
+          "kind": "agent"
+        },
+        "anchors": []
+      },
+      "expect": {
+        "refused": "person_required"
+      }
+    },
+    {
+      "name": "audit_required_false",
+      "about": "A model that sets audit_required false is invalid: every override is recorded.",
+      "overrides": {
+        "allow_manual_override": true,
+        "requires_anchors": true,
+        "requires_person": true,
+        "audit_required": false
+      },
+      "override": {
+        "target": "source_ranking.weights.primary_api",
+        "previous": 0.88,
+        "value": 0.7,
+        "now": "2026-11-29T12:00:00.000Z",
+        "actor_identity": {
+          "principal": "user:alice",
+          "kind": "human"
+        },
+        "anchors": [
+          {
+            "ref": "file:reviews/2026-11-29.md",
+            "kind": "file"
+          }
+        ]
+      },
+      "expect": {
+        "refused": "invalid_model"
+      }
+    },
+    {
+      "name": "invalid_model_first",
+      "about": "Order: invalid_model before overrides_off.",
+      "overrides": {
+        "allow_manual_override": false,
+        "requires_anchors": true,
+        "requires_person": true,
+        "audit_required": false
+      },
+      "override": {
+        "target": "source_ranking.weights.primary_api",
+        "previous": 0.88,
+        "value": 0.7,
+        "now": "2026-11-29T12:00:00.000Z",
+        "anchors": []
+      },
+      "expect": {
+        "refused": "invalid_model"
+      }
+    },
+    {
+      "name": "unknown_member",
+      "about": "A member the table does not list (here a misspelt requires_person) makes the model invalid.",
+      "overrides": {
+        "allow_manual_override": true,
+        "require_person": true
+      },
+      "override": {
+        "target": "source_ranking.weights.primary_api",
+        "previous": 0.88,
+        "value": 0.7,
+        "now": "2026-11-29T12:00:00.000Z",
+        "actor_identity": {
+          "principal": "agent:planner",
+          "kind": "agent"
+        },
+        "anchors": [
+          {
+            "ref": "file:reviews/2026-11-29.md",
+            "kind": "file"
+          }
+        ]
+      },
+      "expect": {
+        "refused": "invalid_model"
+      }
+    },
+    {
+      "name": "value_not_boolean",
+      "about": "A listed member whose value is not a boolean makes the model invalid.",
+      "overrides": {
+        "requires_person": "yes"
+      },
+      "override": {
+        "target": "source_ranking.weights.primary_api",
+        "previous": 0.88,
+        "value": 0.7,
+        "now": "2026-11-29T12:00:00.000Z",
+        "actor_identity": {
+          "principal": "user:alice",
+          "kind": "human"
+        },
+        "anchors": [
+          {
+            "ref": "file:reviews/2026-11-29.md",
+            "kind": "file"
+          }
+        ]
+      },
+      "expect": {
+        "refused": "invalid_model"
+      }
+    },
+    {
+      "name": "overrides_not_an_object",
+      "about": "An overrides member that is not an object makes the model invalid.",
+      "overrides": [],
+      "override": {
+        "target": "source_ranking.weights.primary_api",
+        "previous": 0.88,
+        "value": 0.7,
+        "now": "2026-11-29T12:00:00.000Z",
+        "actor_identity": {
+          "principal": "user:alice",
+          "kind": "human"
+        },
+        "anchors": [
+          {
+            "ref": "file:reviews/2026-11-29.md",
+            "kind": "file"
+          }
+        ]
+      },
+      "expect": {
+        "refused": "invalid_model"
+      }
+    },
+    {
+      "name": "extension_member",
+      "about": "An extension member x-... is allowed and has no effect.",
+      "overrides": {
+        "allow_manual_override": true,
+        "requires_anchors": true,
+        "requires_person": true,
+        "audit_required": true,
+        "x-review_board": "trust-council"
+      },
+      "override": {
+        "target": "source_ranking.weights.primary_api",
+        "previous": 0.88,
+        "value": 0.7,
+        "now": "2026-11-29T12:00:00.000Z",
+        "actor_identity": {
+          "principal": "user:alice",
+          "kind": "human"
+        },
+        "anchors": [
+          {
+            "ref": "file:reviews/2026-11-29.md",
+            "kind": "file"
+          }
+        ]
+      },
+      "expect": {
+        "record": {
+          "actor": "human",
+          "actor_identity": {
+            "principal": "user:alice",
+            "kind": "human"
+          },
+          "details": {
+            "target": "source_ranking.weights.primary_api",
+            "previous": 0.88,
+            "value": 0.7
+          },
+          "anchors": [
+            {
+              "ref": "file:reviews/2026-11-29.md",
+              "kind": "file"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "record_holds_no_secret",
+      "about": "The record holds no secret (section 6.7): values are redacted, and an anchor that held a secret keeps no digest.",
+      "overrides": {
+        "allow_manual_override": true,
+        "requires_anchors": true,
+        "requires_person": true,
+        "audit_required": true
+      },
+      "override": {
+        "target": "conflict:db_url",
+        "previous": "postgres://app:Hunter2SuperSecret99@db.internal/prod",
+        "value": "postgres://app:Rotated7Secret42@db.internal/prod",
+        "now": "2026-11-29T12:00:00.000Z",
+        "actor_identity": {
+          "principal": "user:alice",
+          "kind": "human"
+        },
+        "anchors": [
+          {
+            "ref": "https://api.example.com/report?access_token=abcd1234efgh5678",
+            "kind": "url",
+            "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          {
+            "ref": "file:review.md",
+            "kind": "file",
+            "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          }
+        ]
+      },
+      "expect": {
+        "record": {
+          "actor": "human",
+          "actor_identity": {
+            "principal": "user:alice",
+            "kind": "human"
+          },
+          "details": {
+            "target": "conflict:db_url",
+            "previous": "postgres://app:[REDACTED]@db.internal/prod",
+            "value": "postgres://app:[REDACTED]@db.internal/prod"
+          },
+          "anchors": [
+            {
+              "ref": "https://api.example.com/report?access_token=[REDACTED]",
+              "kind": "url",
+              "metadata": {
+                "digest_omitted": "secret"
+              }
+            },
+            {
+              "ref": "file:review.md",
+              "kind": "file",
+              "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}
