@@ -8112,7 +8112,9 @@ hooks, reported no fault, and relaxed the Bash classifier.
   test_a_repository_git_refuses_is_an_error` (configuration and `HEAD`,
   from the project and from a subdirectory),
   `test_a_git_dir_git_refuses_is_an_error` and
-  `test_a_git_beyond_a_filesystem_boundary`; `test_adapter_sandbox.py::
+  `test_a_git_beyond_a_filesystem_boundary` (a `.git` above a filesystem
+  boundary is not the project's; with `GIT_DISCOVERY_ACROSS_FILESYSTEM`
+  true it is); `test_adapter_sandbox.py::
   test_a_repository_git_refuses_is_not_verified`. On eed03625's
   `layer_records.py` all 6 fail.
 
@@ -8154,7 +8156,8 @@ stayed in a sandboxed command's environment (read from the
 - Tests: `test_adapter_sandbox.py::
   test_the_redactors_credential_names_are_unset` (9 names, `MYSQL_PWD` and
   `DB_PWD` among them) and `test_the_working_directory_variables_are_kept`.
-  All 9 names fail on eed03625's `sandbox.py`.
+  All 9 names fail on eed03625's `sandbox.py`; the second test is a
+  control and passes there.
 
 ### 4. With a repository git refuses, the log hook started a removed log anew and said nothing (low)
 
@@ -8180,8 +8183,9 @@ the rules do not stop.
 - Tests: `test_verify_audit_log.py::TestAnchor::
   test_a_repository_git_refuses_is_reported` (invalid `HEAD`, bad
   configuration line; the project directory at the repository's top level
-  and below it), which fail on eed03625's hook, and
-  `test_a_git_beyond_a_ceiling_is_not_the_projects`.
+  and below it) and `test_a_git_dir_git_refuses_is_reported`, which all
+  fail on eed03625's hook, and the control
+  `test_a_git_beyond_a_ceiling_is_not_the_projects`, which passes there.
 
 ### Reported and not confirmed
 
@@ -8220,31 +8224,42 @@ the Upgrading entries).
 
 ### Checks after the batch
 
-On the round's fixes over eed03625:
+On the round's fixes, at the pull request's head, macOS:
 
-- `tests/test_layer_records.py` (62 passed), `tests/test_adapter_sandbox.py`
-  and `tests/test_call_fixtures.py` (209 passed, 18 skipped, 1 failed),
-  `tests/test_sandbox_settings.py` and `tests/test_sandbox_boundary.py`
-  (188 passed, 626 skipped: the live sandbox tests skip here),
-  `tests/test_strict_sandbox.py` (230 passed).
-- The one failure, `test_the_files_a_stdio_server_runs`, fails the same way
-  on eed03625 on this machine: `/usr/bin/python3` has a second hard link
-  here, so the boundary is unverified.
-- Old code: eed03625's `layer_records.py` and `sandbox.py` copied in place
-  and then restored: the 14 new tests fail (5 of
-  `test_layer_records.py`, 9 of `test_adapter_sandbox.py`); with
-  eed03625's log hook, the 2 new tests of `test_verify_audit_log.py` fail.
-- The files that run the log hook: `test_verify_audit_log.py` (75 passed),
-  `test_audit_key_file.py`, `test_audit_records.py`, `test_hmac_sha256.py`,
-  `test_hooks_unit.py` and `test_layer_records.py` (386 passed),
-  `test_hook_git_bound.py`, `test_hook_pipeline_integration.py`,
-  `test_hooks_integration.py` and `test_project_settings.py` (201 passed,
-  2 skipped), `test_tabletop_exercise.py` (6 passed), and the
-  `test_skill_hooks.py` tests that run it (17 passed); the adapter files
-  that wrap options in a repository, `test_checkpoint_where_it_ran.py` and
-  `test_command_programs.py` (with `test_tool_call_approval.py`, 163
-  passed). `bash -n` of the hook under `/bin/bash` 3.2 and Homebrew bash
-  5.3.
-- `ruff check`, `ruff format --check` (0.17.4), `mypy grounded_agency/`.
+- `tests/test_layer_records.py` (64 passed), `tests/test_adapter_sandbox.py`
+  and `tests/test_call_fixtures.py` (213 passed, 18 skipped),
+  `tests/test_sandbox_settings.py`, `tests/test_sandbox_boundary.py` and
+  `tests/test_strict_sandbox.py` (418 passed, 626 skipped: the live sandbox
+  tests skip here). `test_the_files_a_stdio_server_runs`, which fails on a
+  machine whose `/usr/bin/python3` has a second hard link, passed in this
+  run.
+- Old code: eed03625's `layer_records.py`, `sandbox.py` and log hook
+  copied in place and then restored. The new tests fail there, except the
+  controls, which pass: `test_a_git_beyond_a_filesystem_boundary[]` (no
+  walk there), `test_the_working_directory_variables_are_kept` and
+  `test_a_git_beyond_a_ceiling_is_not_the_projects`.
+  `test_a_git_beyond_a_filesystem_boundary[true]` fails there, and its
+  `[]` case fails on 6af1887e's `layer_records.py`, whose walk crossed a
+  filesystem boundary.
+- The files that run the log hook: `test_verify_audit_log.py` (79 passed,
+  under bash 3.2 and Homebrew bash 5.3), `test_audit_key_file.py`,
+  `test_audit_records.py`, `test_hmac_sha256.py` and `test_hooks_unit.py`
+  (324 passed), `test_hook_git_bound.py`, `test_hook_pipeline_integration.py`,
+  `test_hooks_integration.py`, `test_project_settings.py` and
+  `test_tabletop_exercise.py` (207 passed, 2 skipped), and the
+  `test_skill_hooks.py` tests that name the log hook or the audit records
+  (781 passed); the adapter files that wrap options in a repository,
+  `test_checkpoint_where_it_ran.py`, `test_command_programs.py` and
+  `test_tool_call_approval.py` (163 passed). `bash -n` of the hook under
+  `/bin/bash` 3.2 and Homebrew bash 5.3.
+- `ruff check`, `ruff format --check` (0.17.4), `mypy grounded_agency/`,
+  `scripts/gen_call_fixtures.py --check`, `tools/validate_doc_links.py`,
+  `test_release_notes.py` and `test_version_lines.py`, and `tsc --noEmit`
+  of the TypeScript package.
+- The site: `npm run build` (every check of `check-dist.mjs` passed) and
+  the figure-gap sweep on the SDK guide (`check-runs.mjs --paths
+  /guides/claude-agent-sdk/ --all`: longest enforced run 1765px at 1440px
+  wide, under the 1800px limit).
 - Not run here: the whole Python suite, the rest of `test_skill_hooks.py`
-  and `test_pretooluse_hooks.py`, and the site build.
+  and `test_pretooluse_hooks.py`, the TypeScript tests, the site's
+  `npm run check`, `npm test` and `check:axe`.

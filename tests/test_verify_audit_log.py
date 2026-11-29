@@ -916,6 +916,20 @@ class TestAnchor:
         assert "anchor is neither read nor kept" in result.stderr
         assert anchor.exists()
 
+    def test_a_git_dir_git_refuses_is_reported(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A GIT_DIR git refuses is the project's repository, wherever it is."""
+        plain = tmp_path / "plain"
+        plain.mkdir()
+        missing = tmp_path / "missing"
+        monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path))
+        monkeypatch.setenv("GIT_DIR", str(missing))
+        result = TestHead._call(plain, "toolu_1")
+        assert result.returncode == 1
+        assert f"git refuses the repository at {missing}" in result.stderr
+        assert "anchor is neither read nor kept" in result.stderr
+
     def test_a_git_beyond_a_ceiling_is_not_the_projects(
         self, project: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:

@@ -15,7 +15,6 @@ from pathlib import Path
 
 import pytest
 
-import grounded_agency.layer_records as layer_records_module
 from grounded_agency.layer_records import (
     GIT_DIR_RECORDS,
     PROJECT_RECORDS,
@@ -314,22 +313,25 @@ class TestDenySettings:
         project.mkdir(parents=True)
         monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(outer.parent))
         monkeypatch.setenv("GIT_DISCOVERY_ACROSS_FILESYSTEM", across)
-        module = layer_records_module
-        real = module._device
         mount = str(outer / "volume")
+        real_stat = os.stat
 
-        def device(path: str) -> int | None:
-            found = real(path)
-            if found is not None and (path == mount or path.startswith(mount + "/")):
-                return found + 1
+        def stat(path: object, *args: object, **kwargs: object) -> os.stat_result:
+            found = real_stat(path, *args, **kwargs)  # type: ignore[arg-type]
+            if isinstance(path, (str, os.PathLike)):
+                text = os.fspath(path)
+                if text == mount or text.startswith(mount + os.sep):
+                    fields = list(found)
+                    fields[2] = found.st_dev + 1  # st_dev: another filesystem
+                    return os.stat_result(fields)
             return found
 
-        monkeypatch.setattr(module, "_device", device)
+        monkeypatch.setattr(os, "stat", stat)
         if across:
             with pytest.raises(LayerRecordsError, match="git refuses the repository"):
-                module._check_no_repository(str(project))
+                layer_records(project)
         else:
-            module._check_no_repository(str(project))
+            layer_records(project)
 
     def test_a_git_dir_git_refuses_is_an_error(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
