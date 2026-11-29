@@ -6,8 +6,9 @@ The Agent Capability Standard core for TypeScript, with two entries:
   and data, effective safety flags, canonical JSON and approval digests,
   I-JSON checks, secret redaction, evidence anchors and grounding,
   destination policies and durations, tool binding records, capability
-  outputs carried as text, agent manifests, model families, step domains
-  and diagnostic paths. It is host-neutral: nothing in it reads a
+  outputs carried as text, agent manifests, model families, step domains,
+  diagnostic paths, a liveness watcher for waits and manual trust
+  overrides. It is host-neutral: nothing in it reads a
   particular agent framework's state. The
   [Standard Agents binding](../../examples/standard_agents/README.md) is
   built on it.
