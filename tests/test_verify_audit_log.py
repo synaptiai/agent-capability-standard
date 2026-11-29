@@ -884,6 +884,27 @@ class TestAnchor:
         assert not any(elsewhere.iterdir())
         assert (project / ".claude" / "audit.head").exists()
 
+    # Security round 8: git exits 128 for a repository it refuses as it does
+    # for none, so with an invalid HEAD a log removed with its head was
+    # started anew and nothing was said.
+    @pytest.mark.parametrize("damage", ["head", "config"])
+    def test_a_repository_git_refuses_is_reported(
+        self, project: Path, damage: str
+    ) -> None:
+        log, head, anchor = self._three(project)
+        if damage == "head":
+            (project / ".git" / "HEAD").write_text("garbage\n")
+        else:
+            with (project / ".git" / "config").open("a") as f:
+                f.write("\n[core\n")
+        log.unlink()
+        head.unlink()
+        result = TestHead._call(project, "toolu_4")
+        assert result.returncode == 1
+        assert "git refuses the repository" in result.stderr
+        assert "anchor is neither read nor kept" in result.stderr
+        assert anchor.exists()
+
     def test_without_a_git_directory_there_is_no_anchor(self, tmp_path: Path) -> None:
         for call_id in ("toolu_1", "toolu_2"):
             assert TestHead._call(tmp_path, call_id).returncode == 0

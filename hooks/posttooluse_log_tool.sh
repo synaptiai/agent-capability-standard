@@ -626,9 +626,16 @@ if command -v git &> /dev/null; then
     anchor_git="${anchor_git%x}"
     anchor_git="${anchor_git%$'\n'}"
   else
-    # 128: no repository there. Any other answer (git stopped at its time
+    # 128: no repository there, or one git refuses (a bad configuration
+    # line, an invalid HEAD), said below where the project holds a .git:
+    # the anchor kept there is then not read, and a log removed with its
+    # head would pass unseen. Any other answer (git stopped at its time
     # bound): said below.
-    [ "$anchor_git_status" = 128 ] || anchor_unkept=2
+    if [ "$anchor_git_status" != 128 ]; then
+      anchor_unkept=2
+    elif [ -e "$project_dir/.git" ] || [ -L "$project_dir/.git" ]; then
+      anchor_unkept=3
+    fi
     anchor_git=""
   fi
   case "$anchor_git" in
@@ -897,7 +904,10 @@ _do_append() {
           rm -f "$anchor_tmp" 2>/dev/null || true
         fi
       fi
-      if (( anchor_unkept == 2 )); then
+      if (( anchor_unkept == 3 )); then
+        echo "posttooluse_log_tool: git refuses the repository at ${project_dir}/.git (exit 128: a bad configuration line or an invalid HEAD), so the head's anchor is neither read nor kept; a log removed with its head may not be seen" >&2
+        head_problem=1
+      elif (( anchor_unkept == 2 )); then
         echo "posttooluse_log_tool: git did not say in time which git directory is the project's (exit ${anchor_git_status}; one whose configuration includes a FIFO or a terminal holds git), so the head's anchor is not kept; a log removed with its head may not be seen" >&2
         head_problem=1
       elif (( anchor_unkept )); then
