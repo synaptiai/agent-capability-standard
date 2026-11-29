@@ -169,7 +169,7 @@ describe('profile members figure', () => {
     const members = memberEffects({ source, text });
     expect(members.map((m) => m.member)).toEqual(table.map((r) => r.member));
     expect(members.filter((m) => m.kind === 'informative').map((m) => m.member)).toEqual(table.filter((r) => r.description === 'Informative; no effect').map((r) => r.member));
-  });
+  }, 60_000);
 
   it('counts each kind of member in its caption', () => {
     const informative = table.filter((r) => r.description === 'Informative; no effect').length;
@@ -183,5 +183,6 @@ describe('profile members figure', () => {
     expect(() => memberEffects({ source, text: added })).toThrow(/member x_new is not informative/);
     const lost = text.replace(/^\| `allowed_destinations` .*\n/m, '');
     expect(() => memberEffects({ source, text: lost })).toThrow(/gives an effect to allowed_destinations/);
-  });
+    // Each call parses the whole Standard: over vitest's 5s default under a full run.
+  }, 60_000);
 });
