@@ -243,6 +243,43 @@ def test_a_refused_skill_shell_command_names_its_event(project: Path) -> None:
     assert _verify(project).returncode == 0
 
 
+@pytest.mark.parametrize(
+    "record",
+    [Path(".git") / "acs" / "audit.head", Path(".claude") / "audit.log"],
+    ids=["anchor", "log"],
+)
+def test_a_refusal_for_a_linked_record_is_not_recorded(
+    project: Path, record: Path
+) -> None:
+    """A record with another name outside the records is refused F504 for
+    every call, and that refusal writes nothing: no line is appended and
+    the head and the anchor are not replaced (a rename would break the
+    link and end the refusal), so every call stays refused until a person
+    removes the other name."""
+    write = _call("Write", {"file_path": "a.txt", "content": "x"}, "toolu_15")
+    assert _run(PRE, project, write).returncode == 2
+    (first,) = _lines(project)
+    assert first["code"] == "F501"
+    outside = project.parent / "outside"
+    os.link(project / record, outside)
+    kept = {
+        path: (path.stat().st_ino, path.read_bytes())
+        for path in (
+            project / ".claude" / "audit.log",
+            project / ".claude" / "audit.head",
+            project / ".git" / "acs" / "audit.head",
+        )
+    }
+    for call in ("toolu_16", "toolu_17"):
+        result = _run(PRE, project, {**write, "tool_use_id": call})
+        assert result.returncode == 2
+        assert result.stderr.startswith("F504 CONSTRAINT_VIOLATED:"), result.stderr
+    assert {path: (path.stat().st_ino, path.read_bytes()) for path in kept} == kept
+    assert (project / record).stat().st_nlink == 2
+    outside.unlink()
+    assert _verify(project).returncode == 0
+
+
 def test_the_project_settings_refusal_is_not_recorded(project: Path) -> None:
     """With the project's settings setting a variable in env, the log hook
     signs nothing, so that R407 refusal is not recorded."""

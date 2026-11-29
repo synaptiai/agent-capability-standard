@@ -19,8 +19,11 @@ case $- in *p*) ;; *) exec bash -p "$0" "$@" ;; esac
 # PreToolUse hook, a permission rule or a person refused reaches no hook of
 # this plugin's after its PreToolUse, and is not logged; nor is a call the
 # pre-tool-use hook refused before it could read the call (no jq, a payload
-# that is not a tool call) or because the project's settings set the
-# layer's variables (R407: this hook signs nothing then, below).
+# that is not a tool call), because the project's settings set the
+# layer's variables (R407: this hook signs nothing then, below), or because
+# a layer record has a hard link outside the records (F504: a line would
+# replace the head and its anchor, which breaks the link and ends that
+# refusal).
 #
 # Each line is a single-line JSON action record, in this order:
 #   - action_id: the call's tool_use_id, or <timestamp>-<pid>-<8 hex digits>

@@ -1672,8 +1672,10 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   `checkpoint_id` and `commit`, so the log says how to undo each gated
   call; `hooks/README.md` documents the used marker's file name,
   `<checkpoint id>.<call id>.<6 characters>`. Not recorded: a refusal
-  made before the call could be read, and the R407 for the project's
-  settings, under which the log hook signs nothing.
+  made before the call could be read, the R407 for the project's
+  settings, under which the log hook signs nothing, and the F504 for a
+  layer record with a hard link outside the records, which stays in place
+  until a person removes the other name.
 - <a id="upgrade-audit-head"></a>Plugin audit log, its end: the chain shows a changed or removed entry by
   the link of the entry after it, but not the removal of the last entries
   or of the whole log, which the hook's comment claimed it did. The hook now

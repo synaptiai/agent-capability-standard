@@ -244,8 +244,9 @@ block() {
 # written unsigned, a lock not taken), or that it was stopped, follows the
 # reason on standard error. Not
 # recorded: a refusal before the call could be read (no jq, no tool name),
-# and the R407 for the project's settings, under which the log hook signs
-# nothing.
+# the R407 for the project's settings, under which the log hook signs
+# nothing, and the F504 for a record with a hard link outside the records,
+# which writing the log would end (refuse_linked).
 refusal_recorded=0
 record_refusal() {
   local code="${1%% *}" class="$capability" pid watch status budget
@@ -2006,6 +2007,10 @@ refuse_linked() {
       # Shown in the reason: the first 300 characters, one line, plain.
       path="${path:0:300}"
       path="${path//[^A-Za-z0-9_.\/ -]/?}"
+      # Not recorded: the log hook replaces the head and its anchor by a
+      # rename, which would break the other name and end this refusal, so
+      # every call stays refused until a person removes it.
+      refusal_unlogged=1
       block "F504 CONSTRAINT_VIOLATED: the layer's record ${path} has ${count//[^0-9]/} links, and not all of its other names are among the layer's records: $3 through another name (a hard link made outside the boundary), past the deny rules that keep the records from the agent, so $4 is refused while it has one. Remove the other name yourself, outside this session (a command here that removes it is refused too): find <directory> -samefile <record>, in the directories the link may be in (the project, your home directory), lists the names; remove each one that is not a record."
       ;;
     *) block "R407 SAFETY_CHECK_FAILED: the checkpoint hook could not count the links of the layer's records (a directory among them could not be read, or neither perl nor a GNU or BSD stat is installed), so the call is blocked." ;;
