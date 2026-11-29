@@ -3321,13 +3321,8 @@ The output passes when at least one anchor counts: this Standard grounds an
 output as a whole, and does not say which anchor supports which field.
 Otherwise it MUST be marked inferred, with an `inference_method` of §4.1.1's vocabulary and a
 `confidence` from 0 to 1, or the step fails: F505. F505 is not retried
-(§5.2); a failure mode can fire on it (§5.12).
-
-The check establishes availability, not support: a passing output's
-producer had the evidence it cites, and its `acs:` anchors cite what its
-step binds. Whether the claims follow from that evidence, and whether an
-`explain` output describes how a decision was made, is outside the check;
-the trace and the action records are the account of the run (§3.1).
+(§5.2); a failure mode can fire on it (§5.12). A pass shows that the
+producer had the evidence, not that the claims follow from it (§3.1).
 
 Outputs the executor builds itself (an `invoke` step's, a quorum's, the
 output of a wait, and the result of a `delegate` step that waits; §5.12,
@@ -4438,11 +4433,9 @@ the outputs or error reasons it must give; a host that states it implements
 Trust vectors (`tests/conformance/trust/`), profile vectors
 (`tests/conformance/profiles/`) and entity id vectors
 (`tests/conformance/entities/ids.json`) are normative for §8, §5.21 and §7.1.
-An implementation that computes trust scores or resolves conflicts MUST give
-each trust vector's result within the file's `tolerance`, and refuse what a
-vector expects refused. One that performs manual overrides MUST give each
-override vector's record, or refuse it with the vector's reason
-(`tests/conformance/trust/override.json`, §8.4). One of any level or class that applies profiles
+An implementation of a part of §8 MUST give the result of each trust vector
+for that part, within any `tolerance` the file states, and refuse what a
+vector expects refused. One of any level or class that applies profiles
 loads and applies them as §5.21 says, and MUST report each `load` vector's
 diagnostics (code and field) and compute each `effective` vector's flags and
 rules.
@@ -4860,19 +4853,17 @@ Typed annotations are OPTIONAL when:
 
 ### 12.4 Selecting Conformance Level
 
-Levels L1–L4 rank validators, and SL and EX are classes of safety layers
-and executors (§10.1). What an implementation claims follows from the
-component it is, not from how long a team has used the Standard:
+Levels L1–L4 rank validators; SL and EX are classes (§10.1). Claim what
+the component you build meets:
 
-| You build or run | Claim | Shown by |
-|------------------|-------|----------|
-| A validator of catalogs, for example in CI | L1; L3 to check binding types and expressions; L4 to emit patch suggestions | The conformance fixtures of the level (§10.3) |
-| A safety layer on a tool-calling host | SL | The binding and call-sequence fixtures its conformance statement covers (§10.4) |
-| An executor of workflows | EX | The runtime fixtures (§10.5) |
-| A system with compliance or audit requirements | SL or EX for each component that acts, and a validator at L3 or above for its catalogs | Each of the above |
+| Component | Claim | Shown by |
+|-----------|-------|----------|
+| Validator | L1–L4 | The fixtures of the level (§10.3) |
+| Safety layer | SL | The binding and call-sequence fixtures (§10.4) |
+| Executor | EX | The runtime fixtures (§10.5) |
 
-The [adoption guide](../docs/guides/ADOPTION.md) gives one path through
-these components in five stages, each ending with a check to run.
+The [adoption guide](../docs/guides/ADOPTION.md) takes these components in
+five stages.
 
 ### 12.5 Common Patterns
 
