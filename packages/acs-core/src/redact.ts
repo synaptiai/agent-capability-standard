@@ -9,11 +9,13 @@
  * list as `redactions` (§6.2).
  *
  * The values a host registers (`secrets`, four characters or more) are
- * replaced first, longest first, each also in the forms text carries it in
+ * replaced, each also in the forms text carries it in
  * ({@link encodedForms}: JSON-escaped, once or twice, as JavaScript and
  * Python write it and as encoders that keep JSON safe inside HTML write it,
- * and percent-encoded);
- * then what the default patterns recognise. In a JSON value, a number whose
+ * and percent-encoded),
+ * and what the default patterns recognise, each read in the text as given,
+ * so a token that holds a registered value is still read whole; secrets
+ * that overlap become one marker. In a JSON value, a number whose
  * JSON text holds a registered value (a PIN, an account or card number given
  * as a number) is replaced whole, as the JSON text's redaction would replace
  * it.
@@ -618,21 +620,37 @@ function registered(secrets: readonly string[]): string[] {
 }
 
 /**
- * `text` with each match's `secret` group replaced by the marker (a marker
- * already there, or a match with no `secret`, stays).
+ * Where `text` holds a match's `secret` group (a marker already there, or a
+ * match with no `secret`, aside), added to `spans`.
  */
-function replaceSecrets(text: string, pattern: RegExp): string {
+function secretSpans(text: string, pattern: RegExp, spans: [number, number][]): void {
   const flags = [...new Set(`${pattern.flags}dg`)].join('');
-  let out = '';
-  let last = 0;
   for (const m of text.matchAll(new RegExp(pattern.source, flags))) {
     const span = m.indices?.groups?.['secret'];
     const secret = m.groups?.['secret'];
     if (span === undefined || secret === undefined || secret === MARKER) continue;
-    out += text.slice(last, span[0]) + MARKER;
-    last = span[1];
+    spans.push([span[0], span[1]]);
   }
-  return out + text.slice(last);
+}
+
+/** `text` with each run of overlapping `spans` replaced by one marker; spans that only touch are replaced each by its own. */
+function replaceSpans(text: string, spans: [number, number][]): string {
+  if (spans.length === 0) return text;
+  spans.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  let out = '';
+  let started = false;
+  let end = 0;
+  for (const [s, e] of spans) {
+    if (started && s < end) {
+      end = Math.max(end, e);
+      continue;
+    }
+    if (started) out += MARKER;
+    out += text.slice(end, s);
+    end = e;
+    started = true;
+  }
+  return out + MARKER + text.slice(end);
 }
 
 /** Whether `text` holds one of the registered `values` (their forms included). */
@@ -640,11 +658,20 @@ function holdsRegistered(text: string, values: readonly string[]): boolean {
   return values.some((v) => text.includes(v));
 }
 
+/**
+ * `text` with each secret replaced: every occurrence of a registered value
+ * and every pattern's `secret` group, all read in `text` as given.
+ * Replacing the values first and reading the patterns in the result would
+ * cut a token that holds a registered value at the marker, and the pattern
+ * would no longer read the rest of it (`ghp_[REDACTED]...`).
+ */
 function redactWith(text: string, values: readonly string[], patterns: readonly RegExp[]): string {
-  let out = text;
-  for (const v of values) out = out.split(v).join(MARKER);
-  for (const p of patterns) out = replaceSecrets(out, p);
-  return out;
+  const spans: [number, number][] = [];
+  for (const v of values) {
+    for (let at = text.indexOf(v); at !== -1; at = text.indexOf(v, at + v.length)) spans.push([at, at + v.length]);
+  }
+  for (const p of patterns) secretSpans(text, p, spans);
+  return replaceSpans(text, spans);
 }
 
 /**
