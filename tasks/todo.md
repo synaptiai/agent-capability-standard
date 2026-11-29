@@ -225,9 +225,11 @@ group (decision 23 (b)). Every defect, fix and test is recorded in
 | 4 | 32 | 26 | 24 | 2 | 18 | 4 |
 | 5 | 28 | 26 | 24 | 0 | 21 | 3 |
 | 6 | 7 | 6 | 4 | 0 | 3 | 1 |
-| **All** | 174 | 153 | 134 | 9 | 104 | 21 |
+| 7 | 6 | 6 | 2 | 0 | 1 | 1 |
+| 8 | 5 | 5 | 3 | 0 | 3 | 0 |
+| **All** | 185 | 164 | 139 | 9 | 108 | 22 |
 
-All 134 are fixed. Every fix batch ended done, and no finding was lost or
+All 139 are fixed. Every fix batch ended done, and no finding was lost or
 left unverified.
 
 *Not converged.* Rounds 1 to 5 stopped at the five-round cap, not because
@@ -239,7 +241,11 @@ first per-group round: it covered only the Standard Agents binding and the
 TypeScript package, one reviewer ran its six lenses and reproduced each
 finding with a test, in place of six finders and a verifier per finding,
 and it confirmed 3 medium defects and 1 low, so that group has not
-converged either. The pattern of rounds 1 to 5 says the
+converged either. Round 7 covered the redactors (Python, TypeScript and the
+shell scan at #222's head) and confirmed 1 medium defect and 1 low; round 8
+covered the Python adapter's boundary and the records' deny rules and
+confirmed 3 medium defects. Neither group has converged. Rounds 6 to 8 used
+the same reduced method (one reviewer, a reproducing test per finding). The pattern of rounds 1 to 5 says the
 text-reading layers (the hooks and the Bash classifier) will keep yielding
 edge cases. The structural answer is to classify fewer forms: refuse or
 take the worst case for anything outside a small grammar, rather than model

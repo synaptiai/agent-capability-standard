@@ -7883,3 +7883,281 @@ On the round's fixes at 3463ac8c (merged with origin/main at 18c38b74):
   Agents guide (no Chromium run here; the pull request's CI runs them).
   No Python, Rust, hook or skill file changed, so the Python suite, the
   Rust checks and the hook tests were not run.
+
+## Round 7: the redactors
+
+Issue #142, decision 23 (b). This round's group is the redactors: the
+Python redactor (`grounded_agency/state/redaction.py`), the TypeScript
+package's (`packages/acs-core/src/redact.ts`) and the hooks' shell copies of
+the secret scan (`hooks/secret_scan.sh` and its four copies). The Python and
+TypeScript parts of #147 and #148 are on main; their shell parts are in pull
+request #222, so the shell scan was read at that pull request's head
+(6c60292a), and its gaps on main (`sk-` after a letter, signed URLs) are
+#147 and #148, not findings of this round.
+
+### Method
+
+As in round 6: one reviewer ran each lens below and reproduced each finding
+with a test on main at eed03625; there were no separate finders and no
+independent verifier per finding. Two differential runs supported the
+lenses:
+
+- Python against TypeScript: the vectors of `redact.json` and
+  `credentials.json`, and 3 runs of 6,000 generated cases each (text, JSON
+  data, evidence anchors, registered values that are text, digit strings and
+  number texts), comparing `redact_text`/`redactText`, `redact`/`redactJson`,
+  `redact_anchor_data`/`redactAnchor` and `holds_credential`/`holdsCredential`.
+- The shell scan at 6c60292a against Python's `holds_credential`: 1,900
+  generated texts under `/bin/bash` 3.2. No text was answered differently.
+
+The six lenses, and what each probed:
+
+1. **Registered values and patterns together.** A registered value inside a
+   token a pattern reads, and a pattern that reads part of a registered
+   value.
+2. **The three implementations agree.** The differential runs above.
+3. **Numbers.** A registered value in a number's JSON text, in each
+   language's number text (`1e16`, `1.0`, integers above 2^53).
+4. **Secret members.** Member names a secret member rule does not read
+   (plural names, `auth`, `credentials`), pairs and tuples.
+5. **Quoting and encodings.** Typographic quotes, tabs, values on the next
+   line, PEM labels in lower case, JSON-escaped PEM blocks.
+6. **Refusal rule versus prose.** `holds_credential` on prose and on short
+   or placeholder values, beside the vectors.
+
+| Reported | New | Confirmed | High | Medium | Low |
+|---|---|---|---|---|---|
+| 6 | 6 | 2 | 0 | 1 | 1 |
+
+The group has not converged: this round confirmed one new medium defect.
+
+### 1. A registered value inside a token cut the token at the marker, and the rest of it stayed (medium)
+
+Both redactors replaced the registered values first and then read the
+patterns in the result. A registered value inside a token the patterns read
+(a GitHub token, an AWS key id, a Bearer token) became the marker, the
+pattern no longer matched what was left, and the rest of the token stayed in
+the record (§6.7).
+
+- Probe: registered values `C3d4`, `EFGH` and `2024` (four characters, the
+  shortest a redactor registers). `ghp_A1b2C3d4E5f6...` became
+  `ghp_A1b2[REDACTED]E5f6...`, `AKIAABCDEFGHIJKLMNOP` became
+  `AKIAABCD[REDACTED]IJKLMNOP`, and `Bearer 2024abcdefghijklmnop` became
+  `Bearer [REDACTED]abcdefghijklmnop`.
+- Fix (`redaction.py`, `redact.ts`): each occurrence of a registered value
+  and each pattern's `secret` group are found in the text as given, and each
+  run of overlapping spans is replaced by one marker (spans that only touch
+  keep a marker each, as before). The reverse case, a pattern that reads
+  part of a registered value (a value with blanks after `password=`), still
+  gives one marker for the whole value.
+- Tests: vectors `registered_value_inside_token` and, as a control,
+  `pattern_inside_registered_value` in `tests/conformance/secrets/
+  redact.json` (Python's `test_vector`, the package's `redact.test.ts`).
+  On eed03625's `redaction.py` and `redact.ts` the first fails in both and
+  the control passes; with the fix both pass, and the 665 tests of
+  `tests/test_redaction.py`, the 1 MB timing tests among them, pass.
+
+### 2. Python read data as JSON text with blanks, the package and the hooks without (low)
+
+`holds_credential` reads JSON data as its JSON text too. Python wrote that
+text with `json.dumps`' default separators (`", "` and `": "`); the
+TypeScript package reads `JSON.stringify`'s compact text, and the
+pre-tool-use hook reads jq's `tojson`, also compact. The rules that allow
+no blank (the userinfo rule) could then match across two members in the
+package and the hook but not in Python, so the three answered differently
+for the same data, and the plugin's hook refused a `TodoWrite` the adapter
+let pass.
+
+- Probe: `{"u": "https://user", "p": "s3cretPassw0rd@host"}`: Python
+  false, TypeScript true, the hook refused. No credential that only Python
+  refused was found: no rule reads a blank between a JSON member's quote
+  and the next.
+- Fix (`redaction.py`): the JSON text is compact (`separators=(",", ":")`).
+- Tests: vector `data_read_as_compact_json_text` in
+  `tests/conformance/secrets/credentials.json`, which
+  `test_holds_credential_vector`, the package's `evidence.test.ts` and
+  `test_pretooluse_hooks.py::TestShellHookPersistSecrets::
+  test_they_agree_on_the_credential_vectors` (the adapter and the hook on
+  every vector) read. On eed03625's `redaction.py` the Python vector test
+  and the agreement test fail.
+
+### Reported and not confirmed
+
+- **A number's JSON text differs between Python and JavaScript** (`1e+16`
+  against `10000000000000000`, `1.5e-07` against `1.5e-7`), so a
+  registered `0000` or `5e-7` is found in one and not the other. Not a
+  defect: each redactor reads a number's text as its own store writes it,
+  and a text that does not hold the registered value writes no secret.
+- **Plural member names** (`secrets`, `credentials`, `passwords`,
+  `tokens`) are not secret members, so `{"secrets": {"DB": "..."}}` keeps
+  its value unless the value's own name or shape is read. Not a defect of
+  the documented rule (a name that ends in a credential name); widening it
+  would redact `max_tokens` and token counts. It is a design question for
+  the rule, not a fix.
+- **Typographic quotes** (`password=“two words”`) are read as an unquoted
+  value, to the first blank. Not a defect: the rule reads ASCII quotes and
+  says so.
+- **A PEM label in lower case** (`BEGIN rsa PRIVATE KEY`) is not read. Not
+  a defect: RFC 7468 labels are upper case, and no tool writes one so.
+
+### Documentation
+
+The module docstring of `redaction.py`, the `Redactor` docstring and the
+header comment of `redact.ts` (the values and the patterns are read in the
+text as given; overlapping secrets become one marker), and `CHANGELOG.md`
+(Fixed).
+
+### Checks after the batch
+
+On the round's fixes over eed03625:
+
+- `tests/test_redaction.py`: 665 passed after the first fix; after the
+  second, the 506 tests selected by `-k "vector or credential or holds"`.
+- `tests/test_pretooluse_hooks.py::TestShellHookPersistSecrets::
+  test_they_agree_on_the_credential_vectors`: passed.
+- TypeScript package: `tsc --noEmit`; `vitest run test/redact.test.ts
+  test/evidence.test.ts` (606 passed).
+- Old code: eed03625's `redaction.py` copied in place and then restored:
+  the agreement test, `test_vector[registered_value_inside_token]` and the
+  `data_read_as_compact_json_text` vector fail; eed03625's `redact.ts`
+  run on the first vector gives the cut tokens.
+- `ruff check`, `ruff format --check` (0.17.4), `mypy grounded_agency/`.
+- Not run here: the whole Python suite, the Standard Agents binding's tests
+  (they import the package's built `dist/`), the Rust checks (no Rust file
+  changed) and the shell copies' tests (no shell file changed).
+
+## Round 8: the adapter's boundary and the hooks' records
+
+Issue #142, decision 23 (b). This round's group is the Python adapter's
+boundary (`grounded_agency/utils/sandbox.py` and the parts of
+`grounded_agency/adapter.py` that compute and check it) and the records'
+deny rules (`grounded_agency/layer_records.py`), at eed03625 (main), with
+the sandbox pull requests merged. Pull requests #222 and #223 rewrite the
+hooks' writing of their records (refusal records, checkpoint fields, file
+modes), so the hooks' record code was read only where it meets
+`layer_records.py`: the list of records and how a git directory is found.
+
+### Method
+
+As in rounds 6 and 7: one reviewer ran each lens and reproduced each finding
+with a test on eed03625; no independent verifier per finding.
+
+1. **git's answers.** What `layer_records.py`, `sandbox.git_dirs` and the
+   hooks do when git exits 128 for a repository it refuses, and with
+   `GIT_DIR` set.
+2. **The plugin's requirements against the adapter's.** Each write and read
+   denial the plugin's pre-tool-use hook requires of a strict sandbox,
+   looked for in the adapter's deny rules.
+3. **Credential variables.** `CREDENTIAL_NAME` against the credential names
+   the redactor reads.
+4. **Links.** A project whose `.claude` is a symbolic link.
+5. **Per-call checks.** What the adapter re-checks before each Bash call
+   (options digest, credential variables set later, settings sources).
+
+| Reported | New | Confirmed | High | Medium | Low |
+|---|---|---|---|---|---|
+| 5 | 5 | 3 | 0 | 3 | 0 |
+
+The group has not converged: this round confirmed three new medium defects.
+
+### 1. A repository git refuses got no rule for its records (medium)
+
+`layer_records.py` read any exit 128 of `git rev-parse --absolute-git-dir`
+as "no repository". git exits 128 as well for a repository it refuses: a
+bad line in `.git/config`, an invalid `HEAD`, dubious ownership. The rules
+then named no `acs/` for a git directory that holds the checkpoint key, the
+script exited 0, and the adapter, whose `sandbox.git_dirs` also answered
+none, protected neither that `acs/` nor the repository's configuration and
+hooks, reported no fault, and relaxed the Bash classifier.
+
+- Probe: a repository with `.git/acs/checkpoints/key`, then `[core` added
+  to `.git/config`, or `garbage` written to `.git/HEAD`: zero `acs` rules,
+  exit 0. The configuration case needs no action of the agent; whether a
+  sandboxed command can write `.git/HEAD` (no deny rule names it) was not
+  run here.
+- Fix (`layer_records.py`): after an exit 128, a `.git` in the checkout or a
+  directory above it (up to a directory `GIT_CEILING_DIRECTORIES` names),
+  or a `GIT_DIR`, is an error: `LayerRecordsError`, so the script exits 2
+  and the adapter reports the boundary unverified (every Bash call its
+  worst case).
+- The hooks' `git_dir_at` still reads 128 as no repository, by design (git
+  refuses the agent's commands there too); the rules are what keep the
+  records.
+- Tests: `test_layer_records.py::TestDenySettings::
+  test_a_repository_git_refuses_is_an_error` (configuration and `HEAD`,
+  from the project and from a subdirectory) and
+  `test_a_git_dir_git_refuses_is_an_error`; `test_adapter_sandbox.py::
+  test_a_repository_git_refuses_is_not_verified`. On eed03625's
+  `layer_records.py` all 6 fail.
+
+### 2. The adapter left `~/.config/acs/` writable to a project that holds the home directory (medium)
+
+The plugin's pre-tool-use hook verifies a strict sandbox only with writes
+to `~/.config/acs/` denied: the audit key, and the remote-write server's
+origin record and work directories, which that server reads outside the
+sandbox. The adapter's deny rules protected `.claude.json` in the home
+directory for the case where the project directory holds it, but not
+`~/.config/acs/`, so in that case a sandboxed command could replace the
+audit key or the recorded origin.
+
+- Probe: `wrap_options` with `cwd` the home directory: no rule named
+  `~/.config/acs`.
+- Fix (`sandbox.py`): `~/.config/acs` of each home directory the boundary
+  reads is a protected path (an `Edit` deny rule).
+- Tests: `test_adapter_sandbox.py::
+  test_the_plugins_config_directory_is_denied_to_writes`. It fails on
+  eed03625's `sandbox.py`.
+
+### 3. Variables named for a passphrase or a signing, encryption, HMAC, master or account key reached sandboxed commands (medium)
+
+`credentials.envVars` unsets each variable whose name looks like a
+credential's (`CREDENTIAL_NAME`). The rule held `TOKEN`, `SECRET`,
+`PASSWORD`, `PASSWD`, `CREDENTIAL`, `AUTH` and four kinds of key, but not
+the redactor's other credential names, so `GPG_PASSPHRASE`,
+`COSIGN_SIGNING_KEY`, `RAILS_MASTER_KEY` or `AZURE_STORAGE_ACCOUNT_KEY`
+stayed in a sandboxed command's environment.
+
+- Fix (`sandbox.py`): `CREDENTIAL_NAME` also holds `PASSPHRASE` and
+  `SIGNING`, `ENCRYPTION`, `HMAC`, `MASTER` and `ACCOUNT` keys (with or
+  without `_`). The adapter's per-call check of variables set after the wrap
+  uses the same rule.
+- Tests: `test_adapter_sandbox.py::
+  test_the_redactors_credential_names_are_unset` (7 names). All 7 fail on
+  eed03625's `sandbox.py`.
+
+### Reported and not confirmed
+
+- **`GIT_DIR` in the environment.** `layer_records.py` passes the
+  environment to git as it is, as the hooks and `sandbox.git_dirs` do, so
+  the rules name the git directory the hooks write in. Not a defect.
+- **A project whose `.claude` is a symbolic link.** `layer_records.py`
+  names the records under the link's path, where the hooks write through
+  the link; whether Claude Code applies such a rule to the link's target was
+  not run here (no live Claude Code). Under the adapter, the project's
+  `.claude` is protected under both paths. Not reproduced.
+
+### Documentation
+
+The docstrings of `layer_records.py` and `BoundaryPaths.protected`, the
+SDK guide's `credentials.envVars` row, the adapter's conformance statement
+(`tests/conformance/calls/statements/grounded_agency_adapter.json`, its
+write scope), and `CHANGELOG.md` (Fixed).
+
+### Checks after the batch
+
+On the round's fixes over eed03625:
+
+- `tests/test_layer_records.py` (62 passed), `tests/test_adapter_sandbox.py`
+  and `tests/test_call_fixtures.py` (209 passed, 18 skipped, 1 failed),
+  `tests/test_sandbox_settings.py` and `tests/test_sandbox_boundary.py`
+  (188 passed, 626 skipped: the live sandbox tests skip here),
+  `tests/test_strict_sandbox.py` (230 passed).
+- The one failure, `test_the_files_a_stdio_server_runs`, fails the same way
+  on eed03625 on this machine: `/usr/bin/python3` has a second hard link
+  here, so the boundary is unverified.
+- Old code: eed03625's `layer_records.py` and `sandbox.py` copied in place
+  and then restored: the 14 new tests fail (5 of
+  `test_layer_records.py`, 9 of `test_adapter_sandbox.py`).
+- `ruff check`, `ruff format --check` (0.17.4), `mypy grounded_agency/`.
+- Not run here: the whole Python suite, the hook tests (no hook changed),
+  and the site build.
