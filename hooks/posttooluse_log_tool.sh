@@ -41,7 +41,8 @@ case $- in *p*) ;; *) exec bash -p "$0" "$@" ;; esac
 #     other gated call (none when it refused before classifying)
 #   - call_id: the call's tool_use_id, when the input names one
 #   - code: on a refusal, its code (F501, F502, F504 or R407)
-#   - details: {"event": the hook event ("PreToolUse" on a refusal),
+#   - details: {"event": the hook event ("PreToolUse" on a refusal, or
+#     "PreSkillShellCommand" for a command a skill injects as it loads),
 #     "skill": the skill name (on a Skill call only; the model chooses it,
 #     so plain_name shows it too), "input_sha256": SHA-256 of the tool
 #     input, taken over its compact JSON with sorted keys (jq -cS
@@ -300,7 +301,9 @@ event="${event:-PostToolUse}"
 status="executed"
 [[ "$event" == "PostToolUseFailure" ]] && status="failed"
 if [ -n "$refused_code" ]; then
-  event="PreToolUse"
+  # The pre-tool-use hook also runs on PreSkillShellCommand (a command a
+  # skill injects as it loads); any other event it was run on is PreToolUse.
+  [ "$event" = "PreSkillShellCommand" ] || event="PreToolUse"
   status="rejected"
 fi
 call_id=$(printf '%s' "$input" | jq -r '.tool_use_id | strings' 2>/dev/null || echo "")

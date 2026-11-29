@@ -217,6 +217,32 @@ def test_an_f502_refusal_in_a_mode_that_asks_no_one(project: Path) -> None:
     assert _verify(project).returncode == 0
 
 
+def test_a_refused_skill_shell_command_names_its_event(project: Path) -> None:
+    """A command a skill injects as it loads is refused on the
+    PreSkillShellCommand event, and its record names that event, not
+    PreToolUse; any other event name in the payload is recorded as
+    PreToolUse."""
+    command = {
+        **_call("Bash", {"command": "touch x"}, "toolu_13"),
+        "hook_event_name": "PreSkillShellCommand",
+        "command_name": "deploy",
+    }
+    result = _run(PRE, project, command)
+    assert result.returncode == 2
+    assert result.stderr.startswith("F502 APPROVAL_REQUIRED:"), result.stderr
+    (record,) = _lines(project)
+    assert problems(record) == [], record
+    assert record["details"]["event"] == "PreSkillShellCommand"
+
+    write = {
+        **_call("Write", {"file_path": "a.txt", "content": "x"}, "toolu_14"),
+        "hook_event_name": "PostToolUse",
+    }
+    assert _run(LOG, project, write, "--refused", "F501", "mutate").returncode == 0
+    assert _lines(project)[-1]["details"]["event"] == "PreToolUse"
+    assert _verify(project).returncode == 0
+
+
 def test_the_project_settings_refusal_is_not_recorded(project: Path) -> None:
     """With the project's settings setting a variable in env, the log hook
     signs nothing, so that R407 refusal is not recorded."""
