@@ -197,7 +197,7 @@ Bash is a shell-like tool: its call runs a program that its argument supplies, a
 |------|-------------------|--------------------------------|
 | Files in the working directory, to write | Yes | Yes, with a checkpoint and approval |
 | The adapter's records, and `acs/` in each git directory of the repository (the plugin hooks' checkpoint key, commit entries and audit anchor), to read or write | No | No |
-| The project's `.claude/` and `.mcp.json`, the repository's git configuration and hooks, and the user's Claude Code settings, to write | No | No |
+| The project's `.claude/` and `.mcp.json`, the repository's git configuration and hooks, the user's Claude Code settings, and the plugin's `~/.config/acs/`, to write | No | No |
 | Code that runs outside the sandbox, to write: the `grounded_agency` and `claude_agent_sdk` packages, the interpreter and its site-packages, the CLI `cli_path` names, local plugins, and the files stdio MCP servers run | No | No |
 | Credential files, to read | No | No |
 | `GH_TOKEN`, `GITHUB_TOKEN`, `AUDIT_HMAC_KEY`, Claude Code's own tokens, the SSH and GPG agent variables, and every variable whose name looks like a credential's | No (unset) | Not applicable |

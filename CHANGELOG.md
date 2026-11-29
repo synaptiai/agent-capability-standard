@@ -274,12 +274,19 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   changed since the wrap, a policy source the adapter does not read, a
   non-empty allowlist while a destination policy is in force, a deny rule
   or `denyWrite` path for the hooks' records missing, hooks' records that
-  cannot be named (no git, or a path a rule reads as a pattern), options
+  cannot be named (no git, a repository git refuses, or a path a rule
+  reads as a pattern), options
   changed after the wrap, or options not yet wrapped), every Bash call is a gated `mutate` and `send`: `ls`
   needs a checkpoint and approval, and `git stash create` takes no
   checkpoint (use `create_checkpoint`). The deny rules are added either
   way. A call that sets `dangerouslyDisableSandbox` is always the worst
-  case. Security round 8 (Fixed): `~/.config/acs/` is denied to writes;
+  case.
+  `ToolCapabilityMapper.os_boundary` is the check; with `None`, the
+  default, every Bash call is the worst case, so a bare
+  `ToolCapabilityMapper()`, and `create_checkpoint_recorder` or
+  `create_evidence_collector` without the adapter's mapper, classify
+  `ls` as `mutate` and `send` and record no checkpoint for
+  `git stash create`. Security round 8 (Fixed): `~/.config/acs/` is denied to writes;
   variables named for a passphrase, a password named `PWD` after `_`
   (`MYSQL_PWD`; `PWD` and `OLDPWD` are kept), or a signing, encryption,
   HMAC, master or account key (`GPG_PASSPHRASE`, `COSIGN_SIGNING_KEY`,
@@ -288,12 +295,6 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   configuration line, an invalid `HEAD`, dubious ownership) the hooks'
   records cannot be named, so the boundary is unverified and every Bash
   call is its worst case until the repository is repaired.
-  `ToolCapabilityMapper.os_boundary` is the check; with `None`, the
-  default, every Bash call is the worst case, so a bare
-  `ToolCapabilityMapper()`, and `create_checkpoint_recorder` or
-  `create_evidence_collector` without the adapter's mapper, classify
-  `ls` as `mutate` and `send` and record no checkpoint for
-  `git stash create`.
 - Python SDK, `register_mcp_tool` (Fixed): a capability the ontology does
   not define raises `ValueError` (V101) at registration, where v2.0.0
   registered the tool; a declared `risk` below the capability's is ignored
