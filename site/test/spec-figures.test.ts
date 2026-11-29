@@ -53,6 +53,13 @@ describe('figure slots', () => {
     expect(html).toMatch(/data-fig-slot="wait-replay" data-fig-at="here"><\/div>\s*<p><strong>Delays\.<\/strong>/);
   });
 
+  it('cuts one list twice: §5.14.1 after item 2 and again after item 6', async () => {
+    const html = (await renderRepoFile(STD)).code;
+    expect(html).toMatch(
+      /<li><strong>What runs again\.<\/strong>[\s\S]*?<\/li>\s*<\/ol>\s*<div data-fig-slot="rerun-checkpoint-replay" data-fig-at="here"><\/div>\s*<ol start="3">\s*<li><strong>Nested runs\.<\/strong>[\s\S]*?<li><strong>The record\.<\/strong>[\s\S]*?<\/li>\s*<\/ol>\s*<div data-fig-slot="resume-skip-replay"/,
+    );
+  });
+
   it('places the skipped-step replay after item 6 of §5.14.1, the list going on at 7', async () => {
     const html = (await renderRepoFile(STD)).code;
     expect(html).toMatch(/<li><strong>The record\.<\/strong>[\s\S]*?<\/li>\s*<\/ol>\s*<div data-fig-slot="resume-skip-replay" data-fig-at="here"><\/div>\s*<ol start="7">\s*<li><strong>Ending early\.<\/strong>/);
@@ -553,5 +560,36 @@ describe('§5.18.3 classification figures', () => {
     const kids = cellOf.children;
     const groupText = (e: Element['children'][number]) => (e.type === 'element' ? e.children.filter((c) => c.type === 'text').map((c) => (c as { value: string }).value).join('') : null);
     expect(kids.map((k) => (k.type === 'element' ? `${k.tagName}${k.tagName === 'span' ? `[${groupText(k)}]` : ''}` : k.value))).toEqual(['span[,]', ' ', 'span[;]', ' a write anywhere else is ', 'code']);
+  });
+});
+
+describe('vector and code-table figures added for the figure gap', () => {
+  it('counts each normative trust, profile and entity id vector file as the file holds it', () => {
+    const json = (p: string) => JSON.parse(repoText(p)) as Record<string, unknown[]>;
+    const len = (p: string, ...keys: string[]) => keys.reduce((n, k) => n + json(p)[k]!.length, 0);
+    expect(T.normativeVectors(text, STD).map((g) => [g.source, g.count])).toEqual([
+      ['tests/conformance/trust/score.json', len('tests/conformance/trust/score.json', 'vectors')],
+      ['tests/conformance/trust/decay.json', len('tests/conformance/trust/decay.json', 'vectors')],
+      ['tests/conformance/trust/resolve.json', len('tests/conformance/trust/resolve.json', 'vectors')],
+      ['tests/conformance/trust/weight.json', len('tests/conformance/trust/weight.json', 'vectors')],
+      ['tests/conformance/profiles/load.json', len('tests/conformance/profiles/load.json', 'vectors')],
+      ['tests/conformance/profiles/effective.json', len('tests/conformance/profiles/effective.json', 'flags', 'calls', 'policy')],
+      ['tests/conformance/entities/ids.json', len('tests/conformance/entities/ids.json', 'vectors')],
+    ]);
+  });
+
+  it("counts the resolution vectors of each strategy §12.3 recommends, and the default's", () => {
+    const vectors = (JSON.parse(repoText('tests/conformance/trust/resolve.json')) as { vectors: { strategy?: string | null }[] }).vectors;
+    const of = (s: string) => vectors.filter((v) => (v.strategy ?? 'highest_score') === s).length;
+    const rows = section(text, '12.3').filter((l) => l.startsWith('| ') && !l.startsWith('| Scenario')).map((l) => l.split('|')[2]!.replace(/`/g, '').trim());
+    const r = T.resolutionStrategies(text, STD);
+    expect(r.rows.map((x) => [x.strategy, x.vectors])).toEqual(rows.map((s) => [s, of(s)]));
+    expect([r.byDefault, r.total]).toEqual([of('highest_score'), vectors.length]);
+  });
+
+  it("draws §4.3's enforcement table from its Diagnostic column", () => {
+    const rows = section(text, '4.3').filter((l) => l.startsWith('| `'));
+    const codes = [...new Set(rows.flatMap((l) => [...(l.split('|')[3] ?? '').matchAll(/\b[A-Z]\d{3}\b/g)].map((m) => m[0])))];
+    expect(T.codeTableCodes('edge-rules', text, STD).map((d) => d.code)).toEqual(codes);
   });
 });

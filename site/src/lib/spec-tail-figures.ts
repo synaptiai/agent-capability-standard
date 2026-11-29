@@ -92,6 +92,7 @@ export function fieldGroupsCaption(rows: FieldRow[], what: string): string {
 export const TABLE_FIGURES: Readonly<Record<string, { section: string; name: string; what: string }>> = {
   'table-4.1': { section: '4.1 ', name: 'Capability fields', what: 'A capability' },
   'table-5.1': { section: '5.1 ', name: 'Fields every workflow defines', what: 'The part every workflow defines' },
+  'table-5.2': { section: '5.2 ', name: 'Fields every step defines', what: 'The part every step defines' },
   'table-5.18.1': { section: '5.18.1 ', name: 'Tool binding fields', what: 'A tool binding' },
   'table-5.21.2': { section: '5.21.2 ', name: 'Domain profile members', what: 'A domain profile' },
   'table-6.3': { section: '6.3 ', name: 'World-state fields', what: 'A world state snapshot' },
@@ -107,12 +108,14 @@ export const TABLE_FIGURES: Readonly<Record<string, { section: string; name: str
  * Tables whose Code column the page draws as diagnostic tiles, as it does
  * §5.8.3's and §9's: §5.18's (tool-calling hosts), and those of the
  * dialect, domain profiles and versions. Each figure wraps the section's
- * table at `index` (0-based, default the first), and each code links to its
- * entry on the diagnostics page. A code the diagnostics loader does not
+ * table at `index` (0-based, default the first), whose codes are in the
+ * column `column` (default Code), and each code links to its entry on the
+ * diagnostics page. A code the diagnostics loader does not
  * know fails the build (rehype-spec-slots).
  */
-export const CODE_TABLE_FIGURES: Readonly<Record<string, { level: number; section: string; name: string; index?: number }>> = {
+export const CODE_TABLE_FIGURES: Readonly<Record<string, { level: number; section: string; name: string; index?: number; column?: string }>> = {
   'dialect-forms': { level: 4, section: '4.1.2 ', name: 'The forms the schema dialect adds' },
+  'edge-rules': { level: 3, section: '4.3 ', name: 'How each edge type is enforced', index: 1, column: 'Diagnostic' },
   'offered-tools': { level: 4, section: '5.18.2 ', name: 'What a host checks of the tools it offers' },
   'composite-codes': { level: 4, section: '5.18.4 ', name: 'Codes of a composite tool' },
   'edge-codes': { level: 4, section: '5.18.5 ', name: 'How each edge type applies to calls' },
@@ -133,8 +136,9 @@ export function codeTableCodes(key: string, text: string, where: string): Diagno
   const f = CODE_TABLE_FIGURES[key];
   if (!f) throw new Error(`${where}: no code table figure ${key}`);
   const rows = tableRows(sectionTable(text, f.section, f.index ?? 0, where));
-  const col = rows[0]!.indexOf('Code');
-  if (col === -1) throw new Error(`${where}: §${f.section.trim()}'s table ${(f.index ?? 0) + 1} has no Code column`);
+  const column = f.column ?? 'Code';
+  const col = rows[0]!.indexOf(column);
+  if (col === -1) throw new Error(`${where}: §${f.section.trim()}'s table ${(f.index ?? 0) + 1} has no ${column} column`);
   const byCode = new Map(loadDiagnostics().map((d) => [d.code, d]));
   const seen: Diagnostic[] = [];
   for (const r of rows.slice(1)) {
@@ -649,6 +653,99 @@ export function effectVectorsCaption(groups: EffectVectorGroup[]): string {
   const patterns = n('Valid patterns') + n('Invalid patterns');
   const destinations = n('Destinations allowed') + n('Destinations refused');
   return `The normative destination vectors check ${plural(patterns, 'pattern', 'patterns')} (${n('Valid patterns')} valid, ${n('Invalid patterns')} invalid) and ${plural(destinations, 'destination', 'destinations')} against policies (${n('Destinations allowed')} allowed, ${n('Destinations refused')} refused); the memory vectors script ${plural(n('Memory store cases'), 'store', 'stores')} through persist and recall.`;
+}
+
+// ------------------------------- the trust, profile and entity id vectors (§10.3)
+
+export interface VectorGroup {
+  label: string;
+  count: number;
+  /** The file the group's vectors are in. */
+  source: string;
+  /** The section of the Standard the vectors test. */
+  section: string;
+}
+
+/** The normative vector files §10.3 names in one paragraph, with the list of vectors each holds. */
+const NORMATIVE_VECTOR_FILES = [
+  { source: 'tests/conformance/trust/score.json', lists: ['vectors'], label: 'Trust scores' },
+  { source: 'tests/conformance/trust/decay.json', lists: ['vectors'], label: 'Decay factors' },
+  { source: 'tests/conformance/trust/resolve.json', lists: ['vectors'], label: 'Conflict resolutions' },
+  { source: 'tests/conformance/trust/weight.json', lists: ['vectors'], label: 'Static weights' },
+  { source: 'tests/conformance/profiles/load.json', lists: ['vectors'], label: 'Profile loads' },
+  { source: 'tests/conformance/profiles/effective.json', lists: ['flags', 'calls', 'policy'], label: 'Profile effects' },
+  { source: 'tests/conformance/entities/ids.json', lists: ['vectors'], label: 'Entity ids' },
+] as const;
+
+/**
+ * The trust vectors (§8), profile vectors (§5.21) and entity id vectors
+ * (§7.1) §10.3 makes normative, one group per file, read from the files.
+ * Checked against §10.3, which must name the three folders or files, and
+ * against each file, which must say it is normative and name its section.
+ * A file added to one of the folders that this list does not name fails
+ * the build, so the figure cannot leave one out.
+ */
+export function normativeVectors(text: string, where: string): VectorGroup[] {
+  const prose = sectionBlocks(text, '10.3 ', where).map((b) => toString(b)).join(' ');
+  for (const k of ['tests/conformance/trust/', 'tests/conformance/profiles/', 'tests/conformance/entities/ids.json']) {
+    if (!prose.includes(k)) throw new Error(`${where}: §10.3 no longer names ${k}`);
+  }
+  const named = new Set<string>(NORMATIVE_VECTOR_FILES.map((f) => f.source));
+  for (const dir of ['tests/conformance/trust', 'tests/conformance/profiles']) {
+    for (const path of trackedIn(dir, '.json')) if (!named.has(path)) throw new Error(`${where}: ${path} is a vector file the §10.3 vectors figure does not draw`);
+  }
+  return NORMATIVE_VECTOR_FILES.map((f) => {
+    const doc = JSON.parse(readRepoFile(f.source)) as Record<string, unknown>;
+    if (doc.status !== 'normative' || typeof doc.section !== 'string') throw new Error(`${f.source}: not a normative vector file with a section`);
+    const count = f.lists.reduce((sum, key) => {
+      const list = doc[key];
+      if (!Array.isArray(list)) throw new Error(`${f.source}: no ${key} list`);
+      return sum + list.length;
+    }, 0);
+    return { label: f.label, count, source: f.source, section: doc.section };
+  });
+}
+
+export function normativeVectorsCaption(groups: VectorGroup[]): string {
+  const total = groups.reduce((a, g) => a + g.count, 0);
+  return `${plural(total, 'normative vector', 'normative vectors')} in ${plural(groups.length, 'file', 'files')}: ${andList(groups.map((g) => `${g.count} ${g.label.toLowerCase()} (§${g.section})`))}.`;
+}
+
+// ------------------------------------- conflict resolution strategies (§12.3)
+
+export const RESOLVE_VECTORS_SOURCE = 'tests/conformance/trust/resolve.json';
+
+export interface StrategyRow {
+  scenario: string;
+  strategy: string;
+  /** How many normative conflict resolution vectors (§8.2) use the strategy. */
+  vectors: number;
+}
+
+/**
+ * §12.3's table, each recommended strategy with the number of conflict
+ * resolution vectors (§8.2) that test it, and the vectors that use the
+ * default strategy (highest_score, or none named). A strategy the table
+ * recommends that no vector tests fails the build.
+ */
+export function resolutionStrategies(text: string, where: string): { rows: StrategyRow[]; byDefault: number; total: number } {
+  const table = tableRows(sectionTable(text, '12.3 ', 0, where));
+  if (table[0]?.[1] !== 'Recommended Strategy') throw new Error(`${where}: §12.3's table has no Recommended Strategy column`);
+  const doc = JSON.parse(readRepoFile(RESOLVE_VECTORS_SOURCE)) as { status?: unknown; vectors?: { strategy?: string | null }[] };
+  if (doc.status !== 'normative' || !Array.isArray(doc.vectors)) throw new Error(`${RESOLVE_VECTORS_SOURCE}: not a normative list of vectors`);
+  const count = (s: string) => doc.vectors!.filter((v) => (v.strategy ?? 'highest_score') === s).length;
+  const rows = table.slice(1).map((r) => {
+    const strategy = r[1]!.replace(/`/g, '').trim();
+    const vectors = count(strategy);
+    if (vectors === 0) throw new Error(`${where}: §12.3 recommends ${strategy}, which no vector of ${RESOLVE_VECTORS_SOURCE} tests`);
+    return { scenario: r[0]!, strategy, vectors };
+  });
+  return { rows, byDefault: count('highest_score'), total: doc.vectors.length };
+}
+
+export function resolutionCaption(r: { rows: StrategyRow[]; byDefault: number; total: number }): string {
+  const tested = r.rows.reduce((a, x) => a + x.vectors, 0);
+  return `${tested} of the ${r.total} normative conflict resolution vectors (§8.2) test the ${plural(r.rows.length, 'strategy', 'strategies')} §12.3 recommends, and ${r.byDefault} test the default, highest_score; each bar is one strategy's vectors.`;
 }
 
 // ---------------------------------------------- F-S30 which change bumps which number
