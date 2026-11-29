@@ -279,7 +279,15 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   needs a checkpoint and approval, and `git stash create` takes no
   checkpoint (use `create_checkpoint`). The deny rules are added either
   way. A call that sets `dangerouslyDisableSandbox` is always the worst
-  case.
+  case. Security round 8 (Fixed): `~/.config/acs/` is denied to writes;
+  variables named for a passphrase, a password named `PWD` after `_`
+  (`MYSQL_PWD`; `PWD` and `OLDPWD` are kept), or a signing, encryption,
+  HMAC, master or account key (`GPG_PASSPHRASE`, `COSIGN_SIGNING_KEY`,
+  `RAILS_MASTER_KEY`) are unset for sandboxed commands, so a command that
+  needs one no longer gets it; and in a repository git refuses (a bad
+  configuration line, an invalid `HEAD`, dubious ownership) the hooks'
+  records cannot be named, so the boundary is unverified and every Bash
+  call is its worst case until the repository is repaired.
   `ToolCapabilityMapper.os_boundary` is the check; with `None`, the
   default, every Bash call is the worst case, so a bare
   `ToolCapabilityMapper()`, and `create_checkpoint_recorder` or
@@ -696,6 +704,15 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   key's opening line alone was stored). The plugin's scan runs its `grep`
   and `sed` with `LC_ALL=C`, reading bytes as the pre-tool-use hook does,
   in the persist and audit skills' hooks too.
+- Python SDK and TypeScript package, overlapping secrets (Fixed, security
+  round 7): the registered values and the patterns are read in the text as
+  given, secrets that overlap become one marker, and the patterns are read
+  again over the result. A registered value inside a token no longer cuts
+  it (`ghp_[REDACTED]...` kept the rest of the token), so a record can
+  lose more text than before: the whole token, and a value that runs on
+  past a registered value, to its end. The Python `holds_credential` reads
+  data as compact JSON text, as the TypeScript package and the plugin's
+  hooks do, so it can refuse data it allowed before.
 - Python SDK, TypeScript package and plugin, session cookies, other
   encoders' escapes, service tokens and the plugin's own keys (§6.7;
   security round 5, batch 6). A `Cookie` or `Set-Cookie` header in text is
@@ -1683,6 +1700,15 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   neither can write back an earlier head, or sign a new one); the verifier
   gains `--witness PATH` (repeatable), a copy of the head kept where the
   agent cannot write it, which shows such a cut.
+- Plugin, a repository git refuses (Fixed, security round 8): where git
+  exits 128 although a `GIT_DIR` is set or a `.git` is in the project
+  directory or one above it (a bad configuration line, an invalid `HEAD`,
+  dubious ownership), `python3 -I grounded_agency/layer_records.py` and
+  `/grounded-setup` exit 2 with a message naming that repository, where
+  they gave rules with no `acs/` rule: repair the repository, then make the
+  rules again. The log hook says at each line that the head's anchor is
+  neither read nor kept and exits 1 (a non-blocking error), where it
+  started a removed log anew and said nothing.
 - <a id="upgrade-audit-records"></a>Audit skill: each line it appends to `.claude/audit/records.jsonl` is now
   an action record of its own (Standard 1.2.0 §6.4), with the event under
   `details.event`, the collected `audit_record`, `changes` and `provenance`
@@ -3026,15 +3052,16 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   Bash classifier (security round 8). Where a `.git` or `GIT_DIR` is there,
   the script now exits 2 and the adapter reports the boundary unverified.
   The plugin's log hook, which then neither read nor kept the audit head's
-  anchor, now says so at each line where the project directory holds a
-  `.git` git refuses.
+  anchor, now says so at each line where git refuses a `GIT_DIR` or a
+  `.git` in the project directory or one above it.
 - Python adapter (security round 8): the strict sandbox's deny rules now
   protect `~/.config/acs/` (the plugin's audit key, and the remote-write
   server's record and work directories) from writes, as the plugin's hook
   requires, for a project directory that holds the home directory; and
-  `credentials.envVars` now unsets variables named for a passphrase or a
-  signing, encryption, HMAC, master or account key, the redactor's other
-  credential names.
+  `credentials.envVars` now unsets variables named for a passphrase, a
+  password named `PWD` after `_` (`MYSQL_PWD`; `PWD` and `OLDPWD` are kept),
+  or a signing, encryption, HMAC, master or account key, the redactor's
+  other credential names.
 
 ## [v2.0.0] — 2026-10-29
 

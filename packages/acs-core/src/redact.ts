@@ -685,7 +685,9 @@ function redactWith(text: string, values: readonly string[], patterns: readonly 
 
 /**
  * `text` with each secret replaced by {@link MARKER}: the registered
- * `secrets` (four characters or more) first, then the default patterns.
+ * `secrets` (four characters or more) and what the default patterns
+ * recognise, both read in the text as given, overlapping ones as one
+ * marker, then the patterns again over the result.
  */
 export function redactText(text: string, secrets: readonly string[] = []): string {
   return redactWith(text, registered(secrets), DEFAULT_PATTERNS);

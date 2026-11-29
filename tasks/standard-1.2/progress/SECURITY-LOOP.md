@@ -8008,10 +8008,12 @@ let pass.
 
 ### Documentation
 
-The module docstring of `redaction.py`, the `Redactor` docstring and the
-header comment of `redact.ts` (the values and the patterns are read in the
-text as given, overlapping secrets become one marker, and the patterns are
-read again over the result), and `CHANGELOG.md` (Fixed).
+The module docstring of `redaction.py`, the `Redactor` docstring, the
+header comment of `redact.ts` and the doc of `redactText`, the SDK guide's
+Secrets section (the values and the patterns are read in the text as
+given, overlapping secrets become one marker, and the patterns are read
+again over the result), and `CHANGELOG.md` (Fixed, and the Upgrading entry
+on redaction).
 
 ### Checks after the batch
 
@@ -8098,17 +8100,19 @@ hooks, reported no fault, and relaxed the Bash classifier.
   sandboxed command can write `.git/HEAD` (no deny rule names it) was not
   run here.
 - Fix (`layer_records.py`): after an exit 128, a `.git` in the checkout or a
-  directory above it (up to a directory `GIT_CEILING_DIRECTORIES` names),
-  or a `GIT_DIR`, is an error: `LayerRecordsError`, so the script exits 2
-  and the adapter reports the boundary unverified (every Bash call its
-  worst case).
+  directory above it (up to where git's discovery stops: a directory
+  `GIT_CEILING_DIRECTORIES` names, or a filesystem boundary unless
+  `GIT_DISCOVERY_ACROSS_FILESYSTEM` is true), or a `GIT_DIR`, is an error:
+  `LayerRecordsError`, so the script exits 2 and the adapter reports the
+  boundary unverified (every Bash call its worst case).
 - The hooks' `git_dir_at` still reads 128 as no repository, by design (git
   refuses the agent's commands there too); the rules are what keep the
   records.
 - Tests: `test_layer_records.py::TestDenySettings::
   test_a_repository_git_refuses_is_an_error` (configuration and `HEAD`,
-  from the project and from a subdirectory) and
-  `test_a_git_dir_git_refuses_is_an_error`; `test_adapter_sandbox.py::
+  from the project and from a subdirectory),
+  `test_a_git_dir_git_refuses_is_an_error` and
+  `test_a_git_beyond_a_filesystem_boundary`; `test_adapter_sandbox.py::
   test_a_repository_git_refuses_is_not_verified`. On eed03625's
   `layer_records.py` all 6 fail.
 
@@ -8141,13 +8145,16 @@ the redactor's other credential names, so `GPG_PASSPHRASE`,
 stayed in a sandboxed command's environment (read from the
 `credentials.envVars` the adapter passes; no live sandbox ran here).
 
-- Fix (`sandbox.py`): `CREDENTIAL_NAME` also holds `PASSPHRASE` and
-  `SIGNING`, `ENCRYPTION`, `HMAC`, `MASTER` and `ACCOUNT` keys (with or
-  without `_`). The adapter's per-call check of variables set after the wrap
-  uses the same rule.
+- Fix (`sandbox.py`): `CREDENTIAL_NAME` also holds `PASSPHRASE`, `PWD`
+  after `_` and not followed by a letter or digit (`MYSQL_PWD`; `PWD` and
+  `OLDPWD`, the working directories, do not match), and `SIGNING`,
+  `ENCRYPTION`, `HMAC`, `MASTER` and `ACCOUNT` keys (with or without `_`).
+  The adapter's per-call check of variables set after the wrap uses the
+  same rule.
 - Tests: `test_adapter_sandbox.py::
-  test_the_redactors_credential_names_are_unset` (7 names). All 7 fail on
-  eed03625's `sandbox.py`.
+  test_the_redactors_credential_names_are_unset` (9 names, `MYSQL_PWD` and
+  `DB_PWD` among them) and `test_the_working_directory_variables_are_kept`.
+  All 9 names fail on eed03625's `sandbox.py`.
 
 ### 4. With a repository git refuses, the log hook started a removed log anew and said nothing (low)
 
@@ -8162,15 +8169,19 @@ the rules do not stop.
 
 - Probe: three logged calls, then `garbage` in `.git/HEAD`, the log and
   head removed, one more call: exit 0, no message, a new log of one line.
-- Fix (`posttooluse_log_tool.sh`): after an exit 128, where the project
-  directory holds a `.git`, the hook says at each line that git refuses
-  the repository and the anchor is neither read nor kept, and exits 1 as it
-  does for an anchor it cannot keep. A project directory below the
-  repository's top level is not checked (the hook looks for `.git` in the
-  project directory only). No shell-text reader changed.
+- Fix (`posttooluse_log_tool.sh`): after an exit 128, where a `GIT_DIR`
+  is set or a `.git` is in the project directory or one above it (up to
+  where git's discovery stops: a directory `GIT_CEILING_DIRECTORIES` names,
+  or a filesystem boundary unless `GIT_DISCOVERY_ACROSS_FILESYSTEM` is
+  true), the hook says at each line that git refuses the repository at that
+  path and the anchor is neither read nor kept, and exits 1 as it does for
+  an anchor it cannot keep. The walk reads the filesystem; no shell-text
+  reader changed.
 - Tests: `test_verify_audit_log.py::TestAnchor::
   test_a_repository_git_refuses_is_reported` (invalid `HEAD`, bad
-  configuration line). Both fail on eed03625's hook.
+  configuration line; the project directory at the repository's top level
+  and below it), which fail on eed03625's hook, and
+  `test_a_git_beyond_a_ceiling_is_not_the_projects`.
 
 ### Reported and not confirmed
 
@@ -8183,14 +8194,29 @@ the rules do not stop.
   not run here (no live Claude Code). Under the adapter, the project's
   `.claude` is protected under both paths. Not reproduced.
 
+### Not reviewed in this round
+
+Issue #142 lists these in the group; no lens of this round read them:
+
+- the adapter's permission callback and PreToolUse decision
+  (`_changed_input_refusal`, `_changed_binding_refusal`,
+  `_recheck_refusal`, `_approval_policy_refusal`);
+- `create_checkpoint_recorder` and `checkpoint_tracker.py`;
+- the hooks' `resolve_path` and `resolved_match`;
+- the marker and commit entries of `posttooluse_take_checkpoint.sh` and
+  `stop_end_checkpoints.sh`;
+- `bounded` and `hgit`.
+
 ### Documentation
 
-The docstrings of `layer_records.py` and `BoundaryPaths.protected`, the
-log hook's comment and `hooks/README.md` (the anchor where git refuses the
-repository), the SDK guide's `credentials.envVars` row, the adapter's
-conformance statement
+The docstrings of `layer_records.py` (its walk and its `Raises` entry) and
+`BoundaryPaths.protected`, the log hook's comment and `hooks/README.md`
+(the anchor where git refuses the repository, and the records' rules exit
+2 for such a repository), the SDK guide's `credentials.envVars` row, the
+adapter's conformance statement
 (`tests/conformance/calls/statements/grounded_agency_adapter.json`, its
-write scope), and `CHANGELOG.md` (Fixed).
+write scope and its `credentials` member), and `CHANGELOG.md` (Fixed, and
+the Upgrading entries).
 
 ### Checks after the batch
 
