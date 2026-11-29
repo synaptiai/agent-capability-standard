@@ -1,5 +1,6 @@
-"""The trust arithmetic of STANDARD v1.2.0 §8.1 to §8.3
-(``grounded_agency/trust.py``) against the normative vectors in
+"""The trust arithmetic of STANDARD v1.2.0 §8.1 to §8.3 and the manual
+overrides of §8.4 (``grounded_agency/trust.py``) against the normative
+vectors in
 ``tests/conformance/trust/``, against ``schemas/authority_trust_model.yaml``,
 and against the benchmark scenario
 ``benchmarks/scenarios/conflicting_sources.py``, which resolves its
@@ -18,12 +19,16 @@ import pytest
 from benchmarks.scenarios import conflicting_sources as benchmark
 from grounded_agency import _core
 from grounded_agency.trust import (
+    OVERRIDE_REASONS,
     TIE_BREAKERS,
     TRUST_CLASS_PREFIX,
     Candidate,
+    OverrideRefused,
     TrustModel,
+    check_overrides,
     decay_factor,
     half_life_days,
+    manual_override,
     merge_trust_weights,
     resolve,
     static_weight,
@@ -51,6 +56,7 @@ FILES = {
     "score.json": SCORE,
     "resolve.json": RESOLVE,
 }
+OVERRIDE = load("override.json")
 
 
 def cases(doc: dict[str, Any]) -> list[Any]:
@@ -78,8 +84,10 @@ def model(schema: dict[str, Any]) -> TrustModel:
 # ---------------------------------------------------------------------------
 
 
-def test_the_directory_holds_the_four_files() -> None:
-    assert sorted(p.name for p in VECTORS.glob("*.json")) == sorted(FILES)
+def test_the_directory_holds_the_five_files() -> None:
+    assert sorted(p.name for p in VECTORS.glob("*.json")) == sorted(
+        [*FILES, "override.json"]
+    )
 
 
 @pytest.mark.parametrize("name", sorted(FILES))
@@ -618,3 +626,85 @@ def test_merge_trust_weights_keeps_the_lowest_per_key() -> None:
     }
     with pytest.raises(ValueError):
         merge_trust_weights({"a": 1.5})
+
+
+# ---------------------------------------------------------------------------
+# Manual overrides (§8.4, as RFC-0013 proposes it)
+# ---------------------------------------------------------------------------
+
+
+def test_the_override_vector_file() -> None:
+    """The file is normative, ASCII, names every reason in the order §8.4
+    checks them, and has a vector for each reason."""
+    assert OVERRIDE["standard"] == "1.2.0"
+    assert OVERRIDE["section"] == "8.4"
+    assert OVERRIDE["status"] == "normative"
+    assert (VECTORS / "override.json").read_text(encoding="utf-8").isascii()
+    assert tuple(OVERRIDE["reasons"]) == OVERRIDE_REASONS
+    names = [v["name"] for v in OVERRIDE["vectors"]]
+    assert len(set(names)) == len(names)
+    for vector in OVERRIDE["vectors"]:
+        assert set(vector) <= set(OVERRIDE["fields"]), vector["name"]
+        assert set(vector["expect"]) in ({"record"}, {"refused"}), vector["name"]
+    refused = {v["expect"].get("refused") for v in OVERRIDE["vectors"]}
+    assert set(OVERRIDE_REASONS) <= refused
+    assert any("record" in v["expect"] for v in OVERRIDE["vectors"])
+
+
+def run_override(vector: dict[str, Any], record: Any) -> dict[str, Any]:
+    given = vector["override"]
+    model = {"overrides": vector["overrides"]} if "overrides" in vector else {}
+    return manual_override(
+        model,
+        target=given["target"],
+        previous=given["previous"],
+        value=given["value"],
+        actor_identity=given.get("actor_identity"),
+        anchors=given["anchors"],
+        record=record,
+        now=given["now"],
+    )
+
+
+@pytest.mark.parametrize("vector", cases(OVERRIDE))
+def test_override_vector(vector: dict[str, Any]) -> None:
+    """§8.4: the record an override produces, recorded before it takes
+    effect, or the first reason that refuses it."""
+    kept: list[dict[str, Any]] = []
+    expect = vector["expect"]
+    if "refused" in expect:
+        with pytest.raises(OverrideRefused) as refusal:
+            run_override(vector, kept.append)
+        assert refusal.value.reason == expect["refused"]
+        assert kept == []
+        return
+    record = run_override(vector, kept.append)
+    assert kept == [record]
+    for member, value in expect["record"].items():
+        assert record[member] == value, member
+    assert vector["override"]["target"] in record["intent"]
+
+
+@pytest.mark.parametrize(
+    "vector",
+    [
+        pytest.param(v, id=v["name"])
+        for v in OVERRIDE["vectors"]
+        if v["expect"].get("refused") == "invalid_model"
+    ],
+)
+def test_an_invalid_overrides_member_refuses_the_model(vector: dict[str, Any]) -> None:
+    """A model whose overrides is invalid is refused when it is loaded, not
+    only when an override is attempted."""
+    with pytest.raises(OverrideRefused) as refusal:
+        check_overrides(vector["overrides"])
+    assert refusal.value.reason == "invalid_model"
+
+
+def test_the_shipped_model_requires_a_person(schema: dict[str, Any]) -> None:
+    """The shipped trust model loads, records every override and lets only a
+    person override (RFC-0013 decision 2)."""
+    rules = check_overrides(schema["overrides"])
+    assert rules["requires_person"] is True
+    assert rules.get("audit_required", True) is True
+    assert TrustModel.from_mapping(schema).overrides == rules

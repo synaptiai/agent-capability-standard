@@ -3,9 +3,9 @@
  * ontology, effective safety flags, canonical JSON and approval digests,
  * secret redaction, evidence anchors and grounding, destination policies
  * and durations, tool binding records and capability outputs on a
- * text-only channel, agent manifests, model families, step domains and
- * diagnostic paths. Host-neutral: nothing here reads a particular agent
- * framework's state.
+ * text-only channel, agent manifests, model families, step domains,
+ * diagnostic paths and manual trust overrides. Host-neutral: nothing here
+ * reads a particular agent framework's state.
  */
 export * from './agents.js';
 export * from './binding.js';
@@ -21,3 +21,4 @@ export * from './issues.js';
 export * from './ontology.js';
 export * from './output.js';
 export * from './redact.js';
+export * from './trust.js';

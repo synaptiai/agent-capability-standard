@@ -910,6 +910,22 @@ class TestValidateCanonicalSchemas:
             "    human_note: 0.55\n    ghost_source: 0.5",
         )
 
+    @pytest.mark.parametrize(
+        ("old", "new"),
+        [
+            ("  audit_required: true", "  audit_required: false"),
+            ("  requires_person: true", "  require_person: true"),
+            ("  requires_person: true", "  requires_person: 'yes'"),
+        ],
+        ids=["audit-off", "unknown-member", "not-boolean"],
+    )
+    def test_catches_invalid_overrides(
+        self, tmp_path: Path, old: str, new: str
+    ) -> None:
+        """The members of overrides are closed booleans, and every override is
+        recorded (Standard v1.2 §8.4, RFC-0013)."""
+        self._assert_drift_is_caught(tmp_path, "authority_trust_model.yaml", old, new)
+
     def test_catches_trust_class_without_weight(self, tmp_path: Path) -> None:
         """Every agent_identity trust class has a default weight (RFC-0004)."""
         self._assert_drift_is_caught(
@@ -1676,6 +1692,193 @@ class TestCheckOntologyVersion:
     def test_fails_when_the_base_cannot_be_read(self) -> None:
         result = run_validator(
             "check_ontology_version.py", ["--base-ref", "no-such-ref-xyz"]
+        )
+        assert result.returncode != 0
+        assert "Traceback" not in result.stderr, result.stderr
+        assert "FAIL" in result.stdout
+
+
+# ─── Profile version check ───
+
+
+class TestCheckProfileVersions:
+    """Tests for tools/check_profile_versions.py (STANDARD §5.21.2, RFC-0013).
+
+    A new profile version raises MAJOR for a trust_weights change or a
+    loosened rule, MINOR for any other change with effect, PATCH for
+    informative members only.
+    """
+
+    PROFILE = ROOT / "schemas" / "profiles" / "healthcare.yaml"
+
+    @staticmethod
+    def _module(monkeypatch):
+        monkeypatch.syspath_prepend(str(ROOT / "tools"))
+        import check_profile_versions
+
+        return check_profile_versions
+
+    def _base(self) -> dict:
+        import yaml
+
+        return yaml.safe_load(self.PROFILE.read_text())
+
+    def _level(self, monkeypatch, edit) -> tuple[str, list[str]]:
+        import copy
+
+        base = self._base()
+        head = copy.deepcopy(base)
+        edit(head)
+        return self._module(monkeypatch).required_level(base, head)
+
+    @pytest.mark.parametrize(
+        ("label", "reason"),
+        [
+            ("weight-up", "trust_weights changed"),
+            ("weight-added", "trust_weights changed"),
+            ("auto-approve-up", "auto_approve covers more levels"),
+            ("review-up", "require_review covers fewer levels"),
+            ("human-removed", "require_human removed"),
+            ("block-removed", "block_autonomous: mutate removed"),
+            ("checkpoint-weaker", "checkpoint_policy.mutate weaker"),
+            ("checkpoint-removed", "checkpoint_policy.mutate removed"),
+            ("grounding-removed", "require_grounding: detect removed"),
+            ("kind-added", "required_anchor_types: x-new added"),
+            ("confidence-lowered", "minimum_confidence lowered"),
+        ],
+    )
+    def test_major_changes(self, monkeypatch, label: str, reason: str) -> None:
+        def edit(h: dict) -> None:
+            risk = h.setdefault("risk_thresholds", {})
+            evidence = h.setdefault("evidence_policy", {})
+            if label == "weight-up":
+                key = next(iter(h["trust_weights"]))
+                h["trust_weights"][key] = 0.99
+            elif label == "weight-added":
+                h["trust_weights"]["new_source"] = 0.1
+            elif label == "auto-approve-up":
+                risk["auto_approve"] = "high"
+            elif label == "review-up":
+                risk["require_review"] = "high"
+            elif label == "human-removed":
+                risk.pop("require_human")
+            elif label == "block-removed":
+                risk["block_autonomous"] = [
+                    c for c in risk["block_autonomous"] if c != "mutate"
+                ]
+            elif label == "checkpoint-weaker":
+                h["checkpoint_policy"]["mutate"] = "never"
+            elif label == "checkpoint-removed":
+                h["checkpoint_policy"].pop("mutate")
+            elif label == "grounding-removed":
+                evidence["require_grounding"] = [
+                    c for c in evidence["require_grounding"] if c != "detect"
+                ]
+            elif label == "kind-added":
+                evidence["required_anchor_types"] = [
+                    *evidence["required_anchor_types"],
+                    "x-new",
+                ]
+            else:
+                evidence["minimum_confidence"] = 0.01
+
+        level, reasons = self._level(monkeypatch, edit)
+        assert level == "major", reasons
+        assert any(reason in r for r in reasons), reasons
+
+    def test_destinations(self, monkeypatch) -> None:
+        """Adding the member, or removing an entry, tightens; adding an entry
+        or removing the member loosens."""
+        module = self._module(monkeypatch)
+        none = self._base()
+        assert "allowed_destinations" not in none
+        one = {**none, "allowed_destinations": ["https://a.example/*"]}
+        two = {
+            **none,
+            "allowed_destinations": ["https://a.example/*", "https://b.example/*"],
+        }
+        assert module.required_level(none, one)[0] == "minor"
+        assert module.required_level(two, one)[0] == "minor"
+        assert module.required_level(one, two)[0] == "major"
+        assert module.required_level(one, none)[0] == "major"
+
+    def test_a_tightening_is_minor(self, monkeypatch) -> None:
+        def edit(h: dict) -> None:
+            h["evidence_policy"]["minimum_confidence"] = 0.99
+            h["evidence_policy"]["require_grounding"].append("explain")
+
+        assert self._level(monkeypatch, edit)[0] == "minor"
+
+    def test_an_informative_change_is_patch(self, monkeypatch) -> None:
+        def edit(h: dict) -> None:
+            h["description"] = "changed"
+            h["x-note"] = "kept"
+
+        assert self._level(monkeypatch, edit)[0] == "patch"
+
+    def test_no_change_needs_no_rise(self, monkeypatch) -> None:
+        assert self._level(monkeypatch, lambda h: None) == ("none", [])
+
+    def test_the_profile_under_test_has_the_members_edited(self) -> None:
+        """The edits above apply to members the profile has, so a change to
+        the shipped profile cannot make a case vacuous."""
+        base = self._base()
+        assert base["trust_weights"]
+        assert {"require_review", "require_human", "block_autonomous"} <= set(
+            base["risk_thresholds"]
+        )
+        assert "mutate" in base["risk_thresholds"]["block_autonomous"]
+        assert "mutate" in base["checkpoint_policy"]
+        assert base["checkpoint_policy"]["mutate"] != "never"
+        assert "detect" in base["evidence_policy"]["require_grounding"]
+        assert base["evidence_policy"]["minimum_confidence"] > 0.01
+        assert base["risk_thresholds"]["require_review"] != "high"
+
+    @pytest.mark.parametrize(
+        ("edit", "version", "ok"),
+        [
+            ("weights", "2.1.0", False),
+            ("weights", "3.0.0", True),
+            ("tighten", "2.0.1", False),
+            ("tighten", "2.1.0", True),
+            ("describe", "2.0.0", False),
+            ("describe", "2.0.1", True),
+            ("none", "1.9.0", False),
+            ("none", "2.0.0", True),
+        ],
+    )
+    def test_the_version_must_rise_enough(
+        self, tmp_path: Path, edit: str, version: str, ok: bool
+    ) -> None:
+        import yaml
+
+        base_dir, head_dir = tmp_path / "base", tmp_path / "head"
+        base_dir.mkdir()
+        head_dir.mkdir()
+        base = self._base()
+        assert base["version"] == "2.0.0"
+        head = yaml.safe_load(self.PROFILE.read_text())
+        if edit == "weights":
+            key = next(iter(head["trust_weights"]))
+            head["trust_weights"][key] = 0.01
+        elif edit == "tighten":
+            head["evidence_policy"]["minimum_confidence"] = 0.99
+        elif edit == "describe":
+            head["description"] = "changed"
+        head["version"] = version
+        (base_dir / "healthcare.yaml").write_text(yaml.safe_dump(base))
+        (head_dir / "healthcare.yaml").write_text(yaml.safe_dump(head))
+        (head_dir / "new.yaml").write_text(yaml.safe_dump({**base, "domain": "new"}))
+        result = run_validator(
+            "check_profile_versions.py",
+            ["--base-dir", str(base_dir), "--profiles-dir", str(head_dir)],
+        )
+        assert (result.returncode == 0) == ok, result.stdout
+        assert "new.yaml: new since" in result.stdout
+
+    def test_fails_when_the_base_cannot_be_read(self) -> None:
+        result = run_validator(
+            "check_profile_versions.py", ["--base-ref", "no-such-ref-xyz"]
         )
         assert result.returncode != 0
         assert "Traceback" not in result.stderr, result.stderr

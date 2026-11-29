@@ -17,8 +17,10 @@ computes those values and nothing else, with the standard library only:
   model's ``tie_breakers``
 - :class:`TrustModel`: the values of ``authority_trust_model.yaml``, with the
   functions applied to them
-- :func:`manual_override`: a manual override (§8.4), refused or recorded as
-  the model's ``overrides`` say, before it takes effect
+- :func:`check_overrides`: the model's ``overrides`` (§8.4), refused when
+  invalid
+- :func:`manual_override`: a manual override (§8.4), refused as the model's
+  ``overrides`` say, or recorded before it takes effect
 
 ``tests/conformance/trust/*.json`` holds the normative vectors (§10.3).
 
@@ -53,10 +55,14 @@ __all__ = [
     "TIE",
     "TIE_BREAKERS",
     "TRUST_CLASS_PREFIX",
+    "ACTOR_KINDS",
+    "OVERRIDE_MEMBERS",
+    "OVERRIDE_REASONS",
     "Candidate",
     "OverrideRefused",
     "Resolution",
     "TrustModel",
+    "check_overrides",
     "decay_factor",
     "half_life_days",
     "manual_override",
@@ -288,6 +294,8 @@ class TrustModel:
                 ``fields`` entry is malformed, repeats a field or names an
                 authority that is not a weighted source type, or a
                 tie-breaker is not one of :data:`TIE_BREAKERS`.
+            OverrideRefused: ``overrides`` is invalid (§8.4; a
+                ``ValueError`` with reason ``invalid_model``).
         """
         decay: Mapping[str, Any] = model.get("decay_model") or {}
         sources = (model.get("source_ranking") or {}).get("weights") or {}
@@ -321,7 +329,7 @@ class TrustModel:
             ),
             field_authority=authorities,
             tie_breakers=tuple(breakers),
-            overrides=dict(model.get("overrides") or {}),
+            overrides=check_overrides(model.get("overrides")),
         )
 
     def decay_factor(self, age_days: float) -> float:
@@ -614,10 +622,89 @@ def resolve(
     return Resolution("escalated", tied=tuple(best), scores=scores)
 
 
+OVERRIDE_MEMBERS = (
+    "allow_manual_override",
+    "requires_anchors",
+    "requires_person",
+    "audit_required",
+)
+"""The members of the trust model's ``overrides`` (§8.4); any other, except
+an extension member ``x-...``, makes the model invalid."""
+
+OVERRIDE_REASONS = (
+    "invalid_model",
+    "overrides_off",
+    "no_actor",
+    "person_required",
+    "no_anchor",
+)
+"""Why an override is refused, in the order an implementation checks them
+(§8.4): the first that applies is the reason."""
+
+ACTOR_KINDS = ("agent", "human", "service")
+"""The kinds of party an agent identity names (§5.17)."""
+
+
 class OverrideRefused(ValueError):
     """A manual override the trust model's ``overrides`` do not allow
-    (STANDARD v1.2 §8.4): overrides are off, or it cites no anchor where one
-    is required."""
+    (STANDARD v1.2 §8.4), or a model whose ``overrides`` is invalid.
+
+    ``reason`` is one of :data:`OVERRIDE_REASONS`."""
+
+    def __init__(self, reason: str, message: str) -> None:
+        super().__init__(message)
+        self.reason = reason
+
+
+def check_overrides(overrides: Any) -> dict[str, Any]:
+    """The trust model's ``overrides`` (STANDARD v1.2 §8.4), checked.
+
+    Absent (``None``) is an empty block: overrides allowed, anchors
+    required, no person required. Raises :class:`OverrideRefused` with
+    reason ``invalid_model`` when it is not a mapping, has a member other
+    than :data:`OVERRIDE_MEMBERS` and ``x-...`` ones, gives one of those a
+    value that is not a boolean, or sets ``audit_required`` to false: every
+    override is recorded, so a model that says otherwise is refused.
+    """
+    if overrides is None:
+        return {}
+    if not isinstance(overrides, Mapping):
+        raise OverrideRefused(
+            "invalid_model", "the trust model's overrides must be a mapping (§8.4)"
+        )
+    for name, value in overrides.items():
+        if isinstance(name, str) and name.startswith("x-"):
+            continue
+        if name not in OVERRIDE_MEMBERS:
+            raise OverrideRefused(
+                "invalid_model",
+                f"the trust model's overrides has an unknown member {name!r} (§8.4)",
+            )
+        if not isinstance(value, bool):
+            raise OverrideRefused(
+                "invalid_model",
+                f"overrides.{name} must be true or false, got {value!r} (§8.4)",
+            )
+    if overrides.get("audit_required") is False:
+        raise OverrideRefused(
+            "invalid_model",
+            "overrides.audit_required cannot be false: every override is "
+            "recorded before it takes effect (§8.4)",
+        )
+    return dict(overrides)
+
+
+def _valid_actor(actor_identity: Any) -> bool:
+    """An agent identity of §5.17: a non-empty ``principal`` and a ``kind``
+    of :data:`ACTOR_KINDS`."""
+    if not isinstance(actor_identity, Mapping):
+        return False
+    principal = actor_identity.get("principal")
+    return (
+        isinstance(principal, str)
+        and principal != ""
+        and actor_identity.get("kind") in ACTOR_KINDS
+    )
 
 
 def manual_override(
@@ -636,25 +723,46 @@ def manual_override(
     conflict), from ``previous`` to ``value``, by ``actor_identity``
     (STANDARD v1.2 §8.4), under the loaded trust model's ``overrides``.
 
-    It is refused (:class:`OverrideRefused`) when ``allow_manual_override``
-    is false, or ``requires_anchors`` is true and ``anchors`` is empty. With
-    ``audit_required`` (the default), its action record is handed to
-    ``record`` before this returns, and an exception ``record`` raises
-    propagates: the override then does not take effect. Apply the value only
-    after this returns. Returns the action record.
+    It is refused (:class:`OverrideRefused`), with the first reason that
+    applies: the model's ``overrides`` is invalid (``invalid_model``,
+    :func:`check_overrides`); ``allow_manual_override`` is false
+    (``overrides_off``); ``actor_identity`` is not an agent identity with a
+    non-empty ``principal`` and a ``kind`` of :data:`ACTOR_KINDS`
+    (``no_actor``); ``requires_person`` is true and its ``kind`` is not
+    ``human`` (``person_required``); ``requires_anchors`` (default true)
+    is true and ``anchors`` is empty (``no_anchor``).
+
+    Otherwise its action record is handed to ``record`` before this
+    returns, and an exception ``record`` raises propagates: the override
+    then does not take effect. Apply the value only after this returns.
+    Returns the action record.
 
     The record holds no secret (§6.7): every value in it is redacted with
     ``redactor`` (the default patterns when None), and each anchor as an
     evidence store keeps one (:meth:`Redactor.redact_anchor_data`: no digest
     once it held a secret).
     """
-    rules: Mapping[str, Any] = model.get("overrides") or {}
+    rules = check_overrides(model.get("overrides"))
     if rules.get("allow_manual_override") is False:
-        raise OverrideRefused("the trust model allows no manual override (§8.4)")
+        raise OverrideRefused(
+            "overrides_off", "the trust model allows no manual override (§8.4)"
+        )
+    if actor_identity is None or not _valid_actor(actor_identity):
+        raise OverrideRefused(
+            "no_actor",
+            "a manual override names who made it: an agent identity with a "
+            "principal and a kind of agent, human or service (§8.4)",
+        )
+    if rules.get("requires_person") and actor_identity.get("kind") != "human":
+        raise OverrideRefused(
+            "person_required",
+            "the trust model requires a person for a manual override (§8.4)",
+        )
     if rules.get("requires_anchors", True) and not anchors:
         raise OverrideRefused(
+            "no_anchor",
             "a manual override cites at least one evidence anchor for the value "
-            "it sets (§8.4)"
+            "it sets (§8.4)",
         )
     timestamp = now or datetime.now(UTC).isoformat(timespec="milliseconds").replace(
         "+00:00", "Z"
@@ -662,17 +770,15 @@ def manual_override(
     rec: dict[str, Any] = {
         "action_id": uuid.uuid4().hex,
         "timestamp": timestamp,
-        "actor": (actor_identity or {}).get("kind", "agent"),
+        "actor": actor_identity["kind"],
+        "actor_identity": dict(actor_identity),
         "intent": f"manual trust override of {target}",
         "status": "executed",
         "details": {"target": target, "previous": previous, "value": value},
         "anchors": [dict(a) for a in anchors],
     }
-    if actor_identity is not None:
-        rec["actor_identity"] = dict(actor_identity)
     redactor = redactor or DEFAULT_REDACTOR
     kept_anchors = [redactor.redact_anchor_data(a)[0] for a in rec.pop("anchors")]
     rec = {**redactor.redact(rec)[0], "anchors": kept_anchors}
-    if rules.get("audit_required", True):
-        record(rec)
+    record(rec)
     return rec

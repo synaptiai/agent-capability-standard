@@ -10,7 +10,8 @@ This changelog tracks changes to the **Agent Capability Standard specification**
   and runs the same way unless its host opts in to a new feature, and a
   change that would invalidate a 1.1 workflow is phased in as a warning.
   v1.0.0 and v1.1.0 remain supported. Appendix D of v1.2.0 lists every
-  change; D.1 to D.8 follow the RFCs below, all seven Accepted:
+  change; D.1 to D.9 follow the RFCs below, RFC-0005 to RFC-0011 Accepted
+  and RFC-0013 a Draft whose amendments the text carries:
   - **[RFC-0005](RFC-0005-tool-calling-hosts.md)**, tool-calling hosts
     (§5.18, D.1): tool bindings, unbound and composite tools, checkpoints
     and approval over calls, refusals and records, text-only results, the
@@ -54,6 +55,18 @@ This changelog tracks changes to the **Agent Capability Standard specification**
     host's and the layer's) out of reach, and a network allowlist that
     refuses other hosts. The statement schema's required member
     `shell_tools` names each tool's boundary or `"none"`.
+  - **[RFC-0013](RFC-0013-override-actor-profile-versions-and-grounding-scope.md)**
+    (Draft; binds once Accepted), override actors, profile versions and the scope of grounding (§3.1,
+    §5.20, §5.21.2, §7.2, §7.3, §8.4, §10.3, D.9): every manual override
+    names its actor identity and is recorded before it takes effect, a
+    trust model may require a person (`overrides.requires_person`), and a
+    model with `audit_required: false` or another member of `overrides` is
+    invalid, with override vectors; a profile's version rises MAJOR for a
+    change to `trust_weights` or a loosened rule, MINOR for a tightening and
+    PATCH for informative members; grounding establishes that the producer
+    had the evidence it cites, not that its claims follow from it; §7.2 is
+    informative, and §7.3 binds a host that merges or splits entity
+    records.
 - **Codes** V110, V111, R407, R408, F505 (raised), F506 and W617 to W626
   (§9); a V-code keeps its meaning when a safety layer reports it for a call.
 - **Conformance** (§10): the class SL for safety layers, and normative
