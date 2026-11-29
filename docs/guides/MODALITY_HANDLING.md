@@ -745,7 +745,7 @@ Selected OASF skills and their Grounded Agency equivalents:
 | Text-to-Speech | Audio [3] | `generate` with `domain: audio` or `transform` with `source_format: text`, `target_format: audio.speech` |
 | Image Captioning | Multi-modal [7] | `transform` with `source_format: image`, `target_format: text.caption` |
 | Text-to-Image | Multi-modal [7] | `generate` with `domain: image` or `transform` with `source_format: text.prompt`, `target_format: image` |
-| Visual QA | Multi-modal [7] | Workflow: `detect(domain: image.entity) -> classify(domain: multimodal.answer) -> ground -> verify` (`visual_question_answering`) |
+| Visual QA | Multi-modal [7] | Workflow: `detect(domain: image.entity) -> classify(domain: multimodal.answer) -> ground -> explain -> verify` (`visual_question_answering`) |
 | Image-to-3D | Multi-modal [7] | Workflow: `detect(domain: image.*) -> transform -> generate(domain: 3d)` |
 
 Image captioning and visual question answering are defined in the [multi-modal workflow catalog](../../schemas/workflows/multimodal_workflows.yaml). Object detection and image classification are defined in the [vision workflow catalog](../../schemas/workflows/vision_workflows.yaml), and speech recognition and audio classification in the [audio workflow catalog](../../schemas/workflows/audio_workflows.yaml). The other rows are not in a catalog.
