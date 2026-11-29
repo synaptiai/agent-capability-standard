@@ -26,7 +26,7 @@ import {
   workflowCardCaption,
 } from '../lib/domain-figures';
 import { capabilityUsage, listedCapabilities, proposedCaption, usageCaption, usageCheck, usageTitle } from '../lib/domain-usage';
-import { APPLIERS, APPLIERS_TITLE, appliersCaption, glance, glanceCaption, glanceTitle, MEMBER_EFFECTS, MEMBERS_TITLE, membersCaption, parameterAcross } from '../lib/domain-index';
+import { APPLIERS, APPLIERS_TITLE, appliersCaption, glance, glanceCaption, glanceTitle, memberEffects, MEMBERS_TITLE, membersCaption, parameterAcross } from '../lib/domain-index';
 import { sortedTrustWeights, toYaml } from '../lib/views';
 import { blocks, cell, code, fence, figure, generatedLine, markdownCopy, mdLink, table } from './md';
 import type { Twin } from './types';
@@ -162,7 +162,7 @@ export function domainsIndexTwin(source: string, description: string | null): Tw
       ];
       return figure(glanceTitle(g), glanceCaption(g), rows.join('\n'));
     }),
-    figure(MEMBERS_TITLE, membersCaption(), table(['Member', 'Once applied'], MEMBER_EFFECTS.map((m) => [code(m.member), cell(m.effect)]))),
+    figure(MEMBERS_TITLE, membersCaption(), table(['Member', 'Once applied'], memberEffects().map((m) => [code(m.member), cell(m.effect)]))),
     param &&
       figure(
         param.title,

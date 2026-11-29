@@ -6,7 +6,8 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { loadProfiles } from '../src/data/profiles';
-import { headingProfileKey, parameterAcross } from '../src/lib/domain-index';
+import { headingProfileKey, memberEffects, membersCaption, parameterAcross } from '../src/lib/domain-index';
+import { currentStandardText } from '../src/lib/spec-figures';
 import { capabilityUsage, listedCapabilities, NO_USAGE_SECTION, usageCheck } from '../src/lib/domain-usage';
 import { domainMap, referenceMap } from '../src/lib/workflow-index';
 import { catalogFiles, repoText } from './independent';
@@ -147,5 +148,40 @@ describe('capabilityUsage warnings', () => {
     expect(capabilityUsage(readme, 'fixture')).toEqual([]);
     expect(warn.mock.calls.length).toBe(1);
     expect(warn.mock.calls[0]![0]).toMatch(/^fixture: "Detection" under Capability Usage has no single-capability YAML fence \(its YAML does not parse: .+\); no figure$/);
+  });
+});
+
+describe('profile members figure', () => {
+  // The §5.21.2 field table read with a line scan of the current Standard, not through fieldRows.
+  const { source, text } = currentStandardText();
+  const lines = text.split('\n');
+  const start = lines.findIndex((l) => l.startsWith('#### 5.21.2 '));
+  const table: { member: string; description: string }[] = [];
+  for (const l of lines.slice(start + 1)) {
+    if (l.startsWith('#')) break;
+    const m = /^\| `([a-z_]+)` \|[^|]*\|[^|]*\| (.*) \|$/.exec(l);
+    if (m) table.push({ member: m[1]!, description: m[2]! });
+    else if (table.length > 0 && !l.startsWith('|')) break;
+  }
+
+  it('lists every member §5.21.2 defines, in its order, and marks the informative ones', () => {
+    expect(table.length).toBeGreaterThan(10);
+    const members = memberEffects({ source, text });
+    expect(members.map((m) => m.member)).toEqual(table.map((r) => r.member));
+    expect(members.filter((m) => m.kind === 'informative').map((m) => m.member)).toEqual(table.filter((r) => r.description === 'Informative; no effect').map((r) => r.member));
+  });
+
+  it('counts each kind of member in its caption', () => {
+    const informative = table.filter((r) => r.description === 'Informative; no effect').length;
+    const caption = membersCaption(memberEffects({ source, text }));
+    expect(caption).toContain(`of a profile's ${table.length} members`);
+    expect(caption).toContain(`the other ${informative} are informative`);
+  });
+
+  it('fails when §5.21.2 gains a member that is not informative and has no effect, or loses one that has', () => {
+    const added = text.replace('| `description` | string | No | Informative; no effect |', '| `description` | string | No | Informative; no effect |\n| `x_new` | string | No | Raises something |');
+    expect(() => memberEffects({ source, text: added })).toThrow(/member x_new is not informative/);
+    const lost = text.replace(/^\| `allowed_destinations` .*\n/m, '');
+    expect(() => memberEffects({ source, text: lost })).toThrow(/gives an effect to allowed_destinations/);
   });
 });

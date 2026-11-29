@@ -15,7 +15,7 @@ import PageHero from '../../components/PageHero.astro';
 import { sectionHero, splitH1 } from '../../lib/prose-page';
 import DomainGlance from '../../components/fig/DomainGlance.astro';
 import DomainParameter from '../../components/fig/DomainParameter.astro';
-import { AGNOSTIC_ANCHOR, APPLIERS, APPLIERS_TITLE, appliersCaption, CUSTOM_ANCHOR, headingProfileKey, MEMBER_EFFECTS, MEMBERS_TITLE, membersCaption, parameterAcross, STATUS_ANCHOR } from '../../lib/domain-index';
+import { AGNOSTIC_ANCHOR, APPLIERS, APPLIERS_TITLE, appliersCaption, CUSTOM_ANCHOR, headingProfileKey, memberEffects, MEMBERS_TITLE, membersCaption, parameterAcross, STATUS_ANCHOR } from '../../lib/domain-index';
 import { cutAfter } from '../../lib/domain-usage';
 import { readRepoFile } from '../../lib/repo';
 import { loadProfiles } from '../../data/profiles';
@@ -31,6 +31,7 @@ import '../../styles/figures-domain.css';
 const CHOOSING_ANCHOR = 'choosing-a-domain';
 
 const route = routeByUrl('/domains/');
+const members = memberEffects();
 const entry = await getEntry('docs', route.source!);
 if (!entry) throw new Error(`domains: no docs entry for ${route.source}`);
 const { remarkPluginFrontmatter } = await render(entry);
@@ -102,11 +103,11 @@ const pct = (v: number) => `${(((v - axis.min) / (axis.max - axis.min)) * 100).t
         <div class="doc__body" set:html={piece.html} />
         {piece.after === 'param' && param && <DomainParameter data={param} n={++figN} id={id('Figure domain parameter')} />}
         {piece.after === 'members' && (
-          <Figure id={id('Figure profile members')} n={++figN} title={MEMBERS_TITLE} caption={membersCaption()} kind="profile-members">
+          <Figure id={id('Figure profile members')} n={++figN} title={MEMBERS_TITLE} caption={membersCaption(members)} kind="profile-members">
             <TableWrap label={MEMBERS_TITLE}>
               <table class="profile-effects">
                 <thead><tr><th scope="col">Member</th><th scope="col">Once applied</th></tr></thead>
-                <tbody>{MEMBER_EFFECTS.map((m) => <tr data-enforced={String(m.enforced)}><td><code>{m.member}</code></td><td>{m.effect}</td></tr>)}</tbody>
+                <tbody>{members.map((m) => <tr data-kind={m.kind}><td><code>{m.member}</code></td><td>{m.effect}</td></tr>)}</tbody>
               </table>
             </TableWrap>
           </Figure>

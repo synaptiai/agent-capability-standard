@@ -9,6 +9,8 @@ import type { DomainProfile } from '../data/profiles';
 import { loadWorkflows } from '../data/workflows';
 import { headingText, parseMarkdown } from './anchors';
 import { approvalLadder, checkpointPolicy, ladderCaption, policyWord, type Ladder } from './domain-figures';
+import { currentStandardText } from './spec-figures';
+import { fieldRows } from './spec-tail-figures';
 import { andList, plural } from './words';
 
 const squash = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -21,25 +23,63 @@ export const AGNOSTIC_ANCHOR = 'how-domains-demonstrate-domain-agnostic-capabili
 export const CUSTOM_ANCHOR = 'creating-a-custom-domain';
 export const STATUS_ANCHOR = 'status-of-domain-profiles';
 
+/** What a member §5.21.2 does not mark informative does once a host applies the profile (Standard 1.2.0 §5.21.3, §4.4.2, §5.20, §8.3, §11.6). */
+const ENFORCED_EFFECTS: Readonly<Record<string, string>> = {
+  trust_weights: 'Replace source weights where a host computes trust scores',
+  risk_thresholds: 'Raises the flags of steps and calls: more need approval, or a person',
+  checkpoint_policy: 'Raises requires_checkpoint for the capabilities it names',
+  evidence_policy: 'A grounding policy: an ungrounded output fails, F505; one below minimum_confidence fails, F504',
+  allowed_destinations: 'A destination policy: a send it does not allow fails, F504, before approval',
+};
+const IDENTIFYING_EFFECTS: Readonly<Record<string, string>> = {
+  domain: 'Names the profile; no effect on a run',
+  version: "The profile's own version; no effect on a run",
+  standard: 'Checked when the profile loads: a Standard the implementation does not support fails, V109',
+  ontology: "Checked when the profile loads: an ontology whose major differs from the implementation's fails, V109",
+};
+const INFORMATIVE = 'Informative; no effect';
+
+export type MemberKind = 'enforced' | 'identifies' | 'informative';
+export interface MemberEffect {
+  member: string;
+  effect: string;
+  kind: MemberKind;
+}
+
 /**
- * What each member of a profile does once a host applies it (Standard 1.2.0
- * §5.21.3, §4.4.2, §5.20, §8.3; the README's "Status of Domain Profiles"),
- * and whether it is enforced. Drawn under "Creating a Custom Domain", whose
- * steps set these members.
+ * Every member of a profile, in the order of the Standard's §5.21.2 field
+ * table, with what it does once a host applies the profile. A member the
+ * table marks "Informative; no effect" is informative; every other member
+ * must have its effect above, and the build fails when §5.21.2 names one
+ * that has none or when an effect above names a member §5.21.2 does not
+ * define. Drawn under "Creating a Custom Domain", whose steps set these
+ * members.
  */
-export const MEMBER_EFFECTS: readonly { member: string; effect: string; enforced: boolean }[] = [
-  { member: 'risk_thresholds', effect: 'Raises the flags of steps and calls: more need approval, or a person', enforced: true },
-  { member: 'checkpoint_policy', effect: 'Raises requires_checkpoint for the capabilities it names', enforced: true },
-  { member: 'evidence_policy', effect: 'A grounding policy: an ungrounded output fails, F505; one below minimum_confidence fails, F504', enforced: true },
-  { member: 'allowed_destinations', effect: 'A destination policy: a send it does not allow fails, F504, before approval', enforced: true },
-  { member: 'trust_weights', effect: 'Replace source weights where a host computes trust scores', enforced: true },
-  { member: 'domain_sources', effect: 'None: informative', enforced: false },
-  { member: 'workflows', effect: 'None: informative', enforced: false },
-];
+export function memberEffects(std: { source: string; text: string } = currentStandardText()): MemberEffect[] {
+  const where = `${std.source} §5.21.2`;
+  const rows = fieldRows(std.text, '5.21.2 ', std.source);
+  const out = rows.map((r): MemberEffect => {
+    const member = r.name.replace(/`/g, '');
+    if (r.description === INFORMATIVE) return { member, effect: 'None: informative', kind: 'informative' };
+    const enforced = ENFORCED_EFFECTS[member];
+    if (enforced) return { member, effect: enforced, kind: 'enforced' };
+    const identifies = IDENTIFYING_EFFECTS[member];
+    if (identifies) return { member, effect: identifies, kind: 'identifies' };
+    throw new Error(`${where}: member ${member} is not informative, and the profile members figure gives it no effect`);
+  });
+  for (const m of [...Object.keys(ENFORCED_EFFECTS), ...Object.keys(IDENTIFYING_EFFECTS)]) {
+    if (!out.some((r) => r.member === m && r.kind !== 'informative')) throw new Error(`${where}: the profile members figure gives an effect to ${m}, which the table does not define or marks informative`);
+  }
+  return out;
+}
+
 export const MEMBERS_TITLE = 'What each member does once a profile is applied';
-export function membersCaption(): string {
-  const n = MEMBER_EFFECTS.filter((m) => m.enforced).length;
-  return `${n} of the ${MEMBER_EFFECTS.length} members change what a run or a call may do, and only ever tighten it (trust weights replace weights either way); the other ${MEMBER_EFFECTS.length - n} are informative.`;
+export function membersCaption(members: readonly MemberEffect[] = memberEffects()): string {
+  const count = (k: MemberKind) => members.filter((m) => m.kind === k).length;
+  return (
+    `${count('enforced')} of a profile's ${members.length} members change what a run or a call may do, and only ever tighten it (trust weights replace weights either way); ` +
+    `${count('identifies')} identify the profile and the versions it is written for, and the other ${count('informative')} are informative.`
+  );
 }
 
 /** Where a profile is applied, and where it is not (the README's "Status of Domain Profiles", Standard 1.2.0 §5.21.1). */
