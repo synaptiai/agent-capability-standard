@@ -15,6 +15,7 @@ from pathlib import Path
 
 import pytest
 
+import grounded_agency.layer_records as layer_records_module
 from grounded_agency.layer_records import (
     GIT_DIR_RECORDS,
     PROJECT_RECORDS,
@@ -299,6 +300,36 @@ class TestDenySettings:
         with pytest.raises(LayerRecordsError, match="git refuses the repository"):
             layer_records(target)
         assert main([str(target)]) == 2
+
+    # git's discovery stops at a filesystem boundary unless
+    # GIT_DISCOVERY_ACROSS_FILESYSTEM is true, so a .git above one is no
+    # repository of the project's.
+    @pytest.mark.parametrize("across", ["", "true"])
+    def test_a_git_beyond_a_filesystem_boundary(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, across: str
+    ) -> None:
+        outer = _repo(tmp_path / "home")
+        (outer / ".git" / "HEAD").write_text("garbage\n")
+        project = outer / "volume" / "p"
+        project.mkdir(parents=True)
+        monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(outer.parent))
+        monkeypatch.setenv("GIT_DISCOVERY_ACROSS_FILESYSTEM", across)
+        module = layer_records_module
+        real = module._device
+        mount = str(outer / "volume")
+
+        def device(path: str) -> int | None:
+            found = real(path)
+            if found is not None and (path == mount or path.startswith(mount + "/")):
+                return found + 1
+            return found
+
+        monkeypatch.setattr(module, "_device", device)
+        if across:
+            with pytest.raises(LayerRecordsError, match="git refuses the repository"):
+                module._check_no_repository(str(project))
+        else:
+            module._check_no_repository(str(project))
 
     def test_a_git_dir_git_refuses_is_an_error(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

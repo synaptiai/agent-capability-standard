@@ -214,14 +214,23 @@ def _linked_git_dirs(git_dir: str) -> list[str]:
     return found
 
 
+def _device(path: str) -> int | None:
+    """The device ``path`` is on, or None when it cannot be read."""
+    try:
+        return os.stat(path).st_dev
+    except OSError:
+        return None
+
+
 def _check_no_repository(checkout: str) -> None:
     """Raise when git said there is no repository at ``checkout`` (exit 128)
     although one is there: a ``.git`` in ``checkout`` or a directory above
-    it (up to a directory ``GIT_CEILING_DIRECTORIES`` names), or a
-    ``GIT_DIR``. git exits 128 as well for a repository it refuses (a bad
-    configuration line, an invalid ``HEAD``, dubious ownership), and that
-    repository's ``acs/`` records, the checkpoint key among them, would
-    otherwise get no rule."""
+    it, or a ``GIT_DIR``. The walk up stops where git's discovery stops: at
+    a directory ``GIT_CEILING_DIRECTORIES`` names, and at a filesystem
+    boundary unless ``GIT_DISCOVERY_ACROSS_FILESYSTEM`` is true. git exits
+    128 as well for a repository it refuses (a bad configuration line, an
+    invalid ``HEAD``, dubious ownership), and that repository's ``acs/``
+    records, the checkpoint key among them, would otherwise get no rule."""
     where: str | None = os.environ.get("GIT_DIR") or None
     if where is None:
         ceilings = {
@@ -229,6 +238,9 @@ def _check_no_repository(checkout: str) -> None:
             for c in os.environ.get("GIT_CEILING_DIRECTORIES", "").split(os.pathsep)
             if os.path.isabs(c)
         }
+        across = os.environ.get("GIT_DISCOVERY_ACROSS_FILESYSTEM", "").strip().lower()
+        one_filesystem = across not in {"1", "true", "yes", "on"}
+        device = _device(checkout)
         directory = checkout
         while True:
             if os.path.lexists(os.path.join(directory, ".git")):
@@ -236,6 +248,12 @@ def _check_no_repository(checkout: str) -> None:
                 break
             parent = os.path.dirname(directory)
             if parent == directory or parent in ceilings:
+                break
+            if (
+                one_filesystem
+                and device is not None
+                and _device(parent) not in (None, device)
+            ):
                 break
             directory = parent
     if where is not None:
@@ -307,8 +325,9 @@ def layer_records(project_dir: str | os.PathLike[str]) -> list[LayerRecord]:
     they exist now.
 
     Raises:
-        LayerRecordsError: git did not answer, or a path holds a character a
-            permission rule reads as a pattern.
+        LayerRecordsError: git did not answer, git refuses a repository that
+            is there, or a path holds a character a permission rule reads as
+            a pattern.
     """
     written = os.path.abspath(os.fspath(project_dir))
     physical = os.path.realpath(written)
