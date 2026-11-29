@@ -109,7 +109,7 @@ describe('domain guide figures', () => {
       lines.forEach((l, i) => {
         if (!/^\s+- capability: detect\s*$/.test(l)) return;
         for (let j = i + 1; j < lines.length && !/^\s+- capability:/.test(lines[j]!); j++) {
-          const m = /^\s+domain: ([a-z_-]+)\s*$/.exec(lines[j]!);
+          const m = /^\s+domain: ([a-z0-9_.-]+)\s*$/.exec(lines[j]!);
           if (m) {
             scanned.add(m[1]!);
             break;

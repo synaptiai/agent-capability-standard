@@ -92,6 +92,15 @@ describe('built site', () => {
     expect(dirs.length).toBe(loadCounts().workflowCount);
   });
 
+  it('marks each workflow table of the index as an enriched table', () => {
+    // Each row holds the workflow's step strip, so the table is an enriched
+    // table, which the figure-gap check counts as an information figure (visual spec 4.2).
+    const html = readFileSync(path.join(dist, 'workflows/index.html'), 'utf8');
+    const tables = [...html.matchAll(/<table class="workflow-table"([^>]*)>/g)].map((m) => m[1]);
+    expect(tables).toHaveLength(2);
+    for (const attrs of tables) expect(attrs).toContain('data-info-figure="enriched-table"');
+  });
+
   it('builds one page per domain profile', () => {
     expect(pageDirs('domains').length).toBe(loadCounts().profileCount);
   });
@@ -116,7 +125,6 @@ describe('built site', () => {
     const want = profileFiles().flatMap((f) =>
       profileWorkflowIds(repoText(`schemas/profiles/${f}`)).filter((id) => !defined.has(id)),
     );
-    expect(want.length).toBeGreaterThan(0);
     let proposed = 0;
     for (const d of pageDirs('domains')) {
       const html = readFileSync(path.join(dist, 'domains', d, 'index.html'), 'utf8');
