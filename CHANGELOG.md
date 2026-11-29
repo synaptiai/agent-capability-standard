@@ -81,6 +81,10 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   `approval="off"` for the earlier approval behaviour
   ([Python SDK tools](#upgrade-sdk-tools)). `strict_mode=False` needs
   `acknowledge_unenforced_checks=True` ([strict mode](#upgrade-strict-mode)).
+- Python SDK: `manual_override` refuses an override with no actor identity,
+  and under the shipped trust model one by an agent or a service; a trust
+  model with `overrides.requires_anchors: false`, `audit_required: false`
+  or an unknown member of `overrides` is refused when it loads ([overrides](#upgrade-overrides)).
 - Runs of 1.1 workflows can end differently. An approved step that fails has
   a `failed` record, with its code, from the moment it fails, also when its
   failure mode's rollback or checkpoint then fails (F503, F501) or finds no
@@ -122,6 +126,21 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   enforced. The mode lets a call run without the checkpoint, prerequisite
   and internal checks it fails, which is outside class SL; the adapter logs
   a warning when it starts in it.
+- <a id="upgrade-overrides"></a>Python SDK, `grounded_agency.trust` (Standard 1.2.0 §8.4, RFC-0013):
+  `manual_override` and `TrustModel.manual_override` raise `OverrideRefused`
+  with `reason` `no_actor` when `actor_identity` is `None` or is not an
+  agent identity with a non-empty `principal` and a `kind` of `agent`,
+  `human` or `service` (it was recorded as actor `agent`), and with
+  `person_required` when the model's `overrides.requires_person` is true
+  and the actor is not `human`; the shipped
+  `schemas/authority_trust_model.yaml` sets it. Pass the identity of the
+  person who made the override, or set `requires_person: false` in your own
+  model. `TrustModel.from_mapping` and `manual_override` refuse a model
+  whose `overrides` sets `requires_anchors: false` or `audit_required:
+  false`, has a member other than `allow_manual_override`,
+  `requires_anchors`, `requires_person`, `audit_required` and `x-...`, or
+  gives one a value that is not a boolean (`invalid_model`): every override
+  that takes effect cites at least one anchor and is recorded first.
 - Python SDK, the Bash classifier (security round 5): a command the
   read-only list would let pass, `git stash create` and a recorded restore
   take the worst case where the program the shell finds for the first word
@@ -2072,8 +2091,9 @@ that works with v2.0.0, each linked to its entry under Upgrading.
 
 ### Added
 - Standard 1.2.0 (Candidate Standard), `spec/STANDARD-v1.2.0.md`, with
-  capability ontology 2.2.0, accepted by RFC-0005 to RFC-0011 (RFC-0002
-  stays a Draft). Appendix D lists every change from 1.1.0 and
+  capability ontology 2.2.0, accepted by RFC-0005 to RFC-0011 (RFC-0002,
+  RFC-0012 and RFC-0013 are Drafts; the text carries RFC-0013's
+  amendments). Appendix D lists every change from 1.1.0 and
   `spec/CHANGELOG.md` summarises them; the entries below follow the RFCs.
   Ontology 2.2.0 is additive (§11.6, which now says how the ontology is
   versioned): every output contract declares `confidence`,
@@ -2465,6 +2485,30 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   `speaker_verification` or `text_to_image_generation`: each releases or
   discloses data with a `send` step whose approver and destination are not
   decided, and the domain guides say so.
+- Standard 1.2.0, override actors, profile versions and the scope of
+  grounding
+  ([RFC-0013](spec/RFC-0013-override-actor-profile-versions-and-grounding-scope.md),
+  a Draft whose amendments bind once it is Accepted; #162, #163, #164,
+  #150): the text of §3.1, §5.20, §5.21.2, §7.2, §7.3, §8.4, §10.3 and
+  D.9. Every manual override names its actor
+  identity, cites evidence and is recorded before it takes effect; `overrides` gains
+  `requires_person` and is closed; override vectors
+  (`tests/conformance/trust/override.json`) run against
+  `grounded_agency/trust.py` and the TypeScript package's new `trust`
+  module (`manualOverride`, `checkOverrides`). A profile's version rises
+  MAJOR for a change to `trust_weights` or a loosened rule, MINOR for any
+  other change with effect (`standard` and `ontology` included) and PATCH
+  for informative members, and
+  `tools/check_profile_versions.py`, a step of the Validate YAML schemas CI
+  job, compares each shipped profile with the latest release. Grounding is
+  stated to establish that a producer had the evidence it cites, not that
+  its claims follow from it (also in `spec/SECURITY.md` §1.3 and the
+  `explain` skill). §7.2 is informative, and §7.3 binds a host that merges
+  or splits entity records. `tools/validate_canonical_schemas.py` checks
+  the trust model's `overrides`.
+- Standard 1.2.0 §12.4 keys a conformance claim to the component that makes
+  it (a validator's level, class SL or class EX) and points at the
+  adoption guide, `docs/guides/ADOPTION.md` (#175).
 - Domain profiles (Standard 1.2.0 §5.21, RFC-0010): the core loads and
   checks them (`profile::Policy`), the validator and the executor apply
   them (raised flags, a person for `require_human` and `block_autonomous`
@@ -2802,6 +2846,37 @@ that works with v2.0.0, each linked to its entry under Upgrading.
 - `/grounded-setup` denies sandboxed reads of each git directory's `acs`
   directory, which holds the checkpoint key, in `sandbox.filesystem.denyRead`
   and `sandbox.credentials.files`, as well as by the `Read(...)` rules.
+- Python SDK and TypeScript package: `LivenessWatcher` (#170), exported
+  from `grounded_agency.workflows` and from the `@synaptiai/acs-core`
+  index, keeps the liveness count of one `AwaitEvent` wait. It counts the
+  consecutive missed heartbeats (`push`) or failed probes (`probe`), goes
+  back to zero when the source answers, and answers `{"kind":
+  "LivenessLost"}` once `failure_threshold` are missed in a row; `lost_at`
+  (`lostAt`) gives the time of the loss, so a host can tell R406 from
+  R401, and `next_check_ms` (`nextCheckMs`) says when to look again (an
+  overdue probe is due at once). Both follow the same rules.
+- Plugin: `tools/check_audit_invariants.py` (#172) checks the safety
+  layer's records. It reads `.claude/audit.log`, the used checkpoint
+  markers and, with `--records`, the SDK adapter's exported action records;
+  it counts the lines by tool, status, settings and plugin version, and
+  lists the changes of `config_sha256` and the gaps in the adapter's
+  sequence numbers. It exits 1, printing each call id, on a call gated by
+  its tool name that ran with no used marker, on an executed `mutate`,
+  `send`, unbound, Skill, Agent or Task call in the adapter's records with
+  no checkpoint or no approval (a control-only tool needs neither), and on
+  an anomaly: a line recorded with approval off, a change of the hooks'
+  configuration, or a share of refused calls above `--max-refusal-rate`
+  (default 0.2, counted by call id). It exits 2 when it cannot run.
+  `--verify` adds the checks of `tools/verify_audit_log.py`.
+- Plugin: `tools/export_audit_witness.py` (#143) copies the audit head,
+  and its anchor where there is one, into a destination directory
+  (`--dest`, else `ACS_AUDIT_WITNESS_DIR`), each as a new read-only file
+  named by the time and the session; no copy replaces another. It refuses
+  a destination inside the project directory or its git directories, and
+  `ACS_AUDIT_WITNESS_DIR` when the project's settings files set it.
+  `tools/verify_audit_log.py --witness` also takes a directory and checks
+  every `.head` file in it, naming the witness each failure rests on
+  (`spec/SECURITY.md` §5.5).
 - `tools/check_ontology_version.py` and its step in the Validate YAML
   schemas CI job: it compares the ontology with the one at the latest
   `vX.Y.Z` release tag and fails when a safety flag (`risk`, `mutation`,

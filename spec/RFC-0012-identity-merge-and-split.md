@@ -7,8 +7,8 @@
 ## Summary
 
 This RFC proposes, for Standard 1.3.0, that §7.3 (merge and split rules)
-state its three constraints as checks with defined inputs and outcomes, and
-that §7.2 (alias confidence scoring) become informative. Under the proposed
+state its three constraints as checks with defined inputs and outcomes.
+Under the proposed
 §7.3 a merge is refused when its records are of different classes of the
 entity taxonomy or give a unique attribute different values; a split is
 refused when it keeps the split record's id or changes its class; and an
@@ -16,12 +16,15 @@ allowed merge or split gives a lineage record that the host keeps as an
 action record of the world state. The checks are deterministic, and the
 vectors `tests/conformance/entities/merge.json` fix them.
 
-§7.2 keeps its feature table as guidance, and points at
-`schemas/identity_resolution_policy.yaml` as a default heuristic, not a
-requirement.
+§7.2 (alias confidence scoring) becomes informative in Standard 1.2.0
+itself:
+[RFC-0013](RFC-0013-override-actor-profile-versions-and-grounding-scope.md),
+a Draft that amends 1.2.0, carries the text decision 4 below first
+proposed, and the 1.2.0 text already has it.
 
-The RFC is a Draft. Standard 1.2.0 is not changed by it: in 1.2.0, §7.2 and
-§7.3 remain as written, and `spec/SECURITY.md` §1.4 states that the merge
+The RFC is a Draft. Standard 1.2.0 is not changed by it: in 1.2.0, §7.3
+keeps its three constraints as requirements on a host that merges or
+splits entity records, and `spec/SECURITY.md` §1.4 states that the merge
 constraints are a requirement on a host that merges or splits entities,
 which the reference layers do not enforce. The Python package
 `grounded_agency` implements the proposed checks (`check_merge`,
@@ -31,10 +34,10 @@ split, so nothing calls them yet.
 
 ## Motivation
 
-Standard 1.2.0 §7.2 says "Alias matching MUST use weighted feature scoring"
-and gives four features with weight ranges. It does not say how the
-weights combine into a score, so no implementation can be tested against
-it, and no vector can be written for it. The one artifact §11.7 names for
+Standard 1.2.0 §7.2, without RFC-0013, says "Alias matching MUST use
+weighted feature scoring" and gives four features with weight ranges. It
+does not say how the weights combine into a score, so no implementation
+can be tested against it, and no vector can be written for it. The one artifact §11.7 names for
 it, `schemas/identity_resolution_policy.yaml`, lists eight features rather
 than four. Their weights sum to 2.1 on a score range of 0 to 1, and its
 thresholds (auto merge 0.9, suggest 0.75, no merge 0.6, split review 0.4)
@@ -80,7 +83,7 @@ which cannot be checked, as guidance.
 - Publish vectors for every constraint, and a reference implementation that
   passes them.
 - Make §7.2 informative, and state what the policy file's weights and
-  thresholds are.
+  thresholds are (RFC-0013 proposes it for 1.2.0).
 
 ## Non-goals
 
@@ -200,7 +203,8 @@ derives from.
 
 ### 4) §7.2 becomes informative
 
-The proposed text of §7.2 for Standard 1.3.0:
+RFC-0013 proposes this text for §7.2 in Standard 1.2.0, and the 1.2.0 text
+carries it; this RFC first proposed it for 1.3.0:
 
 > **7.2 Alias Confidence Scoring (informative)**
 >
@@ -222,7 +226,9 @@ The proposed text of §7.2 for Standard 1.3.0:
 > features, weights and thresholds. Whatever score proposes a merge, the
 > merge is subject to §7.3.
 
-On acceptance, the policy file 1.1.0 gains `status: informative` beside its
+Under RFC-0013 the policy file has comments saying the same, and its
+members and version (1.0.0) are unchanged. On acceptance of this RFC, the
+policy file 1.1.0 gains `status: informative` beside its
 scoring section, and a comment saying that the weights are not normalised
 and that the band from 0.4 to 0.6 has no action.
 `tools/validate_canonical_schemas.py` then checks the shape of
@@ -251,9 +257,9 @@ RFC. On acceptance they become normative for §7.3 in Standard 1.3.0.
 
 When this RFC is Accepted, these change with Standard 1.3.0:
 
-- The Standard: §7.2 and §7.3 as quoted above. §10.3 names the merge and
-  split vectors as normative for §7.3. §11.7 names policy 1.1.0. The
-  changes appendix lists both sections.
+- The Standard: §7.3 as quoted above. §10.3 names the merge and split
+  vectors as normative for §7.3. §11.7 names policy 1.1.0. The changes
+  appendix lists the section.
 - `schemas/identity_resolution_policy.yaml` 1.1.0, and its check in
   `tools/validate_canonical_schemas.py`, as in decisions 2 and 4.
 - `tests/conformance/entities/merge.json`: `status` becomes `normative`.
@@ -268,13 +274,13 @@ When this RFC is Accepted, these change with Standard 1.3.0:
 
 ## Backward compatibility
 
-The RFC changes nothing in Standard 1.2.0. A 1.2.0 host keeps 1.2.0's §7.2
-and §7.3.
+The RFC changes nothing in Standard 1.2.0. A 1.2.0 host keeps 1.2.0's
+§7.3, and §7.2 is informative there under RFC-0013.
 
 For Standard 1.3.0, a MINOR version:
 
-- **§7.2.** Removing the MUST loosens the text. No implementation scored
-  aliases under 1.2.0, so nothing breaks.
+- **§7.2.** Informative in 1.2.0 under RFC-0013; nothing changes in
+  1.3.0.
 - **§7.3.** The three constraints were already MUST NOT in 1.2.0. The RFC
   defines their terms, and the definitions can go either way for a host
   that read them differently. Mapping aliases to classes allows a merge of

@@ -387,6 +387,12 @@ entry per case.
   candidate). Each file states the absolute tolerance of its values; a
   vector with `expect_error` expects a refusal. `tests/test_trust.py` runs
   the reference implementation, `grounded_agency/trust.py`, against them.
+- Manual overrides: `tests/conformance/trust/override.json` (§8.4: the
+  record an override produces, with its actor identity, or the first
+  reason that refuses it: `invalid_model`, `overrides_off`, `no_actor`,
+  `person_required`, `no_anchor`). `tests/test_trust.py` runs
+  `grounded_agency/trust.py` against it, and the TypeScript package's
+  `test/trust.test.ts` runs `src/trust.ts`.
 - Domain profiles: `tests/conformance/profiles/load.json` (the diagnostics
   of §5.21.2, each with its code, `location.profile` and `location.field`)
   and `effective.json` (the effective flags and the rules of §5.21.3). The
