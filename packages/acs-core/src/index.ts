@@ -4,8 +4,9 @@
  * secret redaction, evidence anchors and grounding, destination policies
  * and durations, tool binding records and capability outputs on a
  * text-only channel, agent manifests, model families, step domains,
- * diagnostic paths and manual trust overrides. Host-neutral: nothing here
- * reads a particular agent framework's state.
+ * diagnostic paths, a liveness watcher for waits and manual trust
+ * overrides. Host-neutral: nothing here reads a particular agent
+ * framework's state.
  */
 export * from './agents.js';
 export * from './binding.js';
@@ -18,6 +19,7 @@ export * from './families.js';
 export * from './flags.js';
 export * from './ijson.js';
 export * from './issues.js';
+export * from './liveness.js';
 export * from './ontology.js';
 export * from './output.js';
 export * from './redact.js';
