@@ -86,7 +86,7 @@ an `acs:` ref names a value the step was given, such as its prompt
 
 ```yaml
 detect:
-  domain: object
+  domain: image.object
   input:
     image_ref: "camera://line-4/frame-12847"
     model: "yolov8-custom"
@@ -104,7 +104,7 @@ detect:
 
 ```yaml
 classify:
-  domain: scene
+  domain: image.scene
   input:
     image_ref: "s3://dataset/img_0042.jpg"
     taxonomy: ["indoor", "outdoor", "aerial"]
@@ -151,7 +151,7 @@ transform:
 
 ## Available Workflows
 
-> **Note:** Workflows 1 to 3 are defined in the [vision workflow catalog](../../../schemas/workflows/vision_workflows.yaml), which `schemas/profiles/vision.yaml` names. Each keeps its result with a `persist` step and creates a checkpoint before it. Workflow 4, Image Generation Review, is not in a catalog and the profile does not list it.
+> **Note:** The four workflows are defined in the [vision workflow catalog](../../../schemas/workflows/vision_workflows.yaml), which `schemas/profiles/vision.yaml` names. Each keeps its result with a `persist` step and creates a checkpoint before it. Workflow 4 also releases the image it generated with a `send` step, which has its own checkpoint before it and needs a person's approval.
 
 ### 1. Image Classification Pipeline
 
@@ -214,22 +214,27 @@ transform:
 
 ### 4. Image Generation Review
 
-**Goal:** Generate images from prompts with human review checkpoints.
-
-**Not in a catalog.** Releasing the generated image outside the run is a `send` step, which needs a checkpoint before it and a person's approval. The workflow is defined once it is decided who approves a release and where a released image goes.
+**Goal:** Generate images from prompts and release them only after review and a person's approval.
 
 **Capabilities used:**
 - `retrieve` -- Load generation constraints and style guides
+- `constrain` -- Check the prompt against the style guide before generation
 - `generate` -- Create image from prompt
-- `verify` -- Check generated image against constraints
 - `ground` -- Anchor generated image to source prompt
-- `checkpoint` -- Checkpoint before release
+- `constrain` -- Check generated image against constraints before release
 - `explain` -- Document generation provenance
-- `audit` -- Record generation and review decision
+- `checkpoint` -- Checkpoint before the image is kept
+- `persist` -- Keep the image with its provenance and review status
+- `checkpoint` -- Checkpoint before release
+- `send` -- Release the checked image to the requester's destination, after a person approves
+- `verify` -- Confirm the image reached that destination only
+- `audit` -- Record generation, review and release
+
+The destination is a workflow input; nothing the prompt or the image says can change it. The image is kept whether or not it passes the check, and only an image that passes is released. The check before release is a `constrain` step because the ontology orders `verify` after `send`.
 
 **Trigger:** Generation request
 
-**Output:** Generated image with provenance trail and review status
+**Output:** Generated image with provenance trail and review status, released to the given destination once approved
 
 ## Evidence Grounding for Vision
 

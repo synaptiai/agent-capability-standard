@@ -2567,16 +2567,25 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   command hooks) are documented as advisory, not as the boundary.
 - Workflow catalogs for the vision, audio and multimodal domains,
   `schemas/workflows/{vision,audio,multimodal}_workflows.yaml` (Standard
-  1.2.0 headers), with three workflows each: image classification, object
-  detection and visual quality inspection; speech recognition, audio
-  classification and audio quality assessment; image captioning, visual
-  question answering and cross-modal search. Each keeps its result with a
-  `persist` step that declares `requires_checkpoint`, after a `checkpoint`
-  step, and passes strict validation with and without its profile. The
-  three profiles no longer list `image_generation_review`,
-  `speaker_verification` or `text_to_image_generation`: each releases or
-  discloses data with a `send` step whose approver and destination are not
-  decided, and the domain guides say so.
+  1.2.0 headers), with 11 workflows: image classification, object
+  detection, visual quality inspection and image generation review;
+  speech recognition, audio classification and audio quality assessment;
+  image captioning, visual question answering, text-to-image generation
+  and cross-modal search. Each keeps its result with a `persist` step that
+  declares `requires_checkpoint`, after a `checkpoint` step, and passes
+  strict validation with and without its profile. Audio quality assessment
+  grounds its detected artifacts and disposition in the measured signal and
+  keeps the result with its grounded flag. The two generation workflows
+  check the image with `constrain` and release it with a `send` step to a
+  destination given as a workflow input, after its own checkpoint; under
+  the profile a person approves the release, and a `verify` step then
+  checks the delivery. The audio profile does not list
+  `speaker_verification`: disclosing a verified identity is biometric
+  identification, which the EU AI Act treats as high-risk (#231). The
+  vision, audio and multimodal guides use the catalogs' step domain values
+  (`image.object`, `audio.category`, `multimodal.alignment` and the
+  others), and their transform examples name `source_format` and
+  `target_format` as the catalogs do.
 - Standard 1.2.0, override actors, profile versions and the scope of
   grounding
   ([RFC-0013](spec/RFC-0013-override-actor-profile-versions-and-grounding-scope.md),

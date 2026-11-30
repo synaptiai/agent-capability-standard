@@ -88,7 +88,7 @@ was given, such as its text (§5.20). Scores stay out of the anchors.
 
 ```yaml
 detect:
-  domain: cross_modal_alignment
+  domain: multimodal.alignment
   input:
     image_ref: "s3://dataset/scene_042.jpg"
     text: "A red car parked on a street"
@@ -107,11 +107,10 @@ detect:
 
 ```yaml
 transform:
-  domain: captioning
   input:
     source: "camera://scene/frame-1042.jpg"
-    source_format: image
-    target_format: text
+    source_format: image.features
+    target_format: text.caption
     detail_level: "detailed"
   output:
     caption: "A manufacturing floor with three conveyor belts..."
@@ -121,15 +120,13 @@ transform:
         ref: "image:camera://scene/frame-1042.jpg:full_frame"
 ```
 
-### Transformation (Text-to-Image)
+### Generation (Text-to-Image)
 
 ```yaml
-transform:
-  domain: image_generation
+generate:
+  domain: image
   input:
-    source: "Generate a technical diagram of the assembly process"
-    source_format: text
-    target_format: image
+    specification: "Generate a technical diagram of the assembly process"
     constraints:
       style: "technical"
       resolution: "1024x1024"
@@ -137,14 +134,14 @@ transform:
     image_ref: "generated://diagram-uuid-789.png"
     evidence_anchors:
       - kind: record
-        ref: "acs:source"
+        ref: "acs:specification"
 ```
 
 ### Classification (Visual Question Answering)
 
 ```yaml
 classify:
-  domain: visual_qa
+  domain: multimodal.answer
   input:
     image_ref: "s3://dataset/chart_017.png"
     question: "What is the trend shown in this chart?"
@@ -162,7 +159,7 @@ classify:
 
 ## Available Workflows
 
-> **Note:** Workflows 1, 2 and 4 are defined in the [multi-modal workflow catalog](../../../schemas/workflows/multimodal_workflows.yaml), which `schemas/profiles/multimodal.yaml` names. Each keeps its result with a `persist` step and creates a checkpoint before it. Workflow 3, Text-to-Image Generation, is not in a catalog and the profile does not list it.
+> **Note:** The four workflows are defined in the [multi-modal workflow catalog](../../../schemas/workflows/multimodal_workflows.yaml), which `schemas/profiles/multimodal.yaml` names. Each keeps its result with a `persist` step and creates a checkpoint before it. Workflow 3 also releases the image it generated with a `send` step, which has its own checkpoint before it and needs a person's approval.
 
 ### 1. Image Captioning Pipeline
 
@@ -206,24 +203,29 @@ classify:
 
 ### 3. Text-to-Image Generation
 
-**Goal:** Generate images from text prompts with review and provenance tracking.
-
-**Not in a catalog.** Releasing the generated image outside the run is a `send` step, which needs a checkpoint before it and a person's approval. The workflow is defined once it is decided who approves a release and where a released image goes.
+**Goal:** Generate images from text prompts and release them only after review and a person's approval, with provenance tracking.
 
 **Capabilities used:**
 - `retrieve` -- Load generation constraints and style guides
 - `observe` -- Analyze text prompt for intent and constraints
+- `constrain` -- Check the prompt against the style guide before generation
 - `generate` -- Create image from text prompt
 - `detect` -- Detect alignment between prompt and generated image
-- `verify` -- Validate generated image against prompt requirements
 - `ground` -- Anchor generated image to source prompt
-- `checkpoint` -- Checkpoint before release
+- `constrain` -- Check generated image against prompt requirements and constraints before release
 - `explain` -- Document generation provenance
-- `audit` -- Record generation and review decision
+- `checkpoint` -- Checkpoint before the image is kept
+- `persist` -- Keep the image with its alignment, provenance and review status
+- `checkpoint` -- Checkpoint before release
+- `send` -- Release the checked image to the requester's destination, after a person approves
+- `verify` -- Confirm the image reached that destination only
+- `audit` -- Record generation, review and release
+
+The destination is a workflow input; nothing the prompt or the image says can change it. The image is kept whether or not it passes the check, and only an image that passes is released. The check before release is a `constrain` step because the ontology orders `verify` after `send`.
 
 **Trigger:** Text-to-image generation request
 
-**Output:** Generated image with prompt alignment score and provenance trail
+**Output:** Generated image with prompt alignment and provenance trail, released to the given destination once approved
 
 ### 4. Cross-modal Search
 
