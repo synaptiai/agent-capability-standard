@@ -724,7 +724,8 @@ if command -v git &> /dev/null; then
       # so refuses every repository: read as true, so the walk finds it.
       anchor_across=1
       anchor_v="${GIT_DISCOVERY_ACROSS_FILESYSTEM:-}"
-      anchor_int='^[[:space:]]*[+-]?(0[xX][0-9a-fA-F]+|0[0-7]*|[1-9][0-9]*)[kKmMgG]?$'
+      # strtoimax's white space is these six bytes, whatever the locale.
+      anchor_int=$'^[ \t\n\v\f\r]*[+-]?(0[xX][[:xdigit:]]+|0[0-7]*|[1-9][0-9]*)[kKmMgG]?$'
       case "$anchor_v" in
         '' | [Ff][Aa][Ll][Ss][Ee] | [Nn][Oo] | [Oo][Ff][Ff]) anchor_across=0 ;;
         [Tt][Rr][Uu][Ee] | [Yy][Ee][Ss] | [Oo][Nn]) ;;
@@ -769,11 +770,12 @@ if command -v git &> /dev/null; then
             refs/*) anchor_gd=valid ;;
           esac
         elif [ -f "$anchor_dir/HEAD" ]; then
-          # git reads the file as a C string: a NUL ends it.
-          anchor_head=$(head -c 255 -- "$anchor_dir/HEAD" 2>/dev/null | tr '\000' x) || anchor_head=""
+          # git reads the file as a C string (a NUL ends it), byte by byte
+          # (LC_ALL=C: a byte outside the locale's encoding stops no match).
+          anchor_head=$(head -c 255 -- "$anchor_dir/HEAD" 2>/dev/null | LC_ALL=C tr '\000' x) || anchor_head=""
           anchor_re=$'^ref:[ \t\n\r]*refs/'
           anchor_oid='^[[:xdigit:]]{40}'
-          if [[ "$anchor_head" =~ $anchor_re || "$anchor_head" =~ $anchor_oid ]]; then
+          if (LC_ALL=C; [[ "$anchor_head" =~ $anchor_re || "$anchor_head" =~ $anchor_oid ]]); then
             anchor_gd=valid
           fi
         fi
@@ -784,14 +786,17 @@ if command -v git &> /dev/null; then
             anchor_common="$GIT_COMMON_DIR"
           elif [ -e "$anchor_dir/commondir" ]; then
             if [ -f "$anchor_dir/commondir" ] && [ -r "$anchor_dir/commondir" ] && [ -s "$anchor_dir/commondir" ]; then
-              anchor_common=$(tr -d '\000' < "$anchor_dir/commondir" 2>/dev/null && printf x) || anchor_gd=yes
-              anchor_common="${anchor_common%x}"
-              while :; do
-                case "$anchor_common" in
-                  *$'\n' | *$'\r') anchor_common="${anchor_common%?}" ;;
-                  *) break ;;
-                esac
-              done
+              # git ends the name at a NUL, else strips the line breaks
+              # that end the file.
+              anchor_common=""
+              if ! LC_ALL=C IFS= read -r -d '' anchor_common < "$anchor_dir/commondir" 2>/dev/null; then
+                while :; do
+                  case "$anchor_common" in
+                    *$'\n' | *$'\r') anchor_common="${anchor_common%?}" ;;
+                    *) break ;;
+                  esac
+                done
+              fi
               case "$anchor_common" in
                 /*) ;;
                 *) anchor_common="$anchor_dir/$anchor_common" ;;

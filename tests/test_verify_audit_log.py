@@ -991,6 +991,7 @@ class TestAnchor:
         "ref: and an object id",
         "invalid HEAD",
         "NUL after ref:",
+        "a byte outside UTF-8 in HEAD",
         "HEAD link into refs/",
         "HEAD link elsewhere",
         "HEAD a directory",
@@ -1005,6 +1006,7 @@ class TestAnchor:
         "commondir under a missing directory",
         "commondir with a trailing slash",
         "commondir a newline",
+        "commondir ended by a NUL",
         "commondir empty",
         "commondir a directory",
         "GIT_COMMON_DIR",
@@ -1023,6 +1025,7 @@ class TestAnchor:
             "ref: and an object id": b"ref: 0123456789abcdef0123456789abcdef01234567\n",
             "invalid HEAD": b"not a reference\n",
             "NUL after ref:": b"ref:\0refs/heads/m\n",
+            "a byte outside UTF-8 in HEAD": b"ref: refs/heads/caf\xe9\n",
         }
         directory = root / "d"
         env: dict[str, str] = {}
@@ -1054,6 +1057,7 @@ class TestAnchor:
                 "commondir under a missing directory": "../missing/common\n",
                 "commondir with a trailing slash": "../common/\n",
                 "commondir a newline": "\n",
+                "commondir ended by a NUL": "../common\0junk\n",
                 "commondir empty": "",
             }
             if case == "commondir a directory":
@@ -1094,7 +1098,13 @@ class TestAnchor:
         root = Path(os.path.realpath(tmp_path))
         directory, env = self._git_directory_case(root, case)
         (directory / "sub").mkdir(exist_ok=True)
-        full = {**os.environ, **env, "GIT_CEILING_DIRECTORIES": str(root)}
+        # A UTF-8 locale, where one is installed: the hook reads bytes.
+        full = {
+            **{k: v for k, v in os.environ.items() if not k.startswith("LC_")},
+            **env,
+            "LANG": "en_US.UTF-8",
+            "GIT_CEILING_DIRECTORIES": str(root),
+        }
         found = subprocess.run(
             ["git", "-C", str(directory / "sub"), "rev-parse", "--absolute-git-dir"],
             capture_output=True,
@@ -1152,6 +1162,7 @@ class TestAnchor:
             "1 ",
             "1x",
             "08",
+            "\u00a00",
         ],
     )
     def test_the_hook_reads_git_discovery_across_filesystem_as_git_does(
