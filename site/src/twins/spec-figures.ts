@@ -46,6 +46,19 @@ const REPLAY_TITLES: Record<string, string> = {
   'scope-replay': 'A memory step whose scope the host did not use, from §4.5',
   'stored-replay': 'A persist that stored nothing, completed, from §4.5',
   'delegate-rollback-replay': "A rollback after a delegation, the delegate's change not covered, from §5.15.4",
+  'confidence-replay': "A confidence outside 0 to 1, from §4.1.1",
+  'gate-rollback-replay': "A gate that rolls back to the latest checkpoint, from §4.4.1",
+  'per-mutation-replay': "One checkpoint for each mutation, from §5.2.2",
+  'trigger-attendance-replay': "An invoked workflow's trigger attendance, ignored, from §5.10",
+  'failed-rollback-replay': "A failure mode whose rollback fails, from §5.12",
+  'delay-replay': "A delay that ends a checkpoint, from §5.13",
+  'digest-replay': "A digest compared without regard to case, from §5.14",
+  'after-deferral-replay': "A step that runs after a deferral, from §5.14",
+  'rerun-checkpoint-replay': "A checkpoint taken again on resumption, from §5.14.1",
+  'new-actor-replay': "A deferred run resumed under a new actor, from §5.19.2",
+  'review-profile-replay': "A profile that asks for a review, from §5.21.1",
+  'run-record-replay': "The run record of a failed run, from §10.5",
+  'unlisted-agent-replay': "A computed agent the workflow does not list, from §5.15.2",
 };
 
 function replayBlock(slot: string): string {
@@ -94,6 +107,15 @@ export function specEarlyBlocks(): string[] {
 /** The blocks for §4.4.1 to §4.5, in page order. */
 export function specEffectBlocks(): string[] {
   return ['rollback-replay', 'not-covered-replay', 'send-key-replay', 'destination-replay', 'scope-replay', 'stored-replay'].map(replayBlock);
+}
+
+/**
+ * The replays of §4.1.1, §4.4.1, §5.2.2, §5.10, §5.12 to §5.14.1, §5.15.2,
+ * §5.19.2, §5.21.1 and §10.5: each draws the runtime fixture that tests what
+ * its section states (slotBlocks puts them in page order).
+ */
+export function specFixtureReplayBlocks(): string[] {
+  return ['confidence-replay', 'gate-rollback-replay', 'per-mutation-replay', 'trigger-attendance-replay', 'failed-rollback-replay', 'delay-replay', 'digest-replay', 'after-deferral-replay', 'rerun-checkpoint-replay', 'new-actor-replay', 'review-profile-replay', 'run-record-replay', 'unlisted-agent-replay'].map(replayBlock);
 }
 
 /** The blocks for §5.9 to §5.19, in page order. */
@@ -169,6 +191,8 @@ export function specTailBlocks(): string[] {
   const suite = T.conformanceSuite(text, source);
   const digests = T.digestVectors(text, source);
   const effects = T.effectVectors(text, source);
+  const vectors = T.normativeVectors(text, source);
+  const strategies = T.resolutionStrategies(text, source);
   return [
     replayBlock('audit-replay'),
     replayBlock('secret-replay'),
@@ -193,6 +217,12 @@ export function specTailBlocks(): string[] {
     figure('The conformance suite, from §10.3', T.suiteCaption(suite), table(['Part', 'Count', 'Folder'], suite.map((p) => [p.label, String(p.count), code(p.dir)]))),
     figure('The approval digest vectors, from §10.3', T.digestCaption(digests), table(['Vectors', 'Count'], digests.map((g) => [g.label, String(g.count)]))),
     figure('The destination and memory vectors, from §10.3', T.effectVectorsCaption(effects), table(['Vectors', 'Count', 'File'], effects.map((g) => [g.label, String(g.count), code(g.source)]))),
+    figure('The trust, profile and entity id vectors, from §10.3', T.normativeVectorsCaption(vectors), table(['Vectors', 'Section', 'Count', 'File'], vectors.map((g) => [g.label, `§${g.section}`, String(g.count), code(g.source)]))),
+    figure(
+      'The strategies and their vectors, from §12.3',
+      T.resolutionCaption(strategies),
+      table(['Strategy', 'Vectors'], [...strategies.rows.map((r) => [code(r.strategy), String(r.vectors)]), [`${code('highest_score')} (default)`, String(strategies.byDefault)]]),
+    ),
   ];
 }
 

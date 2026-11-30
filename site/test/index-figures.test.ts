@@ -13,6 +13,7 @@ import {
   euArticleMatrix,
   EU_MAX_COLUMNS,
   isoClauseMatrix,
+  nistFunctionMatrix,
   rfcLanes,
   type Doc,
 } from '../src/lib/index-figures';
@@ -88,6 +89,29 @@ describe('compliance citation matrices', () => {
     ]);
     expect(eu.columns.map((c) => c.key)).toEqual(['17']);
     expect(eu.rows.map((r) => r.counts)).toEqual([[1], [1]]);
+  });
+
+  it('counts NIST AI RMF functions by name in capitals and by subcategory id', () => {
+    // Hand count. A: GOVERN by name and GV-1.7, MAP by MP-2; "Map", "MAPPING"
+    // and "MG1" are not citations, and the diagram's MANAGE is not counted.
+    // B: MEASURE and MS-2.11, MANAGE by MG-3.
+    const a = ['GOVERN and GV-1.7 apply; MP-2 maps it. Map the MAPPING, not MG1.', '', '```mermaid', 'flowchart TB', '  x["MANAGE"]', '```'].join('\n');
+    const m = nistFunctionMatrix([
+      { label: 'A', url: '/a/', text: a },
+      { label: 'B', url: '/b/', text: 'MEASURE twice: MS-2.11. Then MG-3.' },
+    ]);
+    expect(m.columns.map((c) => c.key)).toEqual(['GOVERN', 'MAP', 'MEASURE', 'MANAGE']);
+    expect(m.rows.map((r) => r.counts)).toEqual([
+      [2, 1, 0, 0],
+      [0, 0, 2, 1],
+    ]);
+    // Neither function is cited by both documents, so the caption claims none for all.
+    expect(m.caption).toBe('The 2 documents cite the core\'s four functions 6 times, by name or by subcategory id (GV-1.7 is a GOVERN subcategory); GOVERN is cited most often (2 times).');
+    const both = nistFunctionMatrix([
+      { label: 'A', url: '/a/', text: 'GV-1' },
+      { label: 'B', url: '/b/', text: 'GOVERN' },
+    ]);
+    expect(both.caption).toMatch(/, and every document cites GOVERN\.$/);
   });
 
   it('agrees with a hand count of the management review', () => {

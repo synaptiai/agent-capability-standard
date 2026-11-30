@@ -338,6 +338,21 @@ flowchart TB
 - **A weaker declaration has no effect.** `capability="mutate"` with `flags={"risk": "low"}` is still high-risk and still needs a checkpoint. Each such flag is kept in `adapter.mapper.warnings` as a W602 (`SAFETY_FLAG_DOWNGRADE`) diagnostic whose `location` holds `tool`, `capability` and `field`. The one exception is `mutation: false` on a capability the ontology marks `mutation_overridable` (`audit`), when no other capability is named.
 - **A tool with no capability is unbound** ([§5.18.2](../../spec/STANDARD-v1.2.0.md#5182-unbound-tools)): the strictest case, reported as W617. It used to be registered as `execute`.
 
+```mermaid
+---
+title: What a composite takes from the tools it invokes
+---
+flowchart TB
+  accDescr: When a tool is registered or loaded again, every composite that invokes it, directly or through another composite, is loaded again from its record. If the tool is now unbound, the composite does not load (V107) and is unbound itself. Otherwise it takes the tool's flags, and its call asks for the strictest approval of its own and theirs: the most min_approvers, the shortest expires, and a role one of them sets. A call that reaches a binding needing two approvers or a role is refused with F502.
+  reg["A tool is registered or loaded again"] --> again["Each composite that invokes it is loaded again from its record"]
+  again --> unbound{"Is the tool now unbound?"}
+  unbound -->|yes| v107["The composite does not load: V107; it is unbound"]
+  unbound -->|no| flags["The composite takes the tool's flags"]
+  flags --> appr["Its approval: the most min_approvers, the shortest expires, a role one of them sets"]
+  appr --> two{"Reaches a binding needing two approvers or a role?"}
+  two -->|yes| f502["Its call is refused: F502"]
+```
+
 ```python
 mapping = adapter.mapper.register_mcp_tool(
     "mcp__db__insert", capability_id="mutate", risk="low"
@@ -542,6 +557,21 @@ adapter = GroundedAgentAdapter(GroundedAgentConfig(approval="off"))
         "F502 APPROVAL_REQUIRED: Write (capability 'mutate') requires approval. "
         "It runs only if this call is approved.",
 }}
+```
+
+```mermaid
+---
+title: What happens to the hook's answer
+---
+flowchart TB
+  accDescr: When several hooks answer one call, deny takes priority over defer, defer over ask, and ask over allow. An ask forces a prompt: in an SDK session the can_use_tool callback, with the hook's reason in decision_reason. With no one to answer, as in a -p run with no host or in dontAsk mode, the call is denied and the model reads the reason in the tool result.
+  answers["Several hooks answer one call"] --> deny["deny"]
+  deny -->|wins over| defer["defer"]
+  defer -->|wins over| ask["ask"]
+  ask -->|wins over| allow["allow"]
+  ask --> host{"Someone to answer?"}
+  host -->|yes| cb["can_use_tool, with the reason in decision_reason"]
+  host -->|no| denied["Denied: the model reads the reason"]
 ```
 
 This rests on the SDK's hook contract (version 0.2.182, `PreToolUseHookSpecificOutput`) and the Claude Code documentation:

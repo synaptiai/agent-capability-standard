@@ -46,6 +46,19 @@ export const REPLAY_FIXTURES: Readonly<Record<string, string>> = {
   'agents-replay': 'agents_raise_checkpoint_approval',
   'read-only-replay': 'agents_read_only_not_attested',
   'continue-replay': 'delegate_continues_own_task_id',
+  'confidence-replay': 'output_contract_confidence_out_of_range',
+  'gate-rollback-replay': 'gate_rollback',
+  'per-mutation-replay': 'checkpoint_per_mutation',
+  'trigger-attendance-replay': 'invoke_trigger_attendance_ignored_unattended',
+  'failed-rollback-replay': 'records_actions_failure_rollback_fails',
+  'delay-replay': 'delay_waits',
+  'digest-replay': 'approval_digest_any_case',
+  'after-deferral-replay': 'after_deferral_runs',
+  'rerun-checkpoint-replay': 'resume_reruns_bound_checkpoint',
+  'new-actor-replay': 'resume_new_actor',
+  'review-profile-replay': 'profile_review_threshold',
+  'run-record-replay': 'run_record_failed_no_records',
+  'unlisted-agent-replay': 'agents_computed_unlisted',
 };
 
 export type ReplayStatus = 'ran' | 'deferred' | 'skipped' | 'not-reached';

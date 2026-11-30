@@ -464,6 +464,14 @@
     font-size: 14px;
   }
 
+  /* Labels longer than 6rem (the home page's chapter titles): every label
+     takes the width of the longest, --bar-label in the label's own ch, so the
+     tracks start in one place and no title breaks inside a word. */
+  .bar-list--long .bar-list__label {
+    width: var(--bar-label, auto);
+    max-width: 100%;
+  }
+
   /* Every row's words take the width of the longest, so the tracks are one
      length and a row with its own scale reads as a share. */
   .bar-list .pixel-bar__value {
@@ -486,6 +494,12 @@
     .bar-list__row {
       grid-template-columns: minmax(0, 1fr);
       gap: 2px;
+    }
+  }
+
+  @media (min-width: 600px) {
+    .bar-list--long .bar-list__row {
+      grid-template-columns: max-content minmax(0, 1fr);
     }
   }
 }

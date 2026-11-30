@@ -65,6 +65,13 @@ const summaryAt = segments.findIndex((s) => s.key?.kind === 'summary');
 const summaryTable = SUMMARY_TABLE.exec(segments[summaryAt + 1]?.html ?? '')?.[1];
 if (!summaryTable) throw new Error(`edge-types: no table directly under "Edge Type Summary" in ${EDGE_TYPES_SOURCE}`);
 segments[summaryAt + 1] = { ...segments[summaryAt + 1]!, html: segments[summaryAt + 1]!.html.replace(SUMMARY_TABLE, '') };
+// The Edge Properties lead-in and table come first and the port figure after
+// them, between the table and the usage guidelines.
+const propertiesAt = segments.findIndex((s) => s.key?.kind === 'properties');
+const LEAD_AND_TABLE = /^(\s*(?:<p>[\s\S]*?<\/p>\s*)?<div class="table-wrap"[^>]*>[\s\S]*?<\/table><\/div>)/;
+const propertiesTable = LEAD_AND_TABLE.exec(segments[propertiesAt + 1]?.html ?? '')?.[1];
+if (!propertiesTable) throw new Error(`edge-types: no table directly under "Edge Properties" in ${EDGE_TYPES_SOURCE}`);
+segments[propertiesAt + 1] = { ...segments[propertiesAt + 1]!, html: segments[propertiesAt + 1]!.html.replace(LEAD_AND_TABLE, '') };
 const info = new Map(ontology.edgeTypes.map((t) => [t.id, t]));
 const properties = fieldTable(readRepoFile(EDGE_TYPES_SOURCE), 'Edge Properties', EDGE_TYPES_SOURCE);
 // Figures are numbered in page order, the edge-type cards among them.
@@ -87,6 +94,7 @@ const figNo = () => ++fig;
               <Fragment set:html={summaryTable} />
             </Figure>
           )}
+          {s.key?.kind === 'properties' && <Fragment set:html={propertiesTable} />}
           {s.key?.kind === 'properties' && (
             <Figure id={id('Figure: edge properties')} n={figNo()} title="Edge properties" caption={fieldsCaption(properties, 'An edge has')} kind="edge-properties">
               <ul class="ports ports--out edge-properties">

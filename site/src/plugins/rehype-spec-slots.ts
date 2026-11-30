@@ -79,16 +79,19 @@ function section(kids: RootContent[], slot: SpecSlot): { head: number; els: { el
  * Cuts a list directly after `item`, which must start with its recorded words
  * and not be the last item: the items after it move to a new list, returned,
  * which an ordered list's `start` keeps numbering on. A problem otherwise.
+ * `offset` is the number of the list's items an earlier cut left before
+ * `list` (a later item of the same source list is cut from the rest).
  */
-function splitList(list: Element, item: SlotItem, where: string): Element | string {
+function splitList(list: Element, item: SlotItem, where: string, offset = 0): Element | string {
   const items = list.children.filter((c): c is Element => isEl(c, 'li'));
-  const hit = items[item.index];
-  if (!hit || item.index === items.length - 1) return `${where} has ${items.length} item(s), none after item ${item.index + 1}`;
+  const at = item.index - offset;
+  const hit = at >= 0 ? items[at] : undefined;
+  if (!hit || at === items.length - 1) return `${where} has ${offset + items.length} item(s), none after item ${item.index + 1}`;
   const text = squash(hastText(hit));
   if (!text.startsWith(item.startsWith)) return `item ${item.index + 1} of ${where} starts "${text.slice(0, 40)}", not "${item.startsWith}"`;
   const rest = list.children.splice(list.children.indexOf(hit) + 1);
   const properties = { ...list.properties };
-  if (list.tagName === 'ol') properties.start = Number(list.properties.start ?? 1) + item.index + 1;
+  if (list.tagName === 'ol') properties.start = Number(list.properties.start ?? 1) + at + 1;
   return { ...list, properties, children: rest };
 }
 
@@ -96,6 +99,8 @@ function splitList(list: Element, item: SlotItem, where: string): Element | stri
 export function placeSlots(tree: Root, slots: readonly SpecSlot[] = SPEC_SLOTS): string[] {
   const problems: string[] = [];
   const inserts: { i: number; nodes: Element[] }[] = [];
+  // A list cut by an earlier slot: its last part, the items before that part, and the insert that holds it.
+  const cuts = new Map<Element, { part: Element; offset: number; insert: { i: number; nodes: Element[] } }>();
   for (const slot of slots) {
     const sec = section(tree.children, slot);
     if (!sec) {
@@ -120,9 +125,16 @@ export function placeSlots(tree: Root, slots: readonly SpecSlot[] = SPEC_SLOTS):
     }
     if (slot.at.item) {
       const where = `list ${index + 1} of §${slot.section.trim()}`;
-      const rest = place === 'after' && block === 'list' ? splitList(hit.el, slot.at.item, where) : 'an item is placed after, in a list';
+      const cut = cuts.get(hit.el);
+      const rest = place === 'after' && block === 'list' ? splitList(cut?.part ?? hit.el, slot.at.item, where, cut?.offset ?? 0) : 'an item is placed after, in a list';
       if (typeof rest === 'string') problems.push(`slot ${slot.key}: ${rest}`);
-      else inserts.push({ i: hit.i + 1, nodes: [marker(slot.key, 'here'), rest] });
+      else {
+        // A second cut of one list goes after the part the first cut made.
+        const insert = cut?.insert ?? { i: hit.i + 1, nodes: [] };
+        if (!cut) inserts.push(insert);
+        insert.nodes.push(marker(slot.key, 'here'), rest);
+        cuts.set(hit.el, { part: rest, offset: slot.at.item.index + 1, insert });
+      }
     } else if (place === 'before') inserts.push({ i: hit.i, nodes: [marker(slot.key, 'here')] });
     else if (place === 'after') inserts.push({ i: hit.i + 1, nodes: [marker(slot.key, 'here')] });
     else {
@@ -248,7 +260,7 @@ const TILE_SECTIONS: readonly { level: number; section: string; column?: string;
   { level: 4, section: '5.19.1 ', column: 'Responses' },
   ...['9.2 ', '9.3 ', '9.4 ', '9.5 ', '9.6 ', '9.7 '].map((section) => ({ level: 3, section })),
   // The code tables of §5.18 and the other sections (CODE_TABLE_FIGURES).
-  ...Object.values(CODE_TABLE_FIGURES).map(({ level, section, index }) => ({ level, section, index: index ?? 0 })),
+  ...Object.values(CODE_TABLE_FIGURES).map(({ level, section, index, column }) => ({ level, section, index: index ?? 0, column })),
 ];
 
 export default function rehypeSpecSlots(options: RehypeSpecSlotsOptions) {

@@ -14,6 +14,19 @@ export const RUN_VIEWPORT = { width: 1440, height: 900 } as const;
 export const RUN_LIMIT_VH = 2;
 /** The spec's target, reported for every page but never enforced. */
 export const RUN_TARGET_VH = 1;
+/**
+ * The margin every enforced run keeps under the limit: about five lines of
+ * body text (17px at line height 1.65 is about 28px a line). Line breaks
+ * differ between Chromium builds and between a full Chrome and CI's headless
+ * shell, so a run a few lines under the limit in one browser can be over it
+ * in another, and one added sentence moves a run by a line. The limit stays
+ * the only failure: the sweep prints each enforced run whose net height is
+ * above `limit - RUN_MARGIN_PX` as a NEAR line, and in GitHub Actions as a
+ * warning annotation on the Site workflow's run, so that a change that eats
+ * the margin is visible in review without stopping the deploy of main. Bring
+ * such a run back under the margin with a figure its section supports.
+ */
+export const RUN_MARGIN_PX = 150;
 
 /**
  * What counts as an information figure (visual spec 4.2): a `figure.fig`, or
@@ -110,6 +123,8 @@ export const EXEMPT_RUNS: readonly ExemptRun[] = [
   { page: '/guides/claude-agent-sdk/', anchor: 'structured-output', category: 'b', run: 'Structured Output (one config fence)' },
   { page: '/guides/claude-agent-sdk/', anchor: 'budget-enforcement', category: 'b', run: 'Budget Enforcement (one config fence)' },
   { page: '/guides/claude-agent-sdk/', anchor: 'evidence-anchors', category: 'b', run: 'Evidence Anchors and Evidence Format (two fences)' },
+  { page: '/guides/claude-agent-sdk/', anchor: 'creating-checkpoints', category: 'b', run: 'Creating Checkpoints (one fence)' },
+  { page: '/guides/claude-agent-sdk/', anchor: 'consuming-checkpoints', category: 'b', run: 'Consuming Checkpoints (one fence with a one-line lead-in)' },
   { page: '/guides/claude-agent-sdk/', anchor: 'validation', category: 'b', run: 'Validation (one shell fence)' },
   { page: '/guides/claude-agent-sdk/', anchor: 'troubleshooting', category: 'b', run: 'Troubleshooting (three errors, each a fix as a fence)' },
   { page: '/guides/claude-agent-sdk/', anchor: 'api-reference', category: 'b', run: 'API Reference (class and function signatures as fences)' },
@@ -131,6 +146,9 @@ export const EXEMPT_RUNS: readonly ExemptRun[] = [
     extent: 'open-first-example',
     run: 'the open first example, when its fence alone is taller than one viewport',
   },
+  // A skill's Live Context: one lead-in line and the shell commands Claude
+  // Code runs as the skill loads (category b).
+  { page: 'template:capability', anchor: 'live-context', category: 'b', run: 'Live Context (shell commands)' },
   { page: 'template:domain', anchor: 'customization-guide', category: 'b', run: 'Customization Guide' },
   { page: 'template:domain', anchor: 'integration-examples', category: 'b', run: 'Integration Examples' },
   // The numbered RFCs only: the OASF proposal under /rfcs/proposals/ is a
@@ -139,6 +157,8 @@ export const EXEMPT_RUNS: readonly ExemptRun[] = [
   { page: '/community/citation/', anchor: '*', category: 'a', run: 'the citation page' },
   // The API page's curl examples: one command each under a one-line label (category b).
   { page: '/developers/', anchor: 'ref-examples', category: 'b', run: 'Examples (curl commands)' },
+  // WORKFLOW_PATTERNS' skill template: one SKILL.md fence (category b).
+  { page: '/workflows/patterns/', anchor: 'implementing-patterns-as-skills', category: 'b', run: 'Implementing Patterns as Skills (one template fence)' },
   { page: '/compliance/eu-ai-act/', anchor: 'reading-order', category: 'a', run: 'Reading Order' },
   { page: '/compliance/eu-ai-act/', anchor: 'document-register', category: 'a', run: 'Document Register' },
 ];
@@ -217,6 +237,23 @@ export interface Run extends Span {
   net: number;
   /** Labels of the exempt sections the run crosses. */
   labels: string[];
+}
+
+/** A heading of the page body with an id, in page coordinates. */
+export interface Heading {
+  id: string;
+  top: number;
+}
+
+/**
+ * The headings a run lies under: the id of the last heading at or above its
+ * top (the section it starts in) and of the last heading above its bottom
+ * (the section it ends in); null where the run starts above every heading.
+ */
+export function runHeadings(run: Span, headings: readonly Heading[]): { from: string | null; to: string | null } {
+  const last = (y: number, inclusive: boolean) =>
+    headings.filter((h) => (inclusive ? h.top <= y : h.top < y)).reduce<Heading | null>((best, h) => (best === null || h.top >= best.top ? h : best), null)?.id ?? null;
+  return { from: last(run.top, true), to: last(run.bottom, false) };
 }
 
 /** Length of the union of spans, clipped to `within`. */

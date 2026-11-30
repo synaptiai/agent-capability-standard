@@ -14,6 +14,8 @@ import {
   accessCaption,
   accessRoutes,
   ACCESS_FIG_TITLE,
+  ANSWERS_FIG_TITLE,
+  answersCaption,
   API_FACTS,
   catalogLine,
   curlExamples,
@@ -32,6 +34,7 @@ import {
   MCP_FIG_TITLE,
   MCP_LEAD,
   MCP_TOOLS,
+  PAGE_ANSWERS,
   valuesText,
   VERSIONING,
   WEBMCP_LINES,
@@ -106,11 +109,25 @@ const rows = endpointRows();
     <ul>
       {MARKDOWN_LINES.map((l) => <li>{l}</li>)}
     </ul>
+    <Figure id={id('fig-answers')} n={3} title={ANSWERS_FIG_TITLE} caption={answersCaption()} kind="page-answers">
+      <TableWrap label={ANSWERS_FIG_TITLE}>
+        <table class="dev-endpoints">
+          <thead>
+            <tr><th scope="col">Request</th><th scope="col">Answer</th></tr>
+          </thead>
+          <tbody>
+            {PAGE_ANSWERS.map((a) => (
+              <tr><td>{a.request}</td><td>{a.answer}</td></tr>
+            ))}
+          </tbody>
+        </table>
+      </TableWrap>
+    </Figure>
     {markdownExamples().map((x) => <CopyBlock label={x.what} text={x.command} />)}
 
     <h2 id={id('MCP server')}>MCP server</h2>
     <p>{MCP_LEAD}</p>
-    <Figure id={id('fig-mcp')} n={3} title={MCP_FIG_TITLE} caption={mcpCaption()} kind="mcp-tools">
+    <Figure id={id('fig-mcp')} n={4} title={MCP_FIG_TITLE} caption={mcpCaption()} kind="mcp-tools">
       <TableWrap label={MCP_FIG_TITLE}>
         <table class="dev-tools">
           <thead>

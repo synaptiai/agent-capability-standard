@@ -394,12 +394,12 @@ export function buildRoutes(): Route[] {
       ['management_review.md', 'Management review'],
       ['nonconformity_procedure.md', 'Nonconformity procedure'],
     ].map(([f, t]) => prose(`${iso}/${f}`, `/compliance/iso-42001/${kebab(f!)}/`, t!, 'ISO/IEC 42001')),
-    prose('docs/compliance/nist-ai-rmf/nist_ai_rmf_profile.md', '/compliance/nist-ai-rmf/', 'NIST AI RMF profile'),
+    prose('docs/compliance/nist-ai-rmf/nist_ai_rmf_profile.md', '/compliance/nist-ai-rmf/', 'NIST AI RMF profile', 'NIST AI RMF'),
     ...[
       ['decommissioning_procedure.md', 'Decommissioning procedure'],
       ['third_party_risk_procedure.md', 'Third-party AI risk procedure'],
       ['tabletop_exercise_template.md', 'Tabletop exercise template'],
-    ].map(([f, t]) => prose(`docs/compliance/nist-ai-rmf/${f}`, `/compliance/nist-ai-rmf/${kebab(f!)}/`, t!)),
+    ].map(([f, t]) => prose(`docs/compliance/nist-ai-rmf/${f}`, `/compliance/nist-ai-rmf/${kebab(f!)}/`, t!, 'NIST AI RMF')),
   );
 
   add('rfcs', { source: null, url: '/rfcs/', title: 'Overview and process', template: 'rfcs-index' });

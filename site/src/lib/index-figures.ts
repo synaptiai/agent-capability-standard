@@ -213,6 +213,38 @@ export function isoClauseMatrix(pages: readonly Doc[]): CountMatrix {
   };
 }
 
+/** The four functions of the NIST AI RMF core, in the framework's order, with the prefix of their subcategory ids. */
+export const NIST_FUNCTIONS = [
+  { name: 'GOVERN', prefix: 'GV' },
+  { name: 'MAP', prefix: 'MP' },
+  { name: 'MEASURE', prefix: 'MS' },
+  { name: 'MANAGE', prefix: 'MG' },
+] as const;
+
+/**
+ * The NIST AI RMF documents against the four functions of the framework's
+ * core: how often each document cites a function, by its name in capitals
+ * ("GOVERN") or by one of its subcategory ids ("GV-1.7").
+ */
+export function nistFunctionMatrix(pages: readonly Doc[]): CountMatrix {
+  const byPrefix = new Map<string, string>(NIST_FUNCTIONS.map((f) => [f.prefix, f.name]));
+  const per = pages.map((p) =>
+    countIn(withoutDiagrams(p.text), /\b(?:(GV|MP|MS|MG)-\d+(?:\.\d+)?|(GOVERN|MAP|MEASURE|MANAGE))\b/g, (m) => (m[1] ? byPrefix.get(m[1])! : m[2]!)),
+  );
+  const rows = pages.map((p, i) => ({ label: p.label, url: p.url, counts: NIST_FUNCTIONS.map((f) => per[i]!.get(f.name) ?? 0) }));
+  const totals = NIST_FUNCTIONS.map((f, j) => ({ f: f.name, n: sum(rows.map((r) => r.counts[j]!)), docs: rows.filter((r) => r.counts[j]! > 0).length }));
+  const most = [...totals].sort((a, b) => b.n - a.n)[0]!;
+  const all = totals.filter((t) => t.docs === rows.length).map((t) => t.f);
+  return {
+    title: 'Which NIST AI RMF functions each document cites',
+    caption: `The ${rows.length} documents cite the core's four functions ${sum(totals.map((t) => t.n))} times, by name or by subcategory id (GV-1.7 is a GOVERN subcategory); ${most.f} is cited most often (${most.n} times)${all.length > 0 ? `, and every document cites ${andList(all)}` : ''}.`,
+    rowHead: 'Document',
+    unit: 'citations',
+    columns: NIST_FUNCTIONS.map((f) => ({ key: f.name, label: f.name })),
+    rows,
+  };
+}
+
 /** At most this many article columns, so the matrix fits the text column. */
 export const EU_MAX_COLUMNS = 10;
 
@@ -512,6 +544,7 @@ export function listingFigures(section: string, routes: readonly Route[], layers
         { at: 'top', kind: 'bars', bars: readingBars(sectionDocs(routes, 'compliance')) },
         { at: 'EU AI Act', kind: 'matrix', matrix: euArticleMatrix(sectionDocs(routes, 'compliance', 'EU AI Act')) },
         { at: 'ISO/IEC 42001', kind: 'matrix', matrix: isoClauseMatrix(sectionDocs(routes, 'compliance', 'ISO/IEC 42001')) },
+        { at: 'NIST AI RMF', kind: 'matrix', matrix: nistFunctionMatrix(sectionDocs(routes, 'compliance', 'NIST AI RMF')) },
       ];
     case 'background':
       return [
