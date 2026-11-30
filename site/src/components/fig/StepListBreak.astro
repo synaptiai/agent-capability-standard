@@ -1,0 +1,43 @@
+---
+// F-W5, a figure partway through a long step list (stepBreaks()): the part
+// of the list just read and the part that follows, each a row with its step
+// numbers and a 20px StepStrip of its steps (each plain step by its
+// capability's symbol on its layer tint, each checkpoint, change, check and
+// rollback by its role glyph), and a key under the rows. The caption says
+// which of those roles each part holds.
+//
+// Props:
+// - wf: Workflow, required.
+// - b: StepBreak, required. From stepBreaks().
+// - n: number, required. The figure's number on the page.
+import '../../styles/figures-workflow.css';
+import type { Workflow } from '../../data/workflows';
+import { stripKey, type StepBreak } from '../../lib/workflow-figures';
+import Figure from './Figure.astro';
+import StepStrip from './StepStrip.astro';
+import StripKey from './StripKey.astro';
+
+interface Props {
+  wf: Workflow;
+  b: StepBreak;
+  n: number;
+}
+
+const { wf, b, n } = Astro.props;
+const parts = [
+  { p: b.above, side: 'above', line: b.lines[0] },
+  { p: b.below, side: 'below', line: b.lines[1] },
+] as const;
+const key = stripKey([wf], undefined, { from: b.above.first, to: b.below.last });
+---
+<Figure id={`ref-fig-steps-${b.above.first}-${b.below.last}`} n={n} title={b.title} caption={b.caption} kind="workflow-break">
+  <ul class="wf-break" aria-label={b.title}>
+    {parts.map(({ p, side, line }) => (
+      <li class="wf-break__part" data-side={side} data-first={p.first} data-last={p.last}>
+        <span class="wf-break__label">{p.first === p.last ? `Step ${p.first}` : `Steps ${p.first} to ${p.last}`}, {side}</span>
+        <StepStrip wf={wf} size={20} symbols from={p.first} to={p.last} label={line.replace(/`/g, '')} />
+      </li>
+    ))}
+  </ul>
+  <StripKey items={key} />
+</Figure>

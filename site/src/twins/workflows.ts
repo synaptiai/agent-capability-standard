@@ -3,7 +3,7 @@ import { loadWorkflows, type Workflow } from '../data/workflows';
 import { readRepoFile } from '../lib/repo';
 import { kebab } from '../lib/routes';
 import { composedSkillsFor, gateRows, profilesListing, schemaRows } from '../lib/views';
-import { dataFlowGrid, inputsCaption, layersUsed, readsList, riskSummary, spineTable, stepList, workflowSpine } from '../lib/workflow-figures';
+import { dataFlowGrid, inputsCaption, layersUsed, readsList, riskSummary, spineTable, stepBreaks, stepList, workflowSpine } from '../lib/workflow-figures';
 import { blocks, cell, code, fence, figure, generatedLine, mdLink, table } from './md';
 import type { Twin } from './types';
 import { domainMap, referenceMap } from '../lib/workflow-index';
@@ -27,6 +27,18 @@ function stepFlags(wf: Workflow, i: number): string {
   if (e.checkpoint.needed) flags.push('needs a checkpoint before it');
   if (e.requires_approval) flags.push('needs approval');
   return flags.join(', ');
+}
+
+/** The numbered steps, with the figure of each break in a long list (F-W5) between the parts. */
+function stepParts(wf: Workflow, steps: string[]): string[] {
+  const out: string[] = [];
+  let from = 0;
+  for (const b of stepBreaks(wf)) {
+    out.push(steps.slice(from, b.after).join('\n'), figure(b.title, b.caption, b.lines.map((l) => `- ${l}`).join('\n')));
+    from = b.after;
+  }
+  out.push(steps.slice(from).join('\n'));
+  return out;
 }
 
 export function workflowTwin(workflowId: string): Twin {
@@ -73,7 +85,7 @@ export function workflowTwin(workflowId: string): Twin {
           table(['Field', 'Type', 'Required', 'Description'], inputs.map((r) => [code(r.path), cell(r.type), r.required ? 'Yes' : 'No', cell(r.description)])),
         ),
     '## Steps',
-    steps.join('\n'),
+    ...stepParts(wf, steps),
     '## Data flow',
     figure(flow.title, flow.caption, readsList(spine).map((l) => `- ${l}`).join('\n') || 'No step reads an earlier output.'),
     '## Risk',

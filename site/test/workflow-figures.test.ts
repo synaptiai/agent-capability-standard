@@ -1,11 +1,12 @@
-// The workflow figures (visual spec 3.3, F-W1 to F-W4) and the index strip
+// The workflow figures (visual spec 3.3, F-W1 to F-W4; F-W5, the figure in a
+// long step list, is this site's own) and the index strip
 // (3.4, F-WI1). Expected values come from line scans of the catalog files and
 // from a hand-written fixture workflow; never from the functions under test.
 // The fixture is a JSON string, not a file: no YAML file may live under site/.
 import { describe, expect, it } from 'vitest';
 import { loadOntology } from '../src/data/ontology';
 import { loadWorkflows, parseCatalog } from '../src/data/workflows';
-import { dataFlowGrid, indexStripLabel, readLane, readsList, riskSummary, stripKey, workflowSpine } from '../src/lib/workflow-figures';
+import { dataFlowGrid, indexStripLabel, LONG_STEP_LIST, readLane, readsList, riskSummary, stepBreaks, stripKey, workflowSpine } from '../src/lib/workflow-figures';
 import { rowSlices } from '../src/pixel/lines';
 import { workflowsIndexTwin, workflowTwin } from '../src/twins/workflows';
 import { allCatalogSteps, catalogFiles, isWorkflowKey, repoText } from './independent';
@@ -196,6 +197,72 @@ describe('step spine on the catalogs (F-W1)', () => {
     expect(s.checkpointSpans.map((c) => [c.fromStep, c.toStep])).toEqual([[3, 4]]);
     expect(s.rollbackSpans.map((c) => [c.fromStep, c.toStep])).toEqual([[3, 7]]);
     expect(s.steps[3]!.gates).toEqual(['stop', 'stop', 'stop']);
+  });
+});
+
+describe('figure partway through a long step list (F-W5)', () => {
+  // A plain workflow of `n` steps, `retrieve` everywhere except the steps
+  // `roles` names; `group` puts two steps in one parallel group.
+  const long = (n: number, roles: Record<number, string> = {}, group: [number, number] | null = null, catalog: 'core' | 'domain' = 'core') =>
+    parseCatalog(
+      'long.json',
+      JSON.stringify({
+        long_flow: {
+          goal: 'A long list',
+          risk: 'high',
+          steps: Array.from({ length: n }, (_, i) => ({
+            capability: roles[i + 1] ?? 'retrieve',
+            purpose: `Step ${i + 1}`,
+            store_as: `s${i + 1}`,
+            ...(group && (i + 1 === group[0] || i + 1 === group[1]) ? { parallel_group: 'g' } : {}),
+          })),
+        },
+      }),
+      catalog,
+      loadOntology(),
+    )[0]!;
+
+  it('draws no figure in a list of the threshold or fewer steps', () => {
+    expect(LONG_STEP_LIST).toBe(13);
+    expect(stepBreaks(long(13))).toEqual([]);
+    expect(stepBreaks(long(3))).toEqual([]);
+  });
+
+  it('cuts a longer list into ceil(n / 13) parts of about equal length, at the step nearest each even cut', () => {
+    // 14 steps: two parts, the cut after step 7 (14 / 2).
+    expect(stepBreaks(long(14)).map((b) => b.after)).toEqual([7]);
+    // 16 steps: two parts, after step 8.
+    expect(stepBreaks(long(16)).map((b) => b.after)).toEqual([8]);
+    // 31 steps: three parts, cuts nearest 31/3 and 62/3, after steps 10 and 21.
+    expect(stepBreaks(long(31)).map((b) => b.after)).toEqual([10, 21]);
+    // 27 steps: three parts, after steps 9 and 18.
+    expect(stepBreaks(long(27)).map((b) => b.after)).toEqual([9, 18]);
+  });
+
+  it('cuts a domain catalog workflow the same way', () => {
+    const wf = long(16, {}, null, 'domain');
+    expect(wf.catalog).toBe('domain');
+    expect(stepBreaks(wf).map((b) => b.after)).toEqual([8]);
+  });
+
+  it('never breaks inside a parallel group: it takes the nearest boundary, the earlier one on a tie', () => {
+    // Steps 8 and 9 run together; the break that would follow step 8 moves to step 7.
+    expect(stepBreaks(long(16, {}, [8, 9])).map((b) => b.after)).toEqual([7]);
+    // Steps 9 and 10 run together; step 8 is still a boundary.
+    expect(stepBreaks(long(16, {}, [9, 10])).map((b) => b.after)).toEqual([8]);
+  });
+
+  it('names the parts on each side and says which roles each one holds', () => {
+    const b = stepBreaks(long(16, { 11: 'checkpoint', 12: 'mutate', 13: 'verify', 15: 'verify', 16: 'rollback' }))[0]!;
+    expect([b.above.first, b.above.last, b.below.first, b.below.last]).toEqual([1, 8, 9, 16]);
+    expect(b.title).toBe('long_flow, steps 1 to 8 and 9 to 16');
+    expect(b.caption).toBe(
+      'In steps 1 to 8, no step saves a checkpoint, makes the change, checks a result or rolls back; steps 9 to 16 hold a checkpoint at step 11, the change at step 12, checks at steps 13 and 15 and a rollback at step 16.',
+    );
+    expect(b.lines[0]).toBe('Steps 1 to 8, above: ' + Array.from({ length: 8 }, () => '`retrieve`').join(', '));
+    expect(b.lines[1]).toBe(
+      'Steps 9 to 16, below: `retrieve`, `retrieve`, `checkpoint` (saves a checkpoint), `mutate` (makes the change), `verify` (checks a result), `retrieve`, `verify` (checks a result), `rollback` (rolls back)',
+    );
   });
 });
 

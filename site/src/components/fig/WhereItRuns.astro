@@ -13,14 +13,13 @@
 // - n: number, required. The figure number on the page.
 import type { Capability } from '../../data/ontology';
 import { capabilityUsage, loadWorkflows } from '../../data/workflows';
-import { loadOntology } from '../../data/ontology';
 import { stepWords, usageCaption } from '../../lib/capability-figures';
 import { workflowHref } from '../../lib/generated';
-import { ROLE_GLYPH, stripKey } from '../../lib/workflow-figures';
-import { capabilitySymbol } from '../../lib/views';
+import { stripKey } from '../../lib/workflow-figures';
 import PixelGlyph from '../../pixel/PixelGlyph.astro';
 import Figure from './Figure.astro';
 import StepStrip from './StepStrip.astro';
+import StripKey from './StripKey.astro';
 
 interface Props {
   cap: Capability;
@@ -35,7 +34,6 @@ const CAP = 8;
 const shown = rows.slice(0, CAP);
 const rest = rows.slice(CAP);
 const key = stripKey(rows.map((r) => r.wf), cap.id);
-const layerOf = (id: string) => loadOntology().byId.get(id)!.layer;
 ---
 {usage.length === 0 ? (
   <p class="runs-empty"><PixelGlyph name="empty" scale={3} /> <span>{usageCaption(cap, usage)}</span></p>
@@ -64,18 +62,6 @@ const layerOf = (id: string) => loadOntology().byId.get(id)!.layer;
         </ul>
       </details>
     )}
-    <ul class="strip-key" aria-label="Key">
-      {key.map((k) => (
-        <li data-key={k.kind}>
-          <span class="step-strip step-strip--20" aria-hidden="true">
-            {k.kind === 'here' && <span class="step-strip__step step-strip__step--hit step-strip__step--here has-layer" style={`--layer: var(--layer-${cap.layer})`}>{capabilitySymbol(cap.id)}</span>}
-            {k.kind === 'symbol' && <span class="step-strip__step step-strip__step--hit has-layer" style={`--layer: var(--layer-${layerOf(k.capability)})`}>{capabilitySymbol(k.capability)}</span>}
-            {k.kind === 'role' && <span class="step-strip__step step-strip__step--role"><PixelGlyph name={ROLE_GLYPH[k.role]!} scale={2} /></span>}
-            {k.kind === 'gate' && <span class="step-strip__step step-strip__step--plain step-strip__step--gate"></span>}
-          </span>
-          <span>{k.label}</span>
-        </li>
-      ))}
-    </ul>
+    <StripKey items={key} />
   </Figure>
 )}

@@ -1,6 +1,7 @@
 // The figures of a workflow page (visual spec 3.3) and the strips of the
 // workflows index (3.4), as data: the step spine (F-W1), the data-flow grid
-// (F-W2), the risk summary (F-W3) and the inputs caption (F-W4). The page and
+// (F-W2), the risk summary (F-W3), the inputs caption (F-W4) and the figure
+// partway through a long step list (F-W5, this site's own id). The page and
 // its Markdown copy both call these functions, so the two always say the same
 // thing. Nothing here is typed by hand: every count, name and sentence is
 // computed from the loaded workflow.
@@ -321,6 +322,132 @@ export function spineTable(spine: Spine): { headers: string[]; rows: string[][] 
   };
 }
 
+// ------------------------------------------- the break in a long step list
+
+/**
+ * The most steps a workflow page's step list holds before the page cuts it
+ * and draws a figure between the parts (F-W5). The figure-gap sweep
+ * (src/lib/runs.ts) measures at 1440px wide. There a closed step card is 42
+ * to 66px high (one or two lines of purpose), the first card, open, up to
+ * about 500px, and the folded inputs table, the Steps heading and the key
+ * between the inputs figure and the list about 360px. Thirteen cards, all
+ * of two lines, then make a run of 360 + 500 + 12 x 66 = 1652px, at the line
+ * where the sweep starts to warn (the 1800px limit less its 150px margin);
+ * real lists are shorter. On a page with no inputs figure the run starts
+ * higher up the page, so the sweep stays the check there.
+ */
+export const LONG_STEP_LIST = 13;
+
+/** One part of a cut step list: its first and last step numbers. */
+export interface StepPart {
+  first: number;
+  last: number;
+  /** The step numbers in the part, with their capabilities and roles. */
+  steps: { index: number; capability: string; role: StepRole }[];
+}
+
+/** A figure partway through a long step list, after step `after` (F-W5). */
+export interface StepBreak {
+  after: number;
+  /** The part just read and the part that follows. */
+  above: StepPart;
+  below: StepPart;
+  title: string;
+  caption: string;
+  /** The figure's text equivalent: one line per part, above then below. */
+  lines: [string, string];
+}
+
+const ROLE_NOUN: Readonly<Record<Exclude<StepRole, 'plain'>, [string, string]>> = {
+  checkpoint: ['a checkpoint', 'checkpoints'],
+  mutating: ['the change', 'changes'],
+  verify: ['a check', 'checks'],
+  rollback: ['a rollback', 'rollbacks'],
+};
+
+const capitalise = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
+
+function stepRange(p: StepPart): string {
+  return p.first === p.last ? `Step ${p.first}` : `Steps ${p.first} to ${p.last}`;
+}
+
+/**
+ * What a part holds, in the words of the spine's key (ROLE_WORDS): "in
+ * steps 1 to 10, no step saves a checkpoint, makes the change, checks a
+ * result or rolls back", or "steps 11 to 21 hold a checkpoint at step 15,
+ * ...", the roles in step order.
+ */
+function partRoles(p: StepPart): string {
+  const range = stepRange(p).toLowerCase();
+  const roles: Exclude<StepRole, 'plain'>[] = [];
+  for (const s of p.steps) if (s.role !== 'plain' && !roles.includes(s.role)) roles.push(s.role);
+  if (roles.length === 0) {
+    const all = (['checkpoint', 'mutating', 'verify', 'rollback'] as const).map((r) => ROLE_WORDS[r]);
+    return `in ${range}, no step ${all.slice(0, -1).join(', ')} or ${all.at(-1)}`;
+  }
+  const items = roles.map((r) => {
+    const at = p.steps.filter((s) => s.role === r).map((s) => s.index);
+    return `${ROLE_NOUN[r][at.length === 1 ? 0 : 1]} at ${stepList(at)}`;
+  });
+  return `${range} ${p.first === p.last ? 'holds' : 'hold'} ${items.length === 1 ? items[0]! : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`}`;
+}
+
+function partLine(p: StepPart, side: 'above' | 'below'): string {
+  const caps = p.steps.map((s) => `\`${s.capability}\`${s.role === 'plain' ? '' : ` (${ROLE_WORDS[s.role]})`}`);
+  return `${stepRange(p)}, ${side}: ${caps.join(', ')}`;
+}
+
+/**
+ * Where a workflow page puts a figure inside its step list (F-W5): a list of
+ * more than LONG_STEP_LIST steps is cut into ceil(n / LONG_STEP_LIST) parts of
+ * about equal length (a cut moved off a parallel group can leave one part a
+ * step or two longer), so that no part makes a figure-free run near the
+ * figure-gap limit. Each cut falls between two cards of the list, never
+ * inside a parallel group: at the boundary nearest the even cut, the earlier
+ * one on a tie. Each figure shows the part above it and the part below it as
+ * step strips, and says which checkpoint, change, check and rollback steps
+ * each part holds.
+ */
+export function stepBreaks(wf: Workflow): StepBreak[] {
+  const n = wf.steps.length;
+  if (n <= LONG_STEP_LIST) return [];
+  const diagram = diagramSteps(wf);
+  // The step after which a cut may fall: the last step of each run but the last.
+  const boundaries = diagramRuns(diagram)
+    .map((r) => r.steps.at(-1)!.step.index)
+    .slice(0, -1);
+  const parts = Math.ceil(n / LONG_STEP_LIST);
+  const cuts: number[] = [];
+  for (let i = 1; i < parts; i++) {
+    const target = (i * n) / parts;
+    let best: number | null = null;
+    for (const b of boundaries) {
+      if (cuts.includes(b) || (cuts.length > 0 && b <= cuts.at(-1)!)) continue;
+      if (best === null || Math.abs(b - target) < Math.abs(best - target)) best = b;
+    }
+    if (best !== null) cuts.push(best);
+  }
+  const part = (first: number, last: number): StepPart => ({
+    first,
+    last,
+    steps: diagram.filter((d) => d.step.index >= first && d.step.index <= last).map((d) => ({ index: d.step.index, capability: d.step.capability, role: d.role })),
+  });
+  const edges = [0, ...cuts, n];
+  return cuts.map((after, i) => {
+    const above = part(edges[i]! + 1, after);
+    const below = part(after + 1, edges[i + 2]!);
+    const range = (p: StepPart) => (p.first === p.last ? `${p.first}` : `${p.first} to ${p.last}`);
+    return {
+      after,
+      above,
+      below,
+      title: `${wf.id}, steps ${range(above)} and ${range(below)}`,
+      caption: `${capitalise(partRoles(above))}; ${partRoles(below)}.`,
+      lines: [partLine(above, 'above'), partLine(below, 'below')],
+    };
+  });
+}
+
 // ------------------------------------------------------- the data-flow grid
 
 export interface DataFlowGrid {
@@ -446,14 +573,21 @@ export type StripKeyItem =
  * The key under a set of step strips in which `capability`'s steps are
  * marked (F-C4): that capability's tile, the symbol tile of any other plain
  * step, each role tile the strips show (in the spine legend's order and
- * words) and the gate notch, each only when a strip has one.
+ * words) and the gate notch, each only when a strip has one. With no
+ * `capability` (the strips of a long step list, F-W5), no step is marked.
+ * `steps` limits the strips to those step numbers of a single workflow.
  */
-export function stripKey(wfs: readonly Workflow[], capability: string): StripKeyItem[] {
-  const all = wfs.flatMap((w) => diagramSteps(w));
+export function stripKey(wfs: readonly Workflow[], capability?: string, steps?: { from: number; to: number }): StripKeyItem[] {
+  const all = wfs.flatMap((w) => diagramSteps(w)).filter((d) => !steps || (d.step.index >= steps.from && d.step.index <= steps.to));
   const others = all.filter((d) => d.step.capability !== capability);
-  const out: StripKeyItem[] = [{ kind: 'here', capability, label: `a step that runs ${capability}` }];
+  const out: StripKeyItem[] = capability === undefined ? [] : [{ kind: 'here', capability, label: `a step that runs ${capability}` }];
   const example = others.find((d) => d.role === 'plain');
-  if (example) out.push({ kind: 'symbol', capability: example.step.capability, label: `another step, by its capability's symbol (${capabilitySymbol(example.step.capability)} is ${example.step.capability})` });
+  if (example)
+    out.push({
+      kind: 'symbol',
+      capability: example.step.capability,
+      label: `${capability === undefined ? 'a' : 'another'} step, by its capability's symbol (${capabilitySymbol(example.step.capability)} is ${example.step.capability})`,
+    });
   for (const role of ['checkpoint', 'mutating', 'verify', 'rollback'] as const) {
     if (others.some((d) => d.role === role)) out.push({ kind: 'role', role, label: `step ${ROLE_WORDS[role]}` });
   }
