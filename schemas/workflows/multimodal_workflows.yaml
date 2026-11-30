@@ -1,0 +1,472 @@
+# Standard version: 1.2.0
+# Multi-modal Domain Workflows
+# Composed from 36 atomic capabilities
+# Profile: schemas/profiles/multimodal.yaml
+#
+# Each workflow reads content in one or more modalities and reports on it.
+# Its one write is the result it keeps: a persist step with a checkpoint
+# before it, declared on the step because a workflow does not select its
+# profile.
+
+image_captioning_pipeline:
+  goal: Write a natural language caption for an image, with the caption anchored to the image regions it describes.
+  risk: low
+  domain: multimodal
+  profile: schemas/profiles/multimodal.yaml
+  description: |
+    Loads an image and the captioning configuration, inspects the image,
+    detects its objects and scene elements and classifies the scene. It
+    converts the visual content to a caption, anchors the caption to the
+    image regions, checks the caption against the image content and keeps it
+    only when the check passes.
+  success:
+    - Objects and scene elements detected and the scene classified
+    - Caption written from the visual content
+    - Caption anchored to image regions and checked against the image
+    - Checked caption kept with its provenance and recorded in the audit trail
+  steps:
+    - capability: retrieve
+      purpose: Load the image to caption.
+      risk: low
+      mutation: false
+      store_as: image_out
+      input_bindings:
+        target: ${image.uri}
+        format: image
+      failure_modes:
+        - condition: The image cannot be loaded
+          on_error: R401
+          action: request_more_context
+          recovery: Check the image location and access rights.
+
+    - capability: retrieve
+      purpose: Load the captioning configuration (style, length, language).
+      risk: low
+      mutation: false
+      store_as: config_out
+      input_bindings:
+        target: ${image.caption_config}
+        format: caption_config
+
+    - capability: observe
+      purpose: Inspect the image's content and features.
+      risk: low
+      mutation: false
+      store_as: features_out
+      input_bindings:
+        target: ${image.uri}
+        aspects: [objects, scene, text, composition]
+
+    - capability: detect
+      purpose: Detect the objects and scene elements in the image.
+      domain: image.object
+      risk: low
+      mutation: false
+      store_as: objects_out
+      input_bindings:
+        data: "${image_out.data: object}"
+        pattern: object
+        threshold: 0.75
+
+    - capability: classify
+      purpose: Classify the scene type and its attributes.
+      domain: image.scene
+      risk: low
+      mutation: false
+      store_as: scene_out
+      input_bindings:
+        item:
+          features: ${features_out.observation}
+          objects: "${objects_out.matches: array<object>}"
+        taxonomy: [indoor, outdoor, document, portrait, landscape, product]
+
+    - capability: transform
+      purpose: Convert the visual content to a caption.
+      risk: low
+      mutation: false
+      store_as: caption_out
+      input_bindings:
+        input:
+          objects: "${objects_out.matches: array<object>}"
+          scene: "${scene_out.labels: array<object>}"
+          features: ${features_out.observation}
+        source_format: image.features
+        target_format: text.caption
+        options: "${config_out.data: object}"
+
+    - capability: ground
+      purpose: Anchor the caption to the image regions it describes.
+      risk: low
+      mutation: false
+      store_as: grounded_out
+      input_bindings:
+        claim: "The caption describes ${image.uri}"
+        sources:
+          - ${image_out}
+          - ${objects_out}
+          - ${caption_out}
+        required_strength: strong
+
+    - capability: verify
+      purpose: Check the caption against the image content.
+      risk: low
+      mutation: false
+      store_as: check_out
+      input_bindings:
+        target:
+          caption: "${caption_out.output: object}"
+          objects: "${objects_out.matches: array<object>}"
+          grounded: ${grounded_out.grounded}
+        conditions:
+          - every object the caption names was detected
+          - grounded == true
+        strict: true
+
+    - capability: checkpoint
+      purpose: Create a checkpoint before the caption is kept.
+      risk: low
+      mutation: true
+      store_as: checkpoint_out
+      condition: ${check_out.passed} == true
+      input_bindings:
+        scope: caption_result
+        label: "CAP-${image.image_id}"
+
+    - capability: persist
+      purpose: Keep the checked caption with its provenance.
+      risk: low
+      mutation: true
+      requires_checkpoint: true
+      store_as: result_out
+      condition: ${check_out.passed} == true
+      input_bindings:
+        data:
+          image_id: ${image.image_id}
+          caption: "${caption_out.output: object}"
+          confidence: ${caption_out.confidence}
+          evidence: "${grounded_out.evidence: array<object>}"
+        key: "caption/${image.image_id}"
+
+    - capability: audit
+      purpose: Record the captioning decision and its provenance.
+      risk: low
+      mutation: true
+      store_as: audit_out
+      input_bindings:
+        event:
+          type: image_captioning
+          image_id: ${image.image_id}
+          passed: ${check_out.passed}
+          result_stored: "${result_out.stored: boolean}"
+
+  inputs:
+    image:
+      type: object
+      required: true
+      properties:
+        image_id: {type: string}
+        uri: {type: string}
+        caption_config: {type: string}
+    profile:
+      type: object
+      ref: schemas/profiles/multimodal.yaml
+
+visual_question_answering:
+  goal: Answer a natural language question about an image, with the answer anchored to the image regions and the question.
+  risk: low
+  domain: multimodal
+  profile: schemas/profiles/multimodal.yaml
+  description: |
+    Loads an image and the question, inspects the image regions the question
+    concerns and detects the entities it names. It derives the answer from
+    the visual evidence, anchors it to the regions and the question, explains
+    it, checks it against the evidence and keeps it only when the check
+    passes.
+  success:
+    - Entities the question names detected in the image
+    - Answer derived from the visual evidence and anchored to regions and the question
+    - Answer explained and checked against the evidence
+    - Checked answer kept and recorded in the audit trail
+  steps:
+    - capability: retrieve
+      purpose: Load the image the question is about.
+      risk: low
+      mutation: false
+      store_as: image_out
+      input_bindings:
+        target: ${query.image_uri}
+        format: image
+      failure_modes:
+        - condition: The image cannot be loaded
+          on_error: R401
+          action: request_more_context
+          recovery: Check the image location and access rights.
+
+    - capability: observe
+      purpose: Inspect the image regions relevant to the question.
+      risk: low
+      mutation: false
+      store_as: regions_out
+      input_bindings:
+        target: ${query.image_uri}
+        aspects: [objects, text, spatial_relations, attributes]
+
+    - capability: detect
+      purpose: Detect the entities the question refers to.
+      domain: image.entity
+      risk: low
+      mutation: false
+      store_as: entities_out
+      input_bindings:
+        data: "${image_out.data: object}"
+        pattern:
+          type: referenced_entity
+          question: ${query.question}
+        threshold: 0.75
+
+    - capability: classify
+      purpose: Derive the answer from the visual evidence.
+      domain: multimodal.answer
+      risk: low
+      mutation: false
+      store_as: answer_out
+      input_bindings:
+        item:
+          question: ${query.question}
+          entities: "${entities_out.matches: array<object>}"
+          regions: ${regions_out.observation}
+        taxonomy: ${query.answer_space}
+
+    - capability: ground
+      purpose: Anchor the answer to the image regions and the question.
+      risk: low
+      mutation: false
+      store_as: grounded_out
+      input_bindings:
+        claim: "${answer_out.labels[0].label: string}"
+        sources:
+          - ${regions_out}
+          - ${entities_out}
+          - ${answer_out}
+        required_strength: strong
+
+    - capability: explain
+      purpose: Explain the answer with its evidence from the image and the question.
+      risk: low
+      mutation: false
+      store_as: explanation_out
+      input_bindings:
+        conclusion: ${grounded_out}
+        audience: end_user
+        depth: summary
+
+    - capability: verify
+      purpose: Check the answer against the visual evidence.
+      risk: low
+      mutation: false
+      store_as: check_out
+      input_bindings:
+        target:
+          answer: "${answer_out.labels: array<object>}"
+          confidence: ${answer_out.confidence}
+          grounded: ${grounded_out.grounded}
+        conditions:
+          - confidence >= 0.75
+          - grounded == true
+        strict: true
+
+    - capability: checkpoint
+      purpose: Create a checkpoint before the answer is kept.
+      risk: low
+      mutation: true
+      store_as: checkpoint_out
+      condition: ${check_out.passed} == true
+      input_bindings:
+        scope: answer_result
+        label: "VQA-${query.query_id}"
+
+    - capability: persist
+      purpose: Keep the checked answer with its explanation.
+      risk: low
+      mutation: true
+      requires_checkpoint: true
+      store_as: result_out
+      condition: ${check_out.passed} == true
+      input_bindings:
+        data:
+          query_id: ${query.query_id}
+          question: ${query.question}
+          answer: "${answer_out.labels: array<object>}"
+          explanation: ${explanation_out.explanation}
+          evidence: "${grounded_out.evidence: array<object>}"
+        key: "vqa/${query.query_id}"
+
+    - capability: audit
+      purpose: Record the question, the answer and its provenance.
+      risk: low
+      mutation: true
+      store_as: audit_out
+      input_bindings:
+        event:
+          type: visual_question_answering
+          query_id: ${query.query_id}
+          passed: ${check_out.passed}
+          result_stored: "${result_out.stored: boolean}"
+
+  inputs:
+    query:
+      type: object
+      required: true
+      properties:
+        query_id: {type: string}
+        image_uri: {type: string}
+        question: {type: string}
+        answer_space: {type: string}
+    profile:
+      type: object
+      ref: schemas/profiles/multimodal.yaml
+
+cross_modal_search:
+  goal: Find content in any modality that matches a query in text, image or audio, ranked by cross-modal similarity.
+  risk: low
+  domain: multimodal
+  profile: schemas/profiles/multimodal.yaml
+  description: |
+    Loads the query, converts it to a cross-modal embedding and searches the
+    indices of each modality. It ranks the results by similarity, detects
+    how well the top results align with the query, anchors them to the query
+    and their source, summarizes them and keeps the ranked result.
+  success:
+    - Query converted to a cross-modal embedding
+    - Results found across modality indices and ranked by similarity
+    - Top results anchored to the query and their source modality
+    - Ranked results and summary kept, and the search recorded in the audit trail
+  steps:
+    - capability: retrieve
+      purpose: Load the query in its modality (text, image or audio).
+      risk: low
+      mutation: false
+      store_as: query_out
+      input_bindings:
+        target: ${request.query_uri}
+        format: ${request.query_modality}
+
+    - capability: transform
+      purpose: Convert the query to a cross-modal embedding.
+      risk: low
+      mutation: false
+      store_as: embedding_out
+      input_bindings:
+        input: "${query_out.data: object}"
+        source_format: ${request.query_modality}
+        target_format: multimodal.embedding
+
+    - capability: search
+      purpose: Search the indices of each modality.
+      risk: low
+      mutation: false
+      store_as: results_out
+      input_bindings:
+        query: "${embedding_out.output: object}"
+        scope: ${request.indices}
+        limit: 50
+
+    - capability: compare
+      purpose: Rank the results by cross-modal similarity to the query.
+      domain: similarity
+      risk: low
+      mutation: false
+      store_as: ranking_out
+      input_bindings:
+        options: "${results_out.results: array<object>}"
+        criteria:
+          - cross_modal_similarity
+          - source_trust
+
+    - capability: detect
+      purpose: Detect how well the top results align with the query.
+      domain: multimodal.alignment
+      risk: low
+      mutation: false
+      store_as: alignment_out
+      input_bindings:
+        data: "${ranking_out.ranking: array<object>}"
+        pattern:
+          type: weak_alignment
+          relative_to: "${embedding_out.output: object}"
+        threshold: 0.75
+
+    - capability: ground
+      purpose: Anchor the top results to the query and their source modality.
+      risk: low
+      mutation: false
+      store_as: grounded_out
+      input_bindings:
+        claim: "The ranked results match the query ${request.query_uri}"
+        sources:
+          - ${query_out}
+          - ${results_out}
+          - ${ranking_out}
+        required_strength: moderate
+
+    - capability: explain
+      purpose: Summarize the results with their cross-modal context.
+      risk: low
+      mutation: false
+      store_as: summary_out
+      input_bindings:
+        conclusion:
+          ranking: "${ranking_out.ranking: array<object>}"
+          alignment: ${alignment_out}
+          grounding: ${grounded_out}
+        audience: end_user
+        depth: summary
+
+    - capability: checkpoint
+      purpose: Create a checkpoint before the search result is kept.
+      risk: low
+      mutation: true
+      store_as: checkpoint_out
+      input_bindings:
+        scope: search_result
+        label: "CMS-${request.request_id}"
+
+    - capability: persist
+      purpose: Keep the ranked results and their summary.
+      risk: low
+      mutation: true
+      requires_checkpoint: true
+      store_as: result_out
+      input_bindings:
+        data:
+          request_id: ${request.request_id}
+          ranking: "${ranking_out.ranking: array<object>}"
+          weak_alignments: "${alignment_out.matches: array<object>}"
+          summary: ${summary_out.explanation}
+        key: "search/${request.request_id}"
+
+    - capability: audit
+      purpose: Record the search session and its results.
+      risk: low
+      mutation: true
+      store_as: audit_out
+      input_bindings:
+        event:
+          type: cross_modal_search
+          request_id: ${request.request_id}
+          result_count: ${results_out.total_count}
+          checkpoint_id: ${checkpoint_out.checkpoint_id}
+          result_stored: ${result_out.stored}
+
+  inputs:
+    request:
+      type: object
+      required: true
+      properties:
+        request_id: {type: string}
+        query_uri: {type: string}
+        query_modality: {type: string}
+        indices: {type: string}
+    profile:
+      type: object
+      ref: schemas/profiles/multimodal.yaml

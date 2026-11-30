@@ -102,10 +102,10 @@ domain_sources:
     type: system_log
     default_trust: 0.90
 
-# Workflows below are proposed — pending inclusion in the workflow catalog.
-# See docs/domains/audio/README.md for workflow descriptions.
+# Each workflow below is defined in schemas/workflows/audio_workflows.yaml.
+# The guide's speaker_verification is not listed: disclosing an identity is a
+# send step, and who approves it and where it goes are not decided.
 workflows:
   - speech_recognition_pipeline
   - audio_classification_pipeline
-  - speaker_verification
   - audio_quality_assessment
