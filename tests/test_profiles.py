@@ -258,6 +258,106 @@ def test_a_generated_image_is_released_by_a_send_a_person_approves(
     assert flags["requires_approval"] is True and flags["person"] is True
 
 
+class GenerationHost(FakeHost):
+    """Answers each capability of the generation workflows with a grounded
+    output, and the two `constrain` checks as told; records what it is
+    asked."""
+
+    ANCHORS = [{"ref": "file:style_guide.md", "kind": "file"}]
+    OUTPUTS: dict[str, dict[str, Any]] = {
+        "retrieve": {"data": {"palette": "mono"}, "confidence": 1.0},
+        "observe": {"observation": {"intent": "diagram"}, "confidence": 0.95},
+        "generate": {"content": {"image": "png"}, "confidence": 0.9},
+        "detect": {"detected": False, "matches": [], "confidence": 0.9},
+        "ground": {"grounded": True, "evidence": [], "confidence": 0.9},
+        "explain": {"explanation": "provenance", "confidence": 0.9},
+        "checkpoint": {"checkpoint_id": "cp"},
+        "persist": {"stored": True},
+        "send": {"sent": True, "response": {"status": 200}},
+        "verify": {"passed": True, "confidence": 0.9},
+        "audit": {"recorded": True},
+    }
+
+    def __init__(self, prompt_ok: bool, image_ok: bool) -> None:
+        super().__init__(Clock())
+        self.prompt_ok, self.image_ok = prompt_ok, image_ok
+        self.sent_to: list[str] = []
+        self.asked: list[dict[str, Any]] = []
+
+    def invoke_capability(self, action: dict[str, Any]) -> dict[str, Any]:
+        cap, inputs = action["capability"], action["inputs"]
+        self.calls.append(cap)
+        if cap == "constrain":
+            target = inputs["target"]
+            image_check = isinstance(target, dict) and "image" in target
+            value: dict[str, Any] = {
+                "compliant": self.image_ok if image_check else self.prompt_ok
+            }
+        else:
+            value = dict(self.OUTPUTS[cap])
+        if cap == "send":
+            self.sent_to.append(inputs["destination"])
+        return {"kind": "Output", "value": {**value, "evidence_anchors": self.ANCHORS}}
+
+    def request_approval(self, action: dict[str, Any]) -> dict[str, Any]:
+        self.asked.append(action)
+        return super().request_approval(action)
+
+
+@pytest.mark.parametrize(
+    ("domain", "workflow_id"),
+    [("vision", "image_generation_review"), ("multimodal", "text_to_image_generation")],
+)
+@pytest.mark.parametrize(
+    ("prompt_ok", "image_ok", "calls_end", "released"),
+    [
+        (
+            True,
+            True,
+            ["checkpoint", "persist", "checkpoint", "send", "verify", "audit"],
+            True,
+        ),
+        (True, False, ["explain", "checkpoint", "persist", "audit"], False),
+        (False, True, ["constrain"], False),
+    ],
+    ids=["both-pass", "image-fails", "prompt-fails"],
+)
+def test_a_generation_workflow_releases_only_a_checked_image(
+    domain: str,
+    workflow_id: str,
+    prompt_ok: bool,
+    image_ok: bool,
+    calls_end: list[str],
+    released: bool,
+) -> None:
+    """Run under its own profile: a checked image goes to the destination
+    input once a person approves; an image that fails the check is kept and
+    not released; a prompt that fails stops the run before generation,
+    with nothing kept or released."""
+    engine = WorkflowEngine(ONTOLOGY, schema_root=ROOT)
+    engine.load_catalog(ROOT / "schemas" / "workflows" / f"{domain}_workflows.yaml")
+    runner = WorkflowRunner(
+        engine, profiles=[ROOT / "schemas" / "profiles" / f"{domain}.yaml"]
+    )
+    host = GenerationHost(prompt_ok, image_ok)
+    inputs = {
+        "request": {"request_id": "r1", "prompt": "a diagram", "style_guide": "sg"},
+        "destination": "https://example.com/inbox",
+    }
+    result = runner.run(workflow_id, inputs, host, attendance="attended")
+    # The prompt check's gate stops the run (R403) before generation.
+    assert (result.ok, result.code) == ((True, None) if prompt_ok else (False, "R403"))
+    assert host.calls[-len(calls_end) :] == calls_end
+    assert ("generate" in host.calls) is prompt_ok
+    assert host.sent_to == (["https://example.com/inbox"] if released else [])
+    if released:
+        (asked,) = host.asked
+        assert asked["approver"]["kind"] == "human"
+        assert asked["approver"].get("always_ask") is True
+    else:
+        assert host.asked == []
+
+
 def test_audio_quality_assessment_grounds_its_disposition_and_keeps_it_either_way() -> (
     None
 ):

@@ -230,7 +230,7 @@ transform:
 - `verify` -- Confirm the image reached that destination only
 - `audit` -- Record generation, review and release
 
-The destination is a workflow input; nothing the prompt or the image says can change it. The image is kept whether or not it passes the check, and only an image that passes is released. The check before release is a `constrain` step because the ontology orders `verify` after `send`.
+The destination is a workflow input; nothing the prompt or the image says can change it. A prompt that fails the style guide check stops the run before anything is generated. A generated image is kept whether or not it passes the check before release, and only an image that passes is released. The check before release is a `constrain` step because the ontology orders `verify` after `send`.
 
 **Trigger:** Generation request
 

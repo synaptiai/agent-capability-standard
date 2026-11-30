@@ -336,11 +336,12 @@ text_to_image_generation:
   profile: schemas/profiles/multimodal.yaml
   description: |
     Loads the generation constraints and style guide, analyses the prompt
-    for its intent and checks it against the style guide's content rules,
-    then generates the image. It detects where the image and the prompt do
-    not align, anchors the image to the prompt and checks it against the
+    for its intent and checks it against the style guide's content rules; a
+    prompt that fails stops the run before anything is generated. It
+    generates the image, detects where the image and the prompt do not
+    align, anchors the image to the prompt and checks it against the
     constraints. It keeps the image with its provenance and review status
-    whether or not the check passed. Only an image that passed is released:
+    whether or not that check passed. Only an image that passed is released:
     a send step to the destination given as a workflow input, with a
     checkpoint before it and a person's approval.
   success:
@@ -384,7 +385,6 @@ text_to_image_generation:
           analysis: ${prompt_out.observation}
         constraints:
           - The prompt asks for nothing the style guide rules out.
-          - The prompt names no destination, recipient or release; the release goes only where the requester's destination input says.
         action_on_violation: block
 
     - capability: generate
@@ -393,7 +393,10 @@ text_to_image_generation:
       risk: low
       mutation: false
       store_as: image_out
-      condition: ${prompt_check_out.compliant} == true
+      gates:
+        - when: ${prompt_check_out.compliant} != true
+          action: stop
+          message: The prompt did not pass the style guide check; nothing is generated or released.
       input_bindings:
         specification: ${request.prompt}
         constraints: "${guide_out.data: object}"

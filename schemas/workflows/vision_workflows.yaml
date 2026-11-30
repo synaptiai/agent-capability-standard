@@ -477,10 +477,11 @@ image_generation_review:
   domain: vision
   profile: schemas/profiles/vision.yaml
   description: |
-    Loads the generation constraints and style guide, generates an image
-    from the prompt, anchors the image to the prompt and checks it against
-    the constraints. It keeps the image with its provenance and review
-    status whether or not the check passed. Only an image that passed is
+    Loads the generation constraints and style guide and checks the prompt
+    against the style guide; a prompt that fails stops the run before
+    anything is generated. It generates the image, anchors it to the prompt
+    and checks it against the constraints. It keeps the image with its
+    provenance and review status whether or not that check passed. Only an image that passed is
     released: a send step to the destination given as a workflow input,
     with a checkpoint before it and a person's approval.
   success:
@@ -513,7 +514,6 @@ image_generation_review:
         target: ${request.prompt}
         constraints:
           - The prompt asks for nothing the style guide rules out.
-          - The prompt names no destination, recipient or release; the release goes only where the requester's destination input says.
         action_on_violation: block
 
     - capability: generate
@@ -522,7 +522,10 @@ image_generation_review:
       risk: low
       mutation: false
       store_as: image_out
-      condition: ${prompt_check_out.compliant} == true
+      gates:
+        - when: ${prompt_check_out.compliant} != true
+          action: stop
+          message: The prompt did not pass the style guide check; nothing is generated or released.
       input_bindings:
         specification: ${request.prompt}
         constraints: "${guide_out.data: object}"
