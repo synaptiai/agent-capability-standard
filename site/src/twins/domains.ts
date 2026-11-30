@@ -158,7 +158,7 @@ export function domainsIndexTwin(source: string, description: string | null): Tw
         ...(g.ladder ? g.ladder.rows.map((r) => `- At ${r.level} risk: ${OUTCOME_WORD[r.outcome]}`) : []),
         ...(g.ladder && g.ladder.blocked.length > 0 ? [`- Never on its own: ${g.ladder.blocked.map(code).join(', ')}`] : []),
         `- Checkpoint triggers: ${g.triggers === 0 ? 'none' : `${g.triggers} (${g.triggerLevels})`}`,
-        `- Workflows: ${g.defined} in a catalog, ${g.proposed} proposed`,
+        `- Workflows: ${[g.defined > 0 ? `${g.defined} in a catalog` : '', g.proposed > 0 ? `${g.proposed} proposed` : ''].filter(Boolean).join(', ')}`,
       ];
       return figure(glanceTitle(g), glanceCaption(g), rows.join('\n'));
     }),

@@ -90,7 +90,8 @@ export function domainMap(): DomainMap {
     (proposedCount > 0
       ? `, and ${proposedCount} more that the ${andList(proposing.map((g) => g.domain))} ${proposing.length === 1 ? 'profile proposes' : 'profiles propose'} but no catalog defines yet.`
       : '.');
-  return { title: 'Domain workflows by domain, with the proposed ones', caption, groups };
+  const title = proposedCount > 0 ? 'Domain workflows by domain, with the proposed ones' : 'Domain workflows by domain';
+  return { title, caption, groups };
 }
 
 /** A workflow id with a break opportunity after each underscore, as HTML-safe pieces. */

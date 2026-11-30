@@ -151,7 +151,7 @@ transform:
 
 ## Available Workflows
 
-> **Note:** These workflows are proposed and pending inclusion in the workflow catalog. See the [workflow catalog](../../../schemas/workflow_catalog.yaml) for currently available patterns.
+> **Note:** Workflows 1 to 3 are defined in the [vision workflow catalog](../../../schemas/workflows/vision_workflows.yaml), which `schemas/profiles/vision.yaml` names. Each keeps its result with a `persist` step and creates a checkpoint before it. Workflow 4, Image Generation Review, is not in a catalog and the profile does not list it.
 
 ### 1. Image Classification Pipeline
 
@@ -164,7 +164,8 @@ transform:
 - `classify` -- Assign category labels with confidence
 - `ground` -- Anchor classification to visual evidence
 - `explain` -- Generate classification report
-- `checkpoint` -- Checkpoint before final output
+- `checkpoint` -- Checkpoint before the result is kept
+- `persist` -- Keep the grounded classification result
 - `audit` -- Record classification decision
 
 **Trigger:** Image submission or batch schedule
@@ -183,6 +184,8 @@ transform:
 - `ground` -- Anchor detections to image regions
 - `verify` -- Validate detections against thresholds
 - `explain` -- Generate detection report
+- `checkpoint` -- Checkpoint before the result is kept
+- `persist` -- Keep the checked detection result
 - `audit` -- Record detection results
 
 **Trigger:** Image or video frame submission
@@ -200,17 +203,20 @@ transform:
 - `compare` -- Compare against quality standards
 - `classify` -- Recommend disposition (pass/fail/review)
 - `ground` -- Anchor findings to image regions
-- `checkpoint` -- Checkpoint before disposition
 - `explain` -- Generate inspection report
+- `checkpoint` -- Checkpoint before the result is kept
+- `persist` -- Keep the disposition recommendation and report
 - `audit` -- Record inspection cycle
 
 **Trigger:** Batch completion or continuous inspection
 
-**Output:** Disposition recommendation with defect evidence
+**Output:** Disposition recommendation with defect evidence. Acting on the disposition is a person's decision outside the workflow.
 
 ### 4. Image Generation Review
 
 **Goal:** Generate images from prompts with human review checkpoints.
+
+**Not in a catalog.** Releasing the generated image outside the run is a `send` step, which needs a checkpoint before it and a person's approval. The workflow is defined once it is decided who approves a release and where a released image goes.
 
 **Capabilities used:**
 - `retrieve` -- Load generation constraints and style guides
@@ -269,5 +275,6 @@ checkpoint_policy:             # Capability ids or "*" (Standard 1.2.0 §5.21)
 ## Related Documentation
 
 - [Profile Schema](../../../schemas/profiles/profile_schema.yaml)
+- [Vision Workflows](../../../schemas/workflows/vision_workflows.yaml)
 - [Capability Ontology](../../../schemas/capability_ontology.yaml)
 - [OASF Comparison](../../research/analysis/OASF_comparison.md)

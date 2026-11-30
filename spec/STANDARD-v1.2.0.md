@@ -8,14 +8,20 @@
 [RFC-0008](RFC-0008-evidence-grounding-and-secrets.md),
 [RFC-0009](RFC-0009-checkpoint-rollback-send-memory.md),
 [RFC-0010](RFC-0010-profiles-trust-versioning-and-dialect.md) and
-[RFC-0011](RFC-0011-shell-like-tools-and-os-boundary.md); the reference validator and executor implement §4, §5
+[RFC-0011](RFC-0011-shell-like-tools-and-os-boundary.md); this text also
+carries the amendments that
+[RFC-0013](RFC-0013-override-actor-profile-versions-and-grounding-scope.md),
+a Draft, proposes (§3.1, §5.20, §5.21.2, §7.2, §7.3, §8.4, §10.3), which
+bind once RFC-0013 is Accepted; the reference validator and executor implement §4, §5
 and §9–§11 and claim class EX (§10.5); the Python SDK adapter and the
 Standard Agents binding implement §5.18 and claim class SL (§10.4), and the
 adapter relaxes a Bash call only under the operating-system boundary it
 declares and verifies (§5.18.3); the executor and both layers check
 grounding (§5.20) and apply domain profiles (§5.21); `grounded_agency`
-implements §7.1's entity ids and §8's arithmetic; §7.2 and §7.3 are not
-implemented
+implements §7.1's entity ids and §8's arithmetic, and `grounded_agency` and
+the TypeScript package implement §8.4's overrides; §7.2 is informative, and
+§7.3 binds a host that merges or splits entity records, which no reference
+layer does
 **Date:** 2026-11-27
 **Supersedes:** [STANDARD-v1.1.0](STANDARD-v1.1.0.md) (still supported; see §11.5)
 
@@ -155,7 +161,9 @@ output of a capability is the claim its step or call makes:
 
 F505 (`PROVENANCE_MISSING`) reports an output that breaks this section.
 Checking is opt-in (§5.20); where no grounding policy applies, this section
-is its producer's obligation.
+is its producer's obligation. Grounding shows that the producer had the
+evidence, not that the claims follow from it; the trace and the action
+records (§6.4) are the account of a run.
 
 ### 3.2 Auditable Transforms
 Every transformation MUST be either:
@@ -3308,7 +3316,8 @@ The output passes when at least one anchor counts: this Standard grounds an
 output as a whole, and does not say which anchor supports which field.
 Otherwise it MUST be marked inferred, with an `inference_method` of §4.1.1's vocabulary and a
 `confidence` from 0 to 1, or the step fails: F505. F505 is not retried
-(§5.2); a failure mode can fire on it (§5.12).
+(§5.2); a failure mode can fire on it (§5.12). A pass shows that the
+producer had the evidence, not that the claims follow from it (§3.1).
 
 Outputs the executor builds itself (an `invoke` step's, a quorum's, the
 output of a wait, and the result of a `delegate` step that waits; §5.12,
@@ -3411,6 +3420,36 @@ its zero-based position among the profiles given, when it has no valid
 | W604 | A top-level member is not one the table lists; it is ignored. A member whose name starts with `x-` is never reported |
 | W602 | Its `checkpoint_policy` gives `never` for a capability the ontology requires a checkpoint before (by `requires_checkpoint`, or a `checkpoint` `requires` edge as for `rollback`); it has no effect |
 | W603 | Its `require_review` or `require_human` is `critical`, which is deprecated and read as `none` |
+
+**Profile versions.** A new version of a profile (one with the same
+`domain`) raises its `version` (§11.1):
+
+- MAJOR when it changes `trust_weights` in any way (adds, removes or
+  changes a key), or loosens a rule;
+- MINOR when it changes another member with effect, `standard` or
+  `ontology`, and loosens no rule;
+- PATCH when it changes only members the table marks informative, or
+  extension members `x-...`.
+
+A change **loosens** a rule when:
+
+| Member | It loosens when |
+|--------|-----------------|
+| `risk_thresholds.auto_approve` | It covers more levels, or is removed |
+| `risk_thresholds.require_review`, `risk_thresholds.require_human` | It covers fewer levels, or is removed |
+| `risk_thresholds.block_autonomous`, `evidence_policy.require_grounding` | An id is removed from it |
+| `checkpoint_policy` | A key is removed, or its value becomes weaker in the order `always`, `medium_risk`, `high_risk`, `never` (strongest first) |
+| `evidence_policy.required_anchor_types` | A kind is added, or the member is removed |
+| `evidence_policy.minimum_confidence` | It is lowered or removed |
+| `allowed_destinations` | An entry is added, or the member is removed |
+
+Removing a member removes each of its parts. A change that a member's row
+calls loosening is one even where another member makes it harmless, such
+as a `checkpoint_policy` key removed while `*` still covers it. Within one
+MAJOR version, then, a later version keeps the trust weights of an earlier
+one and never loosens it. The rule binds whoever publishes a new version:
+an implementation that loads one version has no other to compare it with,
+and does not check it.
 
 #### 5.21.3 Effect on Steps and Calls
 
@@ -3903,14 +3942,24 @@ implementation checked either form.
 
 ### 7.2 Alias Confidence Scoring
 
-Alias matching MUST use weighted feature scoring:
+This section is informative.
 
-| Feature | Weight Range | Description |
-|---------|--------------|-------------|
-| Exact match | 1.0 | Identical identifiers |
-| Fuzzy match | 0.0-0.9 | Similar but not identical |
-| Cross-reference | 0.5-1.0 | Linked by another source |
-| Temporal proximity | 0.0-0.5 | Close in time |
+A host that proposes merges usually scores how likely two records are to
+denote one entity, from features such as these:
+
+| Feature | Description |
+|---------|-------------|
+| Exact match | Identical identifiers |
+| Fuzzy match | Similar but not identical |
+| Cross-reference | Linked by another source |
+| Temporal proximity | Close in time |
+
+`identity_resolution_policy.yaml` gives one heuristic: eight features with
+weights and four thresholds. Its weights are not normalised: they sum to
+2.1, so the policy alone does not give a score from 0 to 1, and a host that
+uses it chooses how to combine them. Its thresholds leave scores from 0.4
+to 0.6 without an action. A host chooses its own features, weights and
+thresholds. Whatever score proposes a merge, the merge is subject to §7.3.
 
 ### 7.3 Merge/Split Rules
 
@@ -3921,6 +3970,11 @@ Hard constraints that MUST NOT be violated:
 - Never merge entities with conflicting unique identifiers
 - Never merge across incompatible entity types
 - Always record merge/split in lineage
+
+These constraints bind a host that merges or splits entity records. This
+version defines no inputs or outcomes for checking them and no vectors,
+and no reference layer merges or splits. RFC-0012 proposes them as checks
+with vectors for Standard 1.3.0.
 
 ---
 
@@ -4027,15 +4081,33 @@ A **manual override** replaces, by a person's or an agent's decision, what
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
-| `allow_manual_override` | boolean | No | When false, an implementation refuses every override |
-| `requires_anchors` | boolean | No | When true, an override MUST cite at least one evidence anchor for the value it sets, and one that cites none is refused |
-| `audit_required` | boolean | No | When true, an override MUST be recorded as an audit record (§6.4) before it takes effect |
+| `allow_manual_override` | boolean | No | When false, an implementation refuses every override. Default true |
+| `requires_anchors` | boolean | No | `true` restates that an override MUST cite at least one evidence anchor for the value it sets, and one that cites none is refused; a model that sets it to `false` is invalid |
+| `requires_person` | boolean | No | When true, an override whose actor is not a person (an `actor_identity` whose `kind` is not `human`) is refused. Default false |
+| `audit_required` | boolean | No | `true` restates the rule below; a model that sets it to `false` is invalid |
 
-The audit record of an override is an action record whose `intent` names
-the override, whose `actor_identity` (or `actor`) is who made it, whose
-`details` hold what was overridden, the value it had and the value set, and
-whose `anchors` are the anchors cited. An override whose record cannot be
-written does not take effect.
+Any other member, except an extension member `x-...`, and a member of the
+table whose value is not a boolean make the model invalid, and an
+implementation refuses the model.
+
+Every override names who made it: its `actor_identity`, an agent identity
+of §5.17 with a non-empty `principal` and a `kind` of `agent`, `human` or
+`service`. An override without one is refused.
+
+Every override that takes effect MUST be recorded as an audit record
+(§6.4) before it takes effect. The record is an action record whose
+`intent` names the override, whose `actor` is the actor identity's `kind`
+and whose `actor_identity` is that identity, whose `details` hold what was
+overridden, the value it had and the value set, and whose `anchors` are the
+anchors cited. An override whose record cannot be written does not take
+effect.
+
+An implementation checks an override in this order and refuses it with the
+first reason that applies: the model's `overrides` is invalid
+(`invalid_model`); `allow_manual_override` is false (`overrides_off`);
+there is no valid actor identity (`no_actor`); `requires_person` is true
+and the actor is not a person (`person_required`); no anchor is cited
+(`no_anchor`). The override vectors (§10.3) fix these results.
 
 ---
 
@@ -4355,8 +4427,8 @@ the outputs or error reasons it must give; a host that states it implements
 Trust vectors (`tests/conformance/trust/`), profile vectors
 (`tests/conformance/profiles/`) and entity id vectors
 (`tests/conformance/entities/ids.json`) are normative for §8, §5.21 and §7.1.
-An implementation that computes trust scores or resolves conflicts MUST give
-each trust vector's result within the file's `tolerance`, and refuse what a
+An implementation of a part of §8 MUST give the result of each trust vector
+for that part, within any `tolerance` the file states, and refuse what a
 vector expects refused. One of any level or class that applies profiles
 loads and applies them as §5.21 says, and MUST report each `load` vector's
 diagnostics (code and field) and compute each `effective` vector's flags and
@@ -4704,7 +4776,7 @@ the one published with this version.
 | Events (canonical) | `schemas/event_schema.yaml` | 1.2.0 | §6.2, §6.5 |
 | Entity taxonomy (canonical) | `schemas/entity_taxonomy.yaml` | 1.1.0 | §7.1 |
 | Authority trust model (canonical) | `schemas/authority_trust_model.yaml` | 1.2.0 | §8 |
-| Identity resolution policy (canonical) | `schemas/identity_resolution_policy.yaml` | 1.0.0 | §7.2, §7.3 |
+| Identity resolution policy (canonical, informative) | `schemas/identity_resolution_policy.yaml` | 1.0.0 | §7.2 |
 | Review verdict | `schemas/review_verdict_schema.yaml` | 1.1.0 | §5.16 |
 | Agent identity | `schemas/agent_identity_schema.yaml` | 1.1.0 | §5.17 |
 | Agent manifest | `schemas/agent_manifest_schema.yaml` | 1.0.0 | §5.15.1 |
@@ -4775,12 +4847,17 @@ Typed annotations are OPTIONAL when:
 
 ### 12.4 Selecting Conformance Level
 
-| Your situation | Start with | Target |
-|----------------|------------|--------|
-| New to the standard | L1 | L2 within 1 month |
-| Existing workflows, want validation | L2 | L3 within 1 quarter |
-| Production system, high reliability needed | L3 | L4 for auto-fix |
-| Compliance/audit requirements | L3 minimum | L4 recommended |
+Levels L1–L4 rank validators; SL and EX are classes (§10.1). Claim what
+the component you build meets:
+
+| Component | Claim | Shown by |
+|-----------|-------|----------|
+| Validator | L1–L4 | The fixtures of the level (§10.3) |
+| Safety layer | SL | The binding and call-sequence fixtures (§10.4) |
+| Executor | EX | The runtime fixtures (§10.5) |
+
+The [adoption guide](../docs/guides/ADOPTION.md) takes these components in
+five stages.
 
 ### 12.5 Common Patterns
 
@@ -4972,6 +5049,7 @@ same expression and whose action escalates to a handler (§5.12).
 - [RFC-0009: Checkpoint, Rollback, Send and Memory](RFC-0009-checkpoint-rollback-send-memory.md)
 - [RFC-0010: Domain Profiles, Trust, Versioning and Schema Dialect](RFC-0010-profiles-trust-versioning-and-dialect.md)
 - [RFC-0011: Shell-like tools and the operating-system boundary](RFC-0011-shell-like-tools-and-os-boundary.md)
+- [RFC-0013: Override actors, profile versions and the scope of grounding](RFC-0013-override-actor-profile-versions-and-grounding-scope.md)
 - [Agent Skills specification](https://agentskills.io/specification) (the skill format of the reference plugin)
 - [Common Expression Language](https://github.com/google/cel-spec)
 - [Whitepaper: Grounded Agency](WHITEPAPER.md)
@@ -5380,6 +5458,35 @@ Clarifications of 1.1 semantics apply to 1.0 and 1.1 workflows too.
   and the code that runs outside it; its schema's required member
   `shell_tools`; a class SL criterion for classifying calls (§10.4)
 - The terms shell-like tool and operating-system boundary (§2)
+
+### D.9 Override actors, profile versions and the scope of grounding (RFC-0013, a Draft)
+
+**Clarifications** (apply to workflows of every version):
+
+- Grounding: anchors establish that the producer had the evidence it
+  cites, not that the output's claims follow from it; the trace and the
+  action records are the account of a run (§3.1, §5.20)
+- Alias confidence scoring is informative: 1.1 required weighted feature
+  scoring without saying how the weights combine (§7.2)
+- The merge and split constraints bind a host that merges or splits entity
+  records (§7.3)
+
+**New in 1.2.0** (binds implementations of §8.4 and profile authors, not
+workflows):
+
+- Every manual override names its actor identity, cites an anchor and is
+  recorded before it takes effect; `overrides.requires_person`; a model
+  with `requires_anchors: false`, `audit_required: false` or another member
+  of `overrides` is invalid; the order of the refusal reasons; override
+  vectors (§8.4, §10.3)
+- Profile version semantics: MAJOR for a change to `trust_weights` or a
+  loosened rule, MINOR for any other change with effect, PATCH for
+  informative members (§5.21.2)
+
+### D.10 Editorial changes
+
+- Selecting a conformance level: a validator claims L1–L4, a safety layer
+  SL and an executor EX, and the table no longer sets timelines (§12.4)
 
 ---
 

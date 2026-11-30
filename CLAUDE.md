@@ -21,6 +21,11 @@ Each is validated with the reference catalog in its catalog set (Standard
 python tools/validate_profiles.py
 ```
 
+### Check that each shipped profile's version rises as STANDARD §5.21.2 says
+```bash
+python tools/check_profile_versions.py   # compares with the latest release tag
+```
+
 ### Validate skill file references (no phantom paths)
 ```bash
 python tools/validate_skill_refs.py

@@ -12,7 +12,8 @@ Validates:
 1) Every §6.1 schema exists, parses, and carries the shared schema header
 2) STANDARD §6.2 -- canonical events declare every MUST field as required
 3) STANDARD §6.3 -- world state declares every MUST field as required
-4) authority_trust_model internal consistency (source symmetry, decay model)
+4) authority_trust_model internal consistency (source symmetry, decay model,
+   the members of overrides, §8.4)
 5) identity_resolution_policy threshold ordering and weight ranges
 6) entity_taxonomy id convention
 7) Cross-file agreement between the trust model and the benchmark fixture,
@@ -216,6 +217,46 @@ def validate_world_state_schema(
             )
 
 
+# Standard v1.2 §8.4 (RFC-0013): the members of the trust model's overrides.
+OVERRIDE_MEMBERS = (
+    "allow_manual_override",
+    "requires_anchors",
+    "requires_person",
+    "audit_required",
+)
+
+
+def validate_overrides(overrides: Any, errors: list[str], name: str) -> None:
+    """The trust model's ``overrides`` (§8.4): booleans, no member other than
+    the four and ``x-...``, and never ``requires_anchors: false`` or
+    ``audit_required: false``."""
+    if overrides is None:
+        return
+    if not isinstance(overrides, dict):
+        errors.append(f"[{name}] overrides is not a mapping (§8.4)")
+        return
+    for member, value in overrides.items():
+        if isinstance(member, str) and member.startswith("x-"):
+            continue
+        if member not in OVERRIDE_MEMBERS:
+            errors.append(
+                f"[{name}] overrides has the member '{member}', not one of "
+                f"{', '.join(OVERRIDE_MEMBERS)} (§8.4)"
+            )
+        elif not isinstance(value, bool):
+            errors.append(f"[{name}] overrides.{member} = {value!r} is not a boolean")
+    if overrides.get("requires_anchors") is False:
+        errors.append(
+            f"[{name}] overrides.requires_anchors is false: every override "
+            f"cites at least one evidence anchor (§8.4)"
+        )
+    if overrides.get("audit_required") is False:
+        errors.append(
+            f"[{name}] overrides.audit_required is false: every override is "
+            f"recorded before it takes effect (§8.4)"
+        )
+
+
 def validate_trust_model(schema: dict[str, Any], errors: list[str], name: str) -> None:
     """Internal consistency of the authority trust model."""
     ranking = schema.get("source_ranking") or {}
@@ -310,6 +351,8 @@ def validate_trust_model(schema: dict[str, Any], errors: list[str], name: str) -
                         f"[{name}] field_authority.{member}['{field}'] names "
                         f"unknown source '{source}'"
                     )
+
+    validate_overrides(schema.get("overrides"), errors, name)
 
     decay = schema.get("decay_model") or {}
     half_life = decay.get("half_life")

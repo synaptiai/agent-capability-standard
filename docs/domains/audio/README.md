@@ -158,7 +158,7 @@ generate:
 
 ## Available Workflows
 
-> **Note:** These workflows are proposed and pending inclusion in the workflow catalog. See the [workflow catalog](../../../schemas/workflow_catalog.yaml) for currently available patterns.
+> **Note:** Workflows 1, 2 and 4 are defined in the [audio workflow catalog](../../../schemas/workflows/audio_workflows.yaml), which `schemas/profiles/audio.yaml` names. Each keeps its result with a `persist` step and creates a checkpoint before it. Workflow 3, Speaker Verification, is not in a catalog and the profile does not list it.
 
 ### 1. Speech Recognition Pipeline
 
@@ -172,7 +172,8 @@ generate:
 - `measure` -- Quantify transcription confidence and signal quality
 - `ground` -- Anchor transcript segments to audio time ranges
 - `verify` -- Validate transcription against quality thresholds
-- `checkpoint` -- Checkpoint before final output
+- `checkpoint` -- Checkpoint before the transcript is kept
+- `persist` -- Keep the checked transcript
 - `audit` -- Record transcription decision
 
 **Trigger:** Audio submission or stream start
@@ -190,6 +191,8 @@ generate:
 - `classify` -- Assign category labels with confidence
 - `ground` -- Anchor classifications to time segments
 - `explain` -- Generate classification report
+- `checkpoint` -- Checkpoint before the labels are kept
+- `persist` -- Keep the grounded segment labels
 - `audit` -- Record classification results
 
 **Trigger:** Audio submission or continuous monitoring
@@ -199,6 +202,8 @@ generate:
 ### 3. Speaker Verification
 
 **Goal:** Verify speaker identity with privacy-aware checkpoints.
+
+**Not in a catalog.** Disclosing the verified identity outside the run is a `send` step, which needs a checkpoint before it and a person's approval. The workflow is defined once it is decided who approves a disclosure and where the identity goes.
 
 **Capabilities used:**
 - `retrieve` -- Load reference voiceprints
@@ -227,6 +232,8 @@ generate:
 - `compare` -- Compare against quality thresholds
 - `classify` -- Recommend quality disposition
 - `explain` -- Generate quality assessment report
+- `checkpoint` -- Checkpoint before the assessment is kept
+- `persist` -- Keep the assessment and its recommendations
 - `audit` -- Record assessment results
 
 **Trigger:** Audio ingestion or quality check request
@@ -280,5 +287,6 @@ evidence_policy:
 ## Related Documentation
 
 - [Profile Schema](../../../schemas/profiles/profile_schema.yaml)
+- [Audio Workflows](../../../schemas/workflows/audio_workflows.yaml)
 - [Capability Ontology](../../../schemas/capability_ontology.yaml)
 - [OASF Comparison](../../research/analysis/OASF_comparison.md)

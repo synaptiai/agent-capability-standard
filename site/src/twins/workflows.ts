@@ -121,10 +121,15 @@ export function workflowsIndexTwin(): Twin {
     figure(
       dom.title,
       dom.caption,
-      table(
-        ['Domain', 'In a catalog', 'Proposed'],
-        dom.groups.map((g) => [mdLink(g.domain, `/domains/${g.domain}/`), g.defined.map((w) => code(w.id)).join(', ') || 'none', g.proposed.map(code).join(', ') || 'none']),
-      ),
+      dom.groups.some((g) => g.proposed.length > 0)
+        ? table(
+            ['Domain', 'In a catalog', 'Proposed'],
+            dom.groups.map((g) => [mdLink(g.domain, `/domains/${g.domain}/`), g.defined.map((w) => code(w.id)).join(', ') || 'none', g.proposed.map(code).join(', ') || 'none']),
+          )
+        : table(
+            ['Domain', 'In a catalog'],
+            dom.groups.map((g) => [mdLink(g.domain, `/domains/${g.domain}/`), g.defined.map((w) => code(w.id)).join(', ')]),
+          ),
     ),
     rows(wfs.domain),
   );

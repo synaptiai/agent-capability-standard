@@ -753,7 +753,11 @@ sandbox runtime skips a glob such as `audit.log*`):
   superproject, so the superproject's git directories get the same rules,
   found with `git rev-parse --show-superproject-working-tree`, up to the
   outermost one. A project in no
-  repository has no `acs/` rule.
+  repository has no `acs/` rule. A repository git refuses (exit 128 where a
+  `GIT_DIR` is set or a `.git` is in the project directory or one above it,
+  up to where git's discovery stops: a bad configuration line, an invalid
+  `HEAD`, dubious ownership) is refused with exit status 2; repair it, then
+  make the rules again.
 - A rule names a path that exists when the settings are made, so make them
   again after `git worktree add` or a submodule's first checkout.
 - A project path reached through a symbolic link gets the rules under both
@@ -1634,7 +1638,7 @@ skill writes its own records, of the events a workflow reports.
 - Never writes the tool input: a command, a file's content or a skill's arguments can hold a credential. A SHA-256 digest of the input is written in its place
 - Uses HMAC-SHA256 chaining for tamper detection (SEC-005), under the key in `~/.config/acs/audit.key`, else `AUDIT_HMAC_KEY` (below)
 - Each entry includes the HMAC of the previous entry, creating a hash chain: a changed or removed entry breaks the link of the entry after it
-- Keeps the chain's end in `.claude/audit.head`: the number of entries and the last one's `hmac`, signed with the same key (`head_hmac`, the HMAC of `acs-audit-head:<entries>:<hmac>`), and the same head, its anchor, in the project's git directory (`<git dir>/acs/audit.head`; none outside a repository). Removing the last entries, or the whole log, breaks no link; the head shows it, and a command that removes `.claude` whole with the log and its head (`git clean -fdx`) leaves the anchor, which shows it. An earlier head written back with the cut, or one signed anew with the key, shows nothing: only a witness kept off the agent's reach does (below). Before it appends, the hook checks that the log still holds the entry the head and the anchor record, at its place: when it does not, or one is not a head this key signed, the hook says so, writes the line, and leaves both as they are, the evidence of the cut. The pre-tool-use hook refuses a call that names the head, `.claude` or the git directory's `acs/` (`F504`). To start a new log, move `audit.log`, `audit.head` and the anchor aside together
+- Keeps the chain's end in `.claude/audit.head`: the number of entries and the last one's `hmac`, signed with the same key (`head_hmac`, the HMAC of `acs-audit-head:<entries>:<hmac>`), and the same head, its anchor, in the project's git directory (`<git dir>/acs/audit.head`; none outside a repository, and where git refuses the repository at a `GIT_DIR`, or at a `.git` in the project directory or one above it up to where git's discovery stops (a directory `GIT_CEILING_DIRECTORIES` names, or a filesystem boundary unless `GIT_DISCOVERY_ACROSS_FILESYSTEM` is true), for a bad configuration line or an invalid `HEAD`, the hook says at each line that the anchor is neither read nor kept). Removing the last entries, or the whole log, breaks no link; the head shows it, and a command that removes `.claude` whole with the log and its head (`git clean -fdx`) leaves the anchor, which shows it. An earlier head written back with the cut, or one signed anew with the key, shows nothing: only a witness kept off the agent's reach does (below). Before it appends, the hook checks that the log still holds the entry the head and the anchor record, at its place: when it does not, or one is not a head this key signed, the hook says so, writes the line, and leaves both as they are, the evidence of the cut. The pre-tool-use hook refuses a call that names the head, `.claude` or the git directory's `acs/` (`F504`). To start a new log, move `audit.log`, `audit.head` and the anchor aside together
 - Serializes concurrent runs (tool calls made in parallel) with flock(2) on the log file itself, opened for append, taken by `perl` or, without it, by `flock`, so the chain stays in order and sessions using either exclude each other. There is no separate lock file, and the kernel releases the lock when its holder exits, however it exits. A run tries for at most `AUDIT_LOCK_WAIT` seconds (default 40, at most 55) and then appends without the lock, with a warning, at once where the lock cannot be taken at all: the verifier reports an entry out of chain order, and a held lock cannot silence the log
 
 The log is a best-effort capture (STANDARD v1.2 §6.4): it can miss a call,
@@ -1936,7 +1940,21 @@ does not name a commit a checkpoint entered in `<git dir>/acs/checkpoints/commit
 or that runs in another repository, restores no checkpoint and is blocked
 with `F503 ROLLBACK_FAILED:`; it reads the command's words as the shell
 passes them, and any spelling of a stash restore but `git stash apply|pop
-<id>`, those four words alone, is blocked the same way.
+<id>`, those four words alone, is blocked the same way. It runs git as
+the hooks here do: with `core.fsmonitor` and hooks turned off, no object
+fetched, no input, and for at most 5 seconds, in POSIX `sh` (`rb_git`); a
+git that did not answer names no git directory, so the restore is blocked
+with `F503 ROLLBACK_FAILED:`, with a reason that says git did not answer.
+
+A skill's file can also embed shell commands that Claude Code runs while
+it loads the skill. From Claude Code 2.1.332 the pre-tool-use hook checks
+each one on `PreSkillShellCommand` (above); an earlier Claude Code runs them
+with no hook, so set Claude Code's `disableSkillShellExecution` in your user
+or managed settings. The plugin's verify, search and audit skills embed
+context commands (`pwd`, `git status`, `git log`, `find`): with the setting
+on they do not run and the skill loads without that context; with it off,
+those the hook lets pass run with no time bound, and `git status` runs the
+program a repository's `core.fsmonitor` names.
 
 The `persist` skill's command hook, the `audit` skill's `Bash` hook and
 `pretooluse_require_checkpoint.sh` (for `TodoWrite`, `TaskCreate` and
@@ -2038,6 +2056,55 @@ opens a set it cannot read exactly, the run from it to the last `]` may
 match any run, so it matches every name bash does, never fewer, and it
 reads a word in time linear in its length. The send hook, which removes a
 run's quotes before, also reads a `]` after a set as part of it.
+
+## Host Gaps
+
+The places where Claude Code can run a call without the hooks' check, and
+what is decided for each. [SECURITY.md §5.5](../spec/SECURITY.md#decisions-on-the-host-gaps)
+gives the reasons. Tracked items are in
+[#144](https://github.com/synaptiai/agent-capability-standard/issues/144).
+
+- **A Claude Code older than 2.1.295** ignores `onFailure: "block"` and runs
+  a call whose hook failed or timed out. Closed from 2.1.295; accepted
+  below it.
+- **A hook that waits on git.** Closed: every git command the hooks and the
+  rollback skill's hook run stops after 5 seconds.
+- **The marker is used before the person answers the prompt.** Tracked: no
+  hook event carries the person's answer with the call id. Accepted until
+  Claude Code has one.
+- **The layer's records are files any process of the user can write.**
+  Closed for sandboxed commands by the deny rules and the sandbox
+  ([Keeping the Agent from the Records](#keeping-the-agent-from-the-records));
+  accepted otherwise.
+- **Settings given when Claude Code starts, and the sources it applied,**
+  are not visible to a hook. Tracked: a host feature request. Accepted
+  until then.
+- **Claude Code started in the home directory** reads
+  `~/.claude/settings.json` as the project's settings too. Accepted: there
+  the layer's settings belong in managed settings or the environment
+  Claude Code starts in.
+- **Hooks start through `/bin/sh -c` with the project's `env`.** Tracked: a
+  host feature request. Until then the hooks refuse every call while the
+  project's settings set a variable that is not Claude Code's own; review
+  a repository's settings before accepting them.
+- **A skill's embedded commands** run with no `PreToolUse` event. Closed
+  from Claude Code 2.1.332 by the check on `PreSkillShellCommand`; on an
+  earlier version, set `disableSkillShellExecution`. A subagent
+  definition's hooks and MCP servers: accepted, no event covers them.
+- **The Bash tool's shell snapshot and the login shell** reach no hook.
+  Accepted: the hooks' reading of a command is advisory, and the sandbox is
+  the boundary.
+- **No destination policy.** Tracked: a destination policy for the
+  remote-write and MCP tools. Until it lands, Bash reaches only the
+  sandbox's network allowlist, and the remote-write tools write only to the
+  recorded origin.
+- **A file the agent writes that another program later runs** outside the
+  sandbox (a git hook, an editor's task, a CI configuration). Accepted.
+- **A sandbox that cannot start.** Closed: the setup command writes
+  `failIfUnavailable: true`, and the hook relaxes Bash only while it is
+  verified.
+- **A change a person approves with a valid credential.** Accepted: the
+  approval is the control.
 
 ## Relationship to Spec
 

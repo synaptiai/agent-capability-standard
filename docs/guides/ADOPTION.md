@@ -202,23 +202,24 @@ error.
 ## Starting points for each domain
 
 Each domain profile in `schemas/profiles/` can start an adoption. Copy the
-profile into `<project>/profiles/` and the domain's workflow catalog, where
-one exists, into `<project>/`, then run stages 1, 3 and 5 on them.
+profile into `<project>/profiles/` and the domain's workflow catalog into
+`<project>/`, then run stages 1, 3 and 5 on them.
 
 | Domain | Profile | Workflow catalog | Domain page |
 |--------|---------|------------------|-------------|
-| Audio | `schemas/profiles/audio.yaml` | None yet | [Audio](../domains/audio/README.md) |
+| Audio | `schemas/profiles/audio.yaml` | `schemas/workflows/audio_workflows.yaml` | [Audio](../domains/audio/README.md) |
 | Data analysis | `schemas/profiles/data_analysis.yaml` | `schemas/workflows/data_analysis_workflows.yaml` | [Data analysis](../domains/data-analysis/README.md) |
 | Healthcare | `schemas/profiles/healthcare.yaml` | `schemas/workflows/healthcare_workflows.yaml` | [Healthcare](../domains/healthcare/README.md) |
 | Manufacturing | `schemas/profiles/manufacturing.yaml` | `schemas/workflows/manufacturing_workflows.yaml` | [Manufacturing](../domains/manufacturing/README.md) |
-| Multimodal | `schemas/profiles/multimodal.yaml` | None yet | [Multimodal](../domains/multimodal/README.md) |
+| Multimodal | `schemas/profiles/multimodal.yaml` | `schemas/workflows/multimodal_workflows.yaml` | [Multimodal](../domains/multimodal/README.md) |
 | Personal assistant | `schemas/profiles/personal_assistant.yaml` | `schemas/workflows/personal_assistant_workflows.yaml` | [Personal assistant](../domains/personal-assistant/README.md) |
-| Vision | `schemas/profiles/vision.yaml` | None yet | [Vision](../domains/vision/README.md) |
+| Vision | `schemas/profiles/vision.yaml` | `schemas/workflows/vision_workflows.yaml` | [Vision](../domains/vision/README.md) |
 
-The domain catalogs in the repository declare Standard 1.1.0 in their
-headers. In your copy, change the first line to
-`# Standard version: 1.2.0`; each of the four catalogs passes strict
-validation with that header.
+The audio, multimodal and vision catalogs declare Standard 1.2.0 in their
+headers. The data analysis, healthcare, manufacturing and personal assistant
+catalogs declare 1.1.0: in your copy of one of them, change the first line to
+`# Standard version: 1.2.0`; each of the four passes strict validation with
+that header.
 
 Stage 1, for the healthcare starter:
 
