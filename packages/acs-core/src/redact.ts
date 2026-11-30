@@ -73,7 +73,9 @@
  * secret in base64 or another encoding than these, unless it is registered
  * in that form too. In a JSON value, a member
  * whose name ends in a credential name (in any case, after any prefix:
- * `accessToken`, `dbPassword`, `x-api-key`) or in `authorization`, `cookie`
+ * `accessToken`, `dbPassword`, `x-api-key`), in the plural of one other
+ * than bare `token` and `key` (`secrets`, `credentials`, `api_keys`; not
+ * `tokens`, `max_tokens` or `keys`), or in `authorization`, `cookie`
  * or `cookies` (the structured `Authorization`, `Proxy-Authorization`,
  * `Cookie` and `Set-Cookie` headers, a HAR's cookies) is a secret member,
  * and so is a header given as a pair: the `value` member of an object whose

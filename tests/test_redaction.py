@@ -841,6 +841,24 @@ def test_holds_credential_lets_prose_pass(text: str) -> None:
     assert not holds_credential({"todos": [{"content": text}]})
 
 
+@pytest.mark.parametrize(
+    "data",
+    [
+        {"file": Path("ghp_" + "a" * 36)},
+        {"password": Path("abc12345xyz9")},
+        {"items": [b"password = 'hunter22xabc'"]},
+    ],
+    ids=["token_path", "path_under_password", "bytes"],
+)
+def test_holds_credential_reads_a_value_json_cannot_write(data: dict[str, Any]) -> None:
+    """A value JSON has no form for (a path, bytes) is read as its str, as
+    json.dumps(..., default=str) writes it: data is read one value at a
+    time, and such a value is one."""
+    from grounded_agency.state.redaction import holds_credential
+
+    assert holds_credential(data)
+
+
 # The forms the refusal rule reads and redaction does not: a long-prefix
 # token glued after a letter or digit (`xghp_...`), and an AWS access key
 # id with a letter or digit glued after it. No token starts, and no key id
