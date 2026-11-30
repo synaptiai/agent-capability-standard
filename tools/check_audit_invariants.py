@@ -358,16 +358,26 @@ def check_log(
         call_id = (
             entry.get("call_id") if isinstance(entry.get("call_id"), str) else None
         )
-        when = _time(entry.get("timestamp"))
-        if since is not None and when is not None and when < since:
-            report.before_since += 1
-            if call_id is not None and safe(call_id) in markers:
-                named.add(safe(call_id))
-            continue
         status = str(entry.get("status"))
-        report.by_status[status] += 1
         recorded_by = entry.get("recorded_by")
         recorded_by = recorded_by if isinstance(recorded_by, dict) else {}
+        sha = recorded_by.get("config_sha256")
+        when = _time(entry.get("timestamp"))
+        if since is not None and when is not None and when < since:
+            # Not checked, but its marker is still its own, and the first
+            # line checked is compared with its configuration.
+            report.before_since += 1
+            if (
+                status in RAN
+                and tool not in UNGATED_TOOLS
+                and call_id is not None
+                and safe(call_id) in markers
+            ):
+                named.add(safe(call_id))
+            if isinstance(sha, str):
+                config, config_line = sha, number
+            continue
+        report.by_status[status] += 1
         settings = recorded_by.get("settings")
         report.by_settings[_settings_key(settings)] += 1
         report.versions[str(recorded_by.get("version"))] += 1
@@ -386,7 +396,6 @@ def check_log(
             report.anomalies.append(
                 {"rule": "approval_off", "line": number, "call_id": call_id}
             )
-        sha = recorded_by.get("config_sha256")
         if isinstance(sha, str):
             if config is not None and sha != config:
                 transition = {

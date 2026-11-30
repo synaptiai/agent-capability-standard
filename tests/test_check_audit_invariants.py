@@ -299,6 +299,42 @@ class TestThePluginLog:
         assert "stamped before --since (counted, not checked): 2" in result.stdout
         assert cli("--log-file", str(log), "--since", "last week").returncode == 2
 
+    def test_since_sees_a_change_of_configuration_at_its_start(
+        self, tmp_path: Path
+    ) -> None:
+        """The first line from --since on is compared with the line before
+        it: a configuration that changed there changed in the window."""
+        lines = [
+            line("Read", "toolu_1", timestamp="2026-11-01T10:00:00Z"),
+            line("Read", "toolu_2", config="b" * 64),
+        ]
+        log = project_with(tmp_path, lines)
+        report = monitor.run(log, None, since=monitor._time("2026-11-27T00:00:00Z"))
+        assert [(a["rule"], a["after_line"]) for a in report.anomalies] == [
+            ("config_changed", 1)
+        ]
+
+    def test_since_names_the_marker_of_a_refusal_as_it_would_after(
+        self, tmp_path: Path
+    ) -> None:
+        """A refused call's used marker (an F502 block uses one) is left
+        unmatched before --since as it is after it: the call did not run."""
+        lines = [
+            line(
+                "Write",
+                "toolu_old",
+                status="rejected",
+                code="F502",
+                timestamp="2026-11-01T10:00:00Z",
+            ),
+            line("Write", "toolu_new", status="rejected", code="F502"),
+        ]
+        markers = ["chk_1.toolu_old.Ab12Cd", "chk_2.toolu_new.Ab12Cd"]
+        log = project_with(tmp_path, lines, markers)
+        assert monitor.run(log, None).unmatched_markers == markers
+        report = monitor.run(log, None, since=monitor._time("2026-11-27T00:00:00Z"))
+        assert report.unmatched_markers == markers
+
     def test_no_log_is_not_run(self, tmp_path: Path) -> None:
         result = cli("--log-file", str(tmp_path / "audit.log"))
         assert result.returncode == 2
@@ -667,7 +703,9 @@ def test_lines_the_hook_writes_are_read_and_verified(tmp_path: Path) -> None:
     shutil.which("jq") is None or shutil.which("openssl") is None,
     reason="the hook needs jq and openssl",
 )
-@pytest.mark.parametrize("session", ["", "a b", "x" * 129, "id\nother", 7])
+@pytest.mark.parametrize(
+    "session", ["", "a b", "x" * 129, "id\nother", "id\n", "\nid", "i\x00d", 7]
+)
 def test_the_hook_names_no_session_id_that_is_not_plain(
     tmp_path: Path, session: object
 ) -> None:

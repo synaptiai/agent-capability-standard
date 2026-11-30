@@ -314,9 +314,15 @@ if [ -n "$refused_code" ]; then
 fi
 call_id=$(printf '%s' "$input" | jq -r '.tool_use_id | strings' 2>/dev/null || echo "")
 # The session the call belongs to, as Claude Code names it: kept only when
-# it is plain, so a line names no text from elsewhere.
-session_id=$(printf '%s' "$input" | jq -r '.session_id | strings' 2>/dev/null || echo "")
-[[ "$session_id" =~ ^[A-Za-z0-9._-]{1,128}$ ]] || session_id=""
+# it is plain, so a line names no text from elsewhere. Read as JSON text,
+# not raw: a command substitution drops a NUL and a trailing newline, so a
+# raw read would pass "id\n" as "id"; in JSON text both are escapes.
+session_id=$(printf '%s' "$input" | jq -c '.session_id | strings' 2>/dev/null || echo "")
+if [[ "$session_id" =~ ^\"[A-Za-z0-9._-]{1,128}\"$ ]]; then
+  session_id="${session_id:1:${#session_id}-2}"
+else
+  session_id=""
+fi
 
 # BEGIN secret-scan (source: hooks/secret_scan.sh; tests/test_skill_hooks.py keeps every copy equal)
 # secret_in TEXT: status 0 when TEXT holds a credential-shaped value (STANDARD 1.2.0 §6.7), read line by line and again with
