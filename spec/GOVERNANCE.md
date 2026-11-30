@@ -35,6 +35,11 @@ SemVer:
   §11.6). `tools/check_ontology_version.py` compares the ontology with the
   one at the latest release tag and fails in CI when such a change keeps the
   MAJOR version.
+- A new version of a domain profile raises its `version` as STANDARD
+  §5.21.2 says, a rule that binds once RFC-0013 is Accepted.
+  `tools/check_profile_versions.py` compares each shipped profile with the
+  one at the latest release tag and fails in CI when the version does not
+  rise enough.
 
 ## Standard versions
 Each version of the Standard is one document, `spec/STANDARD-vX.Y.Z.md`, and

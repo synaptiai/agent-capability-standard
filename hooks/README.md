@@ -1741,8 +1741,55 @@ a CI artifact, a write-once store), and verify with
 `--witness <copy>` (repeatable): a log cut before the witness's entry
 fails, and goes on failing as the log grows again.
 
+`tools/export_audit_witness.py` takes a witness: it copies the head, and
+the anchor where there is one, into a destination directory as new files
+named by the time and the session (`<UTC time>-<session>-head.head`,
+`<UTC time>-<session>-anchor.head`); a copy never replaces another. The
+destination is `--dest`, else `ACS_AUDIT_WITNESS_DIR` from the
+environment, which is not used when the project's settings files set it.
+The export refuses a destination inside the project directory or its git
+directory. `--witness <directory>` checks the log against every witness
+kept there (each file whose name ends in `.head`), and each failure names
+the witness the log fails. A witness shows only a cut of the entries
+before it: witnesses taken at each session's end show a cut of any earlier
+session.
+
 ```bash
-python tools/verify_audit_log.py --witness /mnt/audit-witness/project.head
+python tools/export_audit_witness.py --dest /mnt/audit-witness/project --session "$SESSION_ID"
+python tools/verify_audit_log.py --witness /mnt/audit-witness/project
+```
+
+A local directory the user can write is a test destination only: the
+agent runs as the same user, so its commands can remove or replace the
+witnesses there. A destination counts when it keeps the witnesses out of
+the agent's reach: a mount where the user can add files but not delete or
+overwrite them (an append-only or write-once store), or a copy taken off
+the machine to an account whose credential the agent's commands cannot
+read.
+
+### Checking the records for invariant violations
+
+`tools/check_audit_invariants.py` reads the log, the used checkpoint
+markers under `.claude/checkpoints/used/` and, with `--records`, the SDK
+adapter's exported action records (`export_action_records`). It prints the
+lines by tool, status and settings and the changes of `config_sha256`, and
+it fails (exit 1) on a violation, printed with its call id: a call that ran
+and that the pre-tool-use hook gates by its tool name (Write, Edit, Skill,
+Agent, an MCP or other unbound tool) with no used marker for its call id;
+an executed `mutate` or `send` (or unbound, Skill, Agent or Task) call in
+the adapter's records with no `checkpoint_id` or no approval (a
+control-only tool, recorded with no capability and `control` true, needs
+neither and is not flagged). It also
+fails on an anomaly: a line recorded with `approval` `off`, a change of
+`config_sha256`, or a refusal rate in the adapter's records above
+`--max-refusal-rate` (default 0.2), counted by call: the call ids with a
+`rejected` record over all call ids. A Bash call is gated by its command,
+which the log does not hold, so a Bash call with no marker is counted, not
+flagged. `--verify` adds the checks of `tools/verify_audit_log.py`, with
+`--witness` for the witnesses.
+
+```bash
+python tools/check_audit_invariants.py --verify --witness /mnt/audit-witness/project
 ```
 
 ### The audit key
@@ -1872,7 +1919,21 @@ does not name a commit a checkpoint entered in `<git dir>/acs/checkpoints/commit
 or that runs in another repository, restores no checkpoint and is blocked
 with `F503 ROLLBACK_FAILED:`; it reads the command's words as the shell
 passes them, and any spelling of a stash restore but `git stash apply|pop
-<id>`, those four words alone, is blocked the same way.
+<id>`, those four words alone, is blocked the same way. It runs git as
+the hooks here do: with `core.fsmonitor` and hooks turned off, no object
+fetched, no input, and for at most 5 seconds, in POSIX `sh` (`rb_git`); a
+git that did not answer names no git directory, so the restore is blocked
+with `F503 ROLLBACK_FAILED:`, with a reason that says git did not answer.
+
+A skill's file can also embed shell commands that Claude Code runs while
+it loads the skill. From Claude Code 2.1.332 the pre-tool-use hook checks
+each one on `PreSkillShellCommand` (above); an earlier Claude Code runs them
+with no hook, so set Claude Code's `disableSkillShellExecution` in your user
+or managed settings. The plugin's verify, search and audit skills embed
+context commands (`pwd`, `git status`, `git log`, `find`): with the setting
+on they do not run and the skill loads without that context; with it off,
+those the hook lets pass run with no time bound, and `git status` runs the
+program a repository's `core.fsmonitor` names.
 
 The `persist` skill's command hook, the `audit` skill's `Bash` hook and
 `pretooluse_require_checkpoint.sh` (for `TodoWrite`, `TaskCreate` and
@@ -1974,6 +2035,55 @@ opens a set it cannot read exactly, the run from it to the last `]` may
 match any run, so it matches every name bash does, never fewer, and it
 reads a word in time linear in its length. The send hook, which removes a
 run's quotes before, also reads a `]` after a set as part of it.
+
+## Host Gaps
+
+The places where Claude Code can run a call without the hooks' check, and
+what is decided for each. [SECURITY.md §5.5](../spec/SECURITY.md#decisions-on-the-host-gaps)
+gives the reasons. Tracked items are in
+[#144](https://github.com/synaptiai/agent-capability-standard/issues/144).
+
+- **A Claude Code older than 2.1.295** ignores `onFailure: "block"` and runs
+  a call whose hook failed or timed out. Closed from 2.1.295; accepted
+  below it.
+- **A hook that waits on git.** Closed: every git command the hooks and the
+  rollback skill's hook run stops after 5 seconds.
+- **The marker is used before the person answers the prompt.** Tracked: no
+  hook event carries the person's answer with the call id. Accepted until
+  Claude Code has one.
+- **The layer's records are files any process of the user can write.**
+  Closed for sandboxed commands by the deny rules and the sandbox
+  ([Keeping the Agent from the Records](#keeping-the-agent-from-the-records));
+  accepted otherwise.
+- **Settings given when Claude Code starts, and the sources it applied,**
+  are not visible to a hook. Tracked: a host feature request. Accepted
+  until then.
+- **Claude Code started in the home directory** reads
+  `~/.claude/settings.json` as the project's settings too. Accepted: there
+  the layer's settings belong in managed settings or the environment
+  Claude Code starts in.
+- **Hooks start through `/bin/sh -c` with the project's `env`.** Tracked: a
+  host feature request. Until then the hooks refuse every call while the
+  project's settings set a variable that is not Claude Code's own; review
+  a repository's settings before accepting them.
+- **A skill's embedded commands** run with no `PreToolUse` event. Closed
+  from Claude Code 2.1.332 by the check on `PreSkillShellCommand`; on an
+  earlier version, set `disableSkillShellExecution`. A subagent
+  definition's hooks and MCP servers: accepted, no event covers them.
+- **The Bash tool's shell snapshot and the login shell** reach no hook.
+  Accepted: the hooks' reading of a command is advisory, and the sandbox is
+  the boundary.
+- **No destination policy.** Tracked: a destination policy for the
+  remote-write and MCP tools. Until it lands, Bash reaches only the
+  sandbox's network allowlist, and the remote-write tools write only to the
+  recorded origin.
+- **A file the agent writes that another program later runs** outside the
+  sandbox (a git hook, an editor's task, a CI configuration). Accepted.
+- **A sandbox that cannot start.** Closed: the setup command writes
+  `failIfUnavailable: true`, and the hook relaxes Bash only while it is
+  verified.
+- **A change a person approves with a valid credential.** Accepted: the
+  approval is the control.
 
 ## Relationship to Spec
 

@@ -3,7 +3,9 @@
 // its goal, risk and step count, the domain workflows under one row per domain. Above each table is its part of the
 // family map (F-WI2, visual spec 3.4): the reference workflows with the ones
 // that run others drawn as a family, and the domain workflows by domain with
-// the ones a profile proposes.
+// the ones a profile proposes. Each table row holds the workflow's step
+// strip, which makes the table an enriched table, so the figure-gap check
+// counts it as an information figure (visual spec 4.2, src/lib/runs.ts).
 import RiskBadge from '../../components/RiskBadge.astro';
 import { loadWorkflows } from '../../data/workflows';
 import PageHero from '../../components/PageHero.astro';
@@ -59,7 +61,6 @@ const coreSources = [...new Set(wfs.core.map((w) => w.source))];
           <p>Defined in {coreSources.map((src, k) => <>{k > 0 && ', '}<a href={githubBlobUrl(src)}><code>{src}</code></a></>)}.</p>
         )}
         <TableWrap label={`${g.label} (${g.items.length})`}>
-          {/* Each row draws its workflow's step strip, layer glyphs and risk badge: an enriched table (visual spec 4.2). */}
           <table class="workflow-table" data-info-figure={g.items.length >= ENRICHED_TABLE_MIN_ROWS ? 'enriched-table' : undefined}>
             <caption>{g.label} ({g.items.length})</caption>
             <thead>

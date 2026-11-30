@@ -101,10 +101,10 @@ domain_sources:
     type: system_log
     default_trust: 0.92
 
-# Workflows below are proposed — pending inclusion in the workflow catalog.
-# See docs/domains/vision/README.md for workflow descriptions.
+# Each workflow below is defined in schemas/workflows/vision_workflows.yaml.
+# The guide's image_generation_review is not listed: releasing a generated image is a
+# send step, and who approves it and where it goes are not decided.
 workflows:
   - image_classification_pipeline
   - object_detection_pipeline
   - visual_quality_inspection
-  - image_generation_review

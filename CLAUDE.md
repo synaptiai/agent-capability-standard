@@ -21,6 +21,11 @@ Each is validated with the reference catalog in its catalog set (Standard
 python tools/validate_profiles.py
 ```
 
+### Check that each shipped profile's version rises as STANDARD §5.21.2 says
+```bash
+python tools/check_profile_versions.py   # compares with the latest release tag
+```
+
 ### Validate skill file references (no phantom paths)
 ```bash
 python tools/validate_skill_refs.py
@@ -60,6 +65,13 @@ python3 -I grounded_agency/layer_records.py [PROJECT_DIR]
 It prints `permissions.deny` and `sandbox.filesystem.denyWrite` settings
 for the project, every path literal and absolute; make them again after
 `git worktree add` or a submodule's first checkout.
+
+### Check the audit log for invariant violations, and export a witness of its head
+```bash
+python tools/check_audit_invariants.py [--records exported.json] [--verify]
+python tools/export_audit_witness.py --dest /path/outside/the/project --session ID
+python tools/verify_audit_log.py --witness /path/outside/the/project
+```
 
 ### Validate constraints.txt agrees with pyproject.toml
 ```bash

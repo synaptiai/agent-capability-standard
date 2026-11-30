@@ -517,7 +517,7 @@ Examples:
 
 ### 6.3 Alias Confidence Scoring
 
-When two entity references might refer to the same entity, confidence is computed from 8 weighted features:
+Standard 1.2.0 §7.2 is informative: a host chooses its own features, weights and thresholds. `schemas/identity_resolution_policy.yaml` gives one heuristic, with these 8 weighted features. The weights are not normalised (they sum to 2.1), so a host that uses them chooses how to combine them into a score from 0 to 1:
 
 | Feature | Weight | Rule |
 |---------|--------|------|
@@ -539,8 +539,10 @@ Based on confidence score:
 - **0.60–0.75**: No action
 - **< 0.40**: Force split review
 
+The thresholds leave scores from 0.40 to 0.60 without an action. Whatever score proposes a merge, Standard §7.3's constraints apply to it.
 
-**Hard constraints** prevent catastrophic merges:
+
+Standard 1.2.0 §7.3 requires a host that merges or splits entity records never to merge entities with conflicting unique identifiers or across incompatible entity types, and always to record a merge or split in lineage. No reference layer merges or splits; RFC-0012 proposes these constraints as checks for Standard 1.3.0. The policy file states its own **hard constraints**:
 
 1. Never merge different entity types (unless subtype alias)
 2. Never merge different org namespaces without exact ID match

@@ -244,15 +244,18 @@ describe('profiles', () => {
   it('fails on a workflow id no catalog defines unless it is a listed proposal', () => {
     // A renamed workflow, or a typo, must not be shown as "Proposed".
     const doc = { domain: 'vision', version: '1', workflows: ['object_detection_pipeline', 'objekt_detection_pipeline'] };
-    expect(() => buildProfile('schemas/profiles/vision.yaml', doc, new Set())).toThrow(
+    expect(() => buildProfile('schemas/profiles/vision.yaml', doc, new Set(), { vision: ['object_detection_pipeline'] })).toThrow(
       /vision\.yaml lists objekt_detection_pipeline, which no catalog defines/,
     );
-    const ok = buildProfile('schemas/profiles/vision.yaml', { ...doc, workflows: ['object_detection_pipeline'] }, new Set());
+    const ok = buildProfile('schemas/profiles/vision.yaml', { ...doc, workflows: ['object_detection_pipeline'] }, new Set(), {
+      vision: ['object_detection_pipeline'],
+    });
     expect(ok.workflows).toEqual([{ id: 'object_detection_pipeline', defined: false }]);
   });
 
   it('fails on a listed proposal that a catalog now defines or the profile no longer lists', () => {
-    expect(() => checkProposals(p, { vision: ['object_detection_pipeline', 'gone_pipeline'] })).toThrow(/vision: gone_pipeline/);
+    expect(() => checkProposals(p, { vision: ['gone_pipeline'] })).toThrow(/vision: gone_pipeline is not listed/);
+    expect(() => checkProposals(p, { vision: ['object_detection_pipeline'] })).toThrow(/vision: object_detection_pipeline is defined by a catalog/);
     expect(() => checkProposals(p, { 'data-analysis': [p.find((d) => d.key === 'data-analysis')!.workflows[0]!.id] })).toThrow(
       /data-analysis: .* is defined by a catalog/,
     );
