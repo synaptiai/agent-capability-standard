@@ -672,6 +672,7 @@ const NORMATIVE_VECTOR_FILES = [
   { source: 'tests/conformance/trust/decay.json', lists: ['vectors'], label: 'Decay factors' },
   { source: 'tests/conformance/trust/resolve.json', lists: ['vectors'], label: 'Conflict resolutions' },
   { source: 'tests/conformance/trust/weight.json', lists: ['vectors'], label: 'Static weights' },
+  { source: 'tests/conformance/trust/override.json', lists: ['vectors'], label: 'Manual overrides' },
   { source: 'tests/conformance/profiles/load.json', lists: ['vectors'], label: 'Profile loads' },
   { source: 'tests/conformance/profiles/effective.json', lists: ['flags', 'calls', 'policy'], label: 'Profile effects' },
   { source: 'tests/conformance/entities/ids.json', lists: ['vectors'], label: 'Entity ids' },

@@ -572,6 +572,7 @@ describe('vector and code-table figures added for the figure gap', () => {
       ['tests/conformance/trust/decay.json', len('tests/conformance/trust/decay.json', 'vectors')],
       ['tests/conformance/trust/resolve.json', len('tests/conformance/trust/resolve.json', 'vectors')],
       ['tests/conformance/trust/weight.json', len('tests/conformance/trust/weight.json', 'vectors')],
+      ['tests/conformance/trust/override.json', len('tests/conformance/trust/override.json', 'vectors')],
       ['tests/conformance/profiles/load.json', len('tests/conformance/profiles/load.json', 'vectors')],
       ['tests/conformance/profiles/effective.json', len('tests/conformance/profiles/effective.json', 'flags', 'calls', 'policy')],
       ['tests/conformance/entities/ids.json', len('tests/conformance/entities/ids.json', 'vectors')],
