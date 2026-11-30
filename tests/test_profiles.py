@@ -171,6 +171,117 @@ def test_every_domain_catalog_validates_strictly_under_its_own_profile(
         assert report["diagnostics"] == [], (path.name, report["diagnostics"])
 
 
+# A domain guide's workflow that is in no catalog, with the issue that keeps
+# it out: disclosing a verified identity is biometric identification (#231).
+NOT_IN_A_CATALOG = {"audio": {"speaker_verification"}}
+MODALITY_DOMAINS = ("vision", "audio", "multimodal")
+
+
+def guide_workflow_ids(domain: str) -> set[str]:
+    """The ids of the "Available Workflows" headings of a domain guide,
+    formed as the site forms them (`headingWorkflowId`)."""
+    import re
+
+    text = (ROOT / "docs" / "domains" / domain / "README.md").read_text("utf-8")
+    section = text.split("## Available Workflows", 1)[1].split("\n## ", 1)[0]
+    return {
+        re.sub(r"[^a-z0-9]+", "_", title.lower()).strip("_")
+        for title in re.findall(r"^### \d+\. (.+)$", section, re.MULTILINE)
+    }
+
+
+def domain_catalog(domain: str) -> dict[str, Any]:
+    path = ROOT / "schemas" / "workflows" / f"{domain}_workflows.yaml"
+    return dict(_core.load_yaml(str(path)))
+
+
+@pytest.mark.parametrize("domain", MODALITY_DOMAINS)
+def test_the_catalog_defines_every_guide_workflow_the_profile_lists(
+    domain: str,
+) -> None:
+    """Every workflow of a modality domain's guide is in its catalog and its
+    profile's `workflows` list, except one kept out by a maintainer decision
+    (#158)."""
+    profile = _core.load_yaml(str(ROOT / "schemas" / "profiles" / f"{domain}.yaml"))
+    defined = set(domain_catalog(domain))
+    kept_out = NOT_IN_A_CATALOG.get(domain, set())
+    assert guide_workflow_ids(domain) - kept_out == defined
+    assert set(profile["workflows"]) == defined
+    assert not kept_out & defined
+
+
+@pytest.mark.parametrize(
+    ("domain", "workflow_id"),
+    [("vision", "image_generation_review"), ("multimodal", "text_to_image_generation")],
+)
+def test_a_generated_image_is_released_by_a_send_a_person_approves(
+    validator: _core.Validator, domain: str, workflow_id: str
+) -> None:
+    """The generation workflows keep the image after a checkpoint, then
+    release it with a `send` step: its destination is a workflow input, it
+    has its own checkpoint before it (one checkpoint authorises one step,
+    §5.2.2), it runs only when the `constrain` check before it passed, a
+    `verify` after it checks the delivery, and under the profile a person
+    approves it (§5.14, §5.21.3)."""
+    workflow = domain_catalog(domain)[workflow_id]
+    steps = workflow["steps"]
+    capabilities = [s["capability"] for s in steps]
+    assert capabilities[-6:] == [
+        "checkpoint",
+        "persist",
+        "checkpoint",
+        "send",
+        "verify",
+        "audit",
+    ]
+    assert "verify" not in capabilities[:-2]
+    keep, release = steps[-5], steps[-3]
+    assert keep["requires_checkpoint"] is True
+    assert release["input_bindings"]["destination"] == "${destination}"
+    assert workflow["inputs"]["destination"]["required"] is True
+    check = next(s for s in steps if s["store_as"] == "check_out")
+    assert check["capability"] == "constrain"
+    for step in steps[-4:-1]:
+        assert step["condition"] == "${check_out.compliant} == true"
+    declared = {
+        k: release[k]
+        for k in ("risk", "mutation", "requires_checkpoint", "requires_approval")
+    }
+    assert declared == {
+        "risk": "high",
+        "mutation": True,
+        "requires_checkpoint": True,
+        "requires_approval": True,
+    }
+    profile = _core.load_yaml(str(ROOT / workflow["profile"]))
+    flags = validator.profile_flags([profile], "send", declared)
+    assert flags["requires_approval"] is True and flags["person"] is True
+
+
+def test_audio_quality_assessment_grounds_its_disposition_and_keeps_it_either_way() -> (
+    None
+):
+    """As visual_quality_inspection does: a `ground` step ties the detected
+    artifacts and the disposition to the measured signal, and the result is
+    kept whether or not it is grounded, with the grounded flag (#158)."""
+    steps = domain_catalog("audio")["audio_quality_assessment"]["steps"]
+    by_output = {s["store_as"]: s for s in steps}
+    ground = by_output["grounded_out"]
+    assert ground["capability"] == "ground"
+    order = [s["store_as"] for s in steps]
+    assert order.index("disposition_out") < order.index("grounded_out")
+    assert order.index("grounded_out") < order.index("report_out")
+    assert {
+        "${signal_out}",
+        "${snr_out}",
+        "${artifacts_out}",
+        "${disposition_out}",
+    } <= set(ground["input_bindings"]["sources"])
+    keep = by_output["result_out"]
+    assert keep["input_bindings"]["data"]["grounded"] == "${grounded_out.grounded}"
+    assert "condition" not in keep and "condition" not in by_output["checkpoint_out"]
+
+
 @pytest.mark.asyncio
 async def test_the_adapter_asks_a_person_for_every_call_under_healthcare(
     ontology_path: str, tmp_path: Path

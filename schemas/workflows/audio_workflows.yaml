@@ -401,6 +401,22 @@ audio_quality_assessment:
         item: ${comparison_out}
         taxonomy: [acceptable, needs_processing, unusable]
 
+    - capability: ground
+      purpose: Anchor the detected artifacts and the disposition to the measured signal.
+      risk: low
+      mutation: false
+      store_as: grounded_out
+      input_bindings:
+        claim: "${disposition_out.labels[0].label: string}"
+        sources:
+          - ${signal_out}
+          - ${snr_out}
+          - ${artifacts_out}
+          - ${standards_out}
+          - ${comparison_out}
+          - ${disposition_out}
+        required_strength: strong
+
     - capability: explain
       purpose: Write the quality assessment report with processing recommendations.
       risk: low
@@ -410,6 +426,7 @@ audio_quality_assessment:
         conclusion:
           disposition: "${disposition_out.labels: array<object>}"
           comparison: ${comparison_out}
+          grounding: ${grounded_out}
         audience: audio_engineer
         depth: detailed
 
@@ -434,6 +451,7 @@ audio_quality_assessment:
           snr_db: ${snr_out.value}
           artifacts: "${artifacts_out.matches: array<object>}"
           disposition: "${disposition_out.labels: array<object>}"
+          grounded: ${grounded_out.grounded}
           report: ${report_out.explanation}
         key: "audio-quality/${recording.recording_id}"
 
@@ -449,6 +467,7 @@ audio_quality_assessment:
           snr_db: ${snr_out.value}
           artifacts_detected: ${artifacts_out.detected}
           disposition: "${disposition_out.labels: array<object>}"
+          evidence: "${grounded_out.evidence: array<object>}"
           checkpoint_id: ${checkpoint_out.checkpoint_id}
           result_stored: ${result_out.stored}
 
