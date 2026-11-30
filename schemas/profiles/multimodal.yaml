@@ -56,8 +56,9 @@ risk_thresholds:
     - mutate                  # Never autonomously modify source content
     - send                    # Never autonomously distribute generated content
     # NOTE: generate is intentionally NOT blocked here. Per the ontology,
-    # generate is low-risk and the checkpoint_policy.before_content_generation: always
-    # already gates generation safely. Blocking it would contradict the ontology risk model.
+    # generate is low-risk and changes no state; writing generated content
+    # out is a persist step, which checkpoint_policy gates (persist: always).
+    # Blocking generate would contradict the ontology risk model.
 
 checkpoint_policy:
   # Standard v1.2 §5.21: capability ids or "*". From 1.0.0's labels:
@@ -108,10 +109,10 @@ domain_sources:
     type: system_log
     default_trust: 0.90
 
-# Workflows below are proposed — pending inclusion in the workflow catalog.
-# See docs/domains/multimodal/README.md for workflow descriptions.
+# Each workflow below is defined in schemas/workflows/multimodal_workflows.yaml.
+# The guide's text_to_image_generation is not listed: releasing a generated image is a
+# send step, and who approves it and where it goes are not decided.
 workflows:
   - image_captioning_pipeline
   - visual_question_answering
-  - text_to_image_generation
   - cross_modal_search

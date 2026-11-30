@@ -162,7 +162,7 @@ classify:
 
 ## Available Workflows
 
-> **Note:** These workflows are proposed and pending inclusion in the workflow catalog. See the [workflow catalog](../../../schemas/workflow_catalog.yaml) for currently available patterns.
+> **Note:** Workflows 1, 2 and 4 are defined in the [multi-modal workflow catalog](../../../schemas/workflows/multimodal_workflows.yaml), which `schemas/profiles/multimodal.yaml` names. Each keeps its result with a `persist` step and creates a checkpoint before it. Workflow 3, Text-to-Image Generation, is not in a catalog and the profile does not list it.
 
 ### 1. Image Captioning Pipeline
 
@@ -176,7 +176,8 @@ classify:
 - `transform` -- Convert visual features to text caption
 - `ground` -- Anchor caption to source image regions
 - `verify` -- Validate caption accuracy against image content
-- `checkpoint` -- Checkpoint before final output
+- `checkpoint` -- Checkpoint before the caption is kept
+- `persist` -- Keep the checked caption with its provenance
 - `audit` -- Record captioning decision and provenance
 
 **Trigger:** Image submission
@@ -195,6 +196,8 @@ classify:
 - `ground` -- Anchor answer to specific image regions and question
 - `explain` -- Generate answer explanation with cross-modal evidence
 - `verify` -- Validate answer against visual evidence
+- `checkpoint` -- Checkpoint before the answer is kept
+- `persist` -- Keep the checked answer with its explanation
 - `audit` -- Record QA decision and provenance
 
 **Trigger:** Question-image pair submission
@@ -204,6 +207,8 @@ classify:
 ### 3. Text-to-Image Generation
 
 **Goal:** Generate images from text prompts with review and provenance tracking.
+
+**Not in a catalog.** Releasing the generated image outside the run is a `send` step, which needs a checkpoint before it and a person's approval. The workflow is defined once it is decided who approves a release and where a released image goes.
 
 **Capabilities used:**
 - `retrieve` -- Load generation constraints and style guides
@@ -232,6 +237,8 @@ classify:
 - `detect` -- Detect alignment quality of top results
 - `ground` -- Anchor results to source query and modality evidence
 - `explain` -- Generate search result summary with cross-modal context
+- `checkpoint` -- Checkpoint before the result is kept
+- `persist` -- Keep the ranked results and summary
 - `audit` -- Record search session and results
 
 **Trigger:** Cross-modal search request
@@ -301,6 +308,7 @@ evidence_policy:
 ## Related Documentation
 
 - [Profile Schema](../../../schemas/profiles/profile_schema.yaml)
+- [Multi-modal Workflows](../../../schemas/workflows/multimodal_workflows.yaml)
 - [Vision Domain](../vision/README.md)
 - [Audio Domain](../audio/README.md)
 - [Capability Ontology](../../../schemas/capability_ontology.yaml)

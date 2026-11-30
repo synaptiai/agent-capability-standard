@@ -9,11 +9,14 @@ documented loss (§3.2); :meth:`Redactor.redact` returns the JSON Pointers
 ``redactions`` (§6.2).
 
 A :class:`Redactor` replaces the values registered with it (the host's own
-secrets, longest first), each also in the forms text carries it in
+secrets), each also in the forms text carries it in
 (:func:`encoded_forms`: JSON-escaped, once or twice, as Python and
 JavaScript write it and as encoders that keep JSON safe inside HTML write it,
 and percent-encoded),
-then what its patterns recognise. In a JSON value, a number whose JSON text
+and what its patterns recognise, each read in the text as given, so a token
+that holds a registered value is still read whole; secrets that overlap
+become one marker, and the patterns are read again over the result, so a
+value that runs on past a registered value is replaced to its end. In a JSON value, a number whose JSON text
 holds a registered value (a PIN, an account or card number given as a
 number) is replaced whole, as the JSON text's redaction would replace it.
 The default
@@ -993,8 +996,10 @@ def _pointer_token(key: str) -> str:
 
 
 class Redactor:
-    """Replaces secrets with :data:`MARKER`: registered values first
-    (longest first), then each pattern's ``secret`` group. A short text it
+    """Replaces secrets with :data:`MARKER`: each occurrence of a registered
+    value and each pattern's ``secret`` group, all read in the text as
+    given, overlapping ones as one marker; then the patterns again over the
+    result. A short text it
     found clean is not read again until a value or a pattern is added."""
 
     def __init__(
@@ -1052,16 +1057,43 @@ class Redactor:
         short = len(text) <= _CLEAN_LENGTH
         if short and text in clean:
             return text, False
-        out = text
-        for v in self._values:
-            out = out.replace(v, MARKER)
-        for p in self._patterns:
-            out = p.sub(_replace_secret, out)
+        out = _replace_spans(text, self._secret_spans(text))
+        if out != text:
+            # The patterns again, over the marked text: a value they read
+            # only to a blank, `,`, `;` or a quote in the text as given (a
+            # registered value that holds one) is read past the marker to
+            # its end, as the marker no longer stops it.
+            out = _replace_spans(out, self._pattern_spans(out))
         if short and out == text:
             if len(clean) >= _CLEAN_TEXTS:
                 clean.clear()
             clean.add(text)
         return out, out != text
+
+    def _secret_spans(self, text: str) -> list[tuple[int, int]]:
+        """Where ``text`` holds a secret: each occurrence of a registered
+        value, and each pattern's ``secret`` group (one that is the marker
+        aside), all read in ``text`` as given. Replacing the values first
+        and reading the patterns in the result would cut a token that holds
+        a registered value at the marker, and the pattern would no longer
+        read the rest of it (``ghp_[REDACTED]...``)."""
+        spans: list[tuple[int, int]] = []
+        for v in self._values:
+            start = text.find(v)
+            while start != -1:
+                spans.append((start, start + len(v)))
+                start = text.find(v, start + len(v))
+        return spans + self._pattern_spans(text)
+
+    def _pattern_spans(self, text: str) -> list[tuple[int, int]]:
+        """Each pattern's ``secret`` group in ``text`` (one that is the
+        marker aside)."""
+        return [
+            m.span("secret")
+            for p in self._patterns
+            for m in p.finditer(text)
+            if m.group("secret") not in (None, MARKER)
+        ]
 
     def redact(self, value: Any) -> tuple[Any, list[str]]:
         """A JSON value with every secret replaced, and the JSON Pointers
@@ -1095,9 +1127,12 @@ class Redactor:
         if _secret_member_value(value):
             return True
         # A member whose name is a credential name: its JSON text is an
-        # assignment.
+        # assignment. The text is compact, as JSON.stringify writes it, so
+        # that the TypeScript rule reads the same text.
         try:
-            text = json.dumps(value, ensure_ascii=False, default=str)
+            text = json.dumps(
+                value, ensure_ascii=False, default=str, separators=(",", ":")
+            )
         except TypeError, ValueError:
             return False
         return _credential_text(text)
@@ -1242,15 +1277,24 @@ def _plain(value: Any) -> Any:
     return value
 
 
-def _replace_secret(m: re.Match[str]) -> str:
-    """The match with its ``secret`` group replaced by the marker (a marker
-    already there, or a match with no ``secret``, stays as it is)."""
-    secret = m.group("secret")
-    if secret is None or secret == MARKER:
-        return m.group(0)
-    start, end = m.start("secret") - m.start(), m.end("secret") - m.start()
-    whole = m.group(0)
-    return whole[:start] + MARKER + whole[end:]
+def _replace_spans(text: str, spans: list[tuple[int, int]]) -> str:
+    """``text`` with each run of overlapping ``spans`` replaced by one
+    marker; spans that only touch are replaced each by its own."""
+    if not spans:
+        return text
+    out: list[str] = []
+    end = 0
+    for s, e in sorted(spans):
+        if out and s < end:
+            end = max(end, e)
+            continue
+        if out:
+            out.append(MARKER)
+        out.append(text[end:s])
+        end = e
+    out.append(MARKER)
+    out.append(text[end:])
+    return "".join(out)
 
 
 DEFAULT_REDACTOR = Redactor()

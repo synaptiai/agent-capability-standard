@@ -18,7 +18,8 @@ import {
   thresholdsSentence,
   trustAxis,
 } from '../src/lib/domain-figures';
-import { profileFiles, profileWorkflowIds, repoText } from './independent';
+import { allCatalogSteps, profileFiles, profileWorkflowIds, repoText } from './independent';
+import { domainsIndexTwin } from '../src/twins/domains';
 import { renderRepoFile } from './pipeline';
 import { capabilityUsage, cutAfter, unplacedUsage } from '../src/lib/domain-usage';
 import { htmlHeadings } from '../src/lib/inject';
@@ -229,5 +230,22 @@ describe('usage figures under headings with "&" or "<"', () => {
     const pieces = cutAfter(html, (h) => (h.level === 3 && byHeading.has(h.text) ? `usage:${h.text}` : null));
     expect(unplacedUsage(usage, pieces.map((p) => p.after))).toEqual([]);
     expect(unplacedUsage(usage, [null])).toEqual(['Search & Rank a < b']);
+  });
+});
+
+describe('domains index Markdown copy', () => {
+  it('words each profile\'s workflow count as the glance figure does, naming no zero count', () => {
+    // Expected: each profile file's workflow ids split into those a catalog defines and the rest, by line scans.
+    const md = domainsIndexTwin('docs/domains/README.md', null).markdown;
+    const defined = new Set(allCatalogSteps().keys());
+    const lines = [...md.matchAll(/^- Workflows: (.*)$/gm)].map((m) => m[1]!);
+    const want = profileFiles().map((f) => {
+      const ids = profileWorkflowIds(repoText(`schemas/profiles/${f}`));
+      const inCatalog = ids.filter((id) => defined.has(id)).length;
+      const proposed = ids.length - inCatalog;
+      return [inCatalog > 0 ? `${inCatalog} in a catalog` : '', proposed > 0 ? `${proposed} proposed` : ''].filter(Boolean).join(', ');
+    });
+    expect(lines.sort()).toEqual(want.sort());
+    expect(md).not.toMatch(/- Workflows: .*\b0 (in a catalog|proposed)/);
   });
 });

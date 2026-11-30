@@ -1,0 +1,469 @@
+# Standard version: 1.2.0
+# Vision Domain Workflows
+# Composed from 36 atomic capabilities
+# Profile: schemas/profiles/vision.yaml
+#
+# Each workflow reads images and reports on them. Its one write is the
+# result it keeps: a persist step with a checkpoint before it, declared on
+# the step because a workflow does not select its profile.
+
+image_classification_pipeline:
+  goal: Classify an image into categories of a reference taxonomy, with each label anchored to visual evidence.
+  risk: low
+  domain: vision
+  profile: schemas/profiles/vision.yaml
+  description: |
+    Loads an image and the taxonomy to classify it against, inspects its
+    features, detects the objects in it and assigns category labels with
+    confidence. The top label is anchored to the image regions and features
+    that support it, explained in a report, and kept as the classification
+    result only when it is grounded.
+  success:
+    - Image classified against the reference taxonomy with a confidence for each label
+    - Top label anchored to image regions and visual features
+    - Classification report written for an image analyst
+    - Grounded result kept and the decision recorded in the audit trail
+  steps:
+    - capability: retrieve
+      purpose: Load the image to classify.
+      risk: low
+      mutation: false
+      store_as: image_out
+      input_bindings:
+        target: ${image.uri}
+        format: image
+      failure_modes:
+        - condition: The image cannot be loaded
+          on_error: R401
+          action: request_more_context
+          recovery: Check the image location and access rights.
+
+    - capability: retrieve
+      purpose: Load the reference taxonomy the labels come from.
+      risk: low
+      mutation: false
+      store_as: taxonomy_out
+      input_bindings:
+        target: ${image.taxonomy}
+        format: taxonomy
+
+    - capability: observe
+      purpose: Inspect the image's visual features.
+      risk: low
+      mutation: false
+      store_as: features_out
+      input_bindings:
+        target: ${image.uri}
+        aspects: [color, texture, shape, composition]
+
+    - capability: detect
+      purpose: Detect the objects and regions of interest in the image.
+      domain: image.object
+      risk: low
+      mutation: false
+      store_as: objects_out
+      input_bindings:
+        data: "${image_out.data: object}"
+        pattern: object
+        threshold: 0.80
+
+    - capability: classify
+      purpose: Assign category labels from the taxonomy, with confidence.
+      domain: image.category
+      risk: low
+      mutation: false
+      store_as: labels_out
+      input_bindings:
+        item:
+          features: ${features_out.observation}
+          objects: "${objects_out.matches: array<object>}"
+        taxonomy: "${taxonomy_out.data: array<string>}"
+
+    - capability: ground
+      purpose: Anchor the top label to the image regions and features that support it.
+      risk: low
+      mutation: false
+      store_as: grounded_out
+      input_bindings:
+        claim: "${labels_out.labels[0].label: string}"
+        sources:
+          - ${features_out}
+          - ${objects_out}
+          - ${labels_out}
+        required_strength: strong
+
+    - capability: explain
+      purpose: Write the classification report.
+      risk: low
+      mutation: false
+      store_as: report_out
+      input_bindings:
+        conclusion: ${grounded_out}
+        audience: image_analyst
+        depth: summary
+
+    - capability: checkpoint
+      purpose: Create a checkpoint before the classification result is kept.
+      risk: low
+      mutation: true
+      store_as: checkpoint_out
+      condition: ${grounded_out.grounded} == true
+      input_bindings:
+        scope: classification_result
+        label: "IC-${image.image_id}"
+
+    - capability: persist
+      purpose: Keep the grounded classification result.
+      risk: low
+      mutation: true
+      requires_checkpoint: true
+      store_as: result_out
+      condition: ${grounded_out.grounded} == true
+      input_bindings:
+        data:
+          image_id: ${image.image_id}
+          labels: "${labels_out.labels: array<object>}"
+          evidence: "${grounded_out.evidence: array<object>}"
+          report: ${report_out.explanation}
+        key: "classification/${image.image_id}"
+
+    - capability: audit
+      purpose: Record the classification decision and its evidence.
+      risk: low
+      mutation: true
+      store_as: audit_out
+      input_bindings:
+        event:
+          type: image_classification
+          image_id: ${image.image_id}
+          labels: "${labels_out.labels: array<object>}"
+          grounded: ${grounded_out.grounded}
+          result_stored: "${result_out.stored: boolean}"
+
+  inputs:
+    image:
+      type: object
+      required: true
+      properties:
+        image_id: {type: string}
+        uri: {type: string}
+        taxonomy: {type: string}
+    profile:
+      type: object
+      ref: schemas/profiles/vision.yaml
+
+object_detection_pipeline:
+  goal: Detect and localize the objects in an image, each with a bounding box, a label and a confidence anchored to its region.
+  risk: low
+  domain: vision
+  profile: schemas/profiles/vision.yaml
+  description: |
+    Loads an image and the detection model's configuration, detects objects
+    with bounding boxes, labels each one and measures the confidence of the
+    detections. The detections are anchored to their image regions and
+    checked against the confidence threshold; the result is kept only when
+    the check passes.
+  success:
+    - Objects detected with bounding boxes
+    - Each detected object labelled, with a measured detection confidence
+    - Detections anchored to image regions and checked against the threshold
+    - Checked result kept and the detection run recorded in the audit trail
+  steps:
+    - capability: retrieve
+      purpose: Load the image or video frame to analyse.
+      risk: low
+      mutation: false
+      store_as: image_out
+      input_bindings:
+        target: ${frame.uri}
+        format: image
+      failure_modes:
+        - condition: The image cannot be loaded
+          on_error: R401
+          action: request_more_context
+          recovery: Check the image location and access rights.
+
+    - capability: retrieve
+      purpose: Load the detection model's configuration and class list.
+      risk: low
+      mutation: false
+      store_as: model_out
+      input_bindings:
+        target: ${frame.model}
+        format: model_config
+
+    - capability: detect
+      purpose: Detect objects and their bounding boxes.
+      domain: image.object
+      risk: low
+      mutation: false
+      store_as: objects_out
+      input_bindings:
+        data: "${image_out.data: object}"
+        pattern:
+          type: object
+          model: "${model_out.data: object}"
+        threshold: 0.80
+
+    - capability: classify
+      purpose: Label each detected object with a class from the model's class list.
+      domain: image.object
+      risk: low
+      mutation: false
+      store_as: labels_out
+      input_bindings:
+        item: "${objects_out.matches: array<object>}"
+        taxonomy: "${model_out.data.classes: array<string>}"
+        multi_label: true
+
+    - capability: measure
+      purpose: Quantify the confidence of the detections.
+      domain: detection_confidence
+      risk: low
+      mutation: false
+      store_as: confidence_out
+      input_bindings:
+        target:
+          detections: "${objects_out.matches: array<object>}"
+          labels: "${labels_out.labels: array<object>}"
+        metric: mean_detection_confidence
+
+    - capability: ground
+      purpose: Anchor each detection to its bounding-box region in the image.
+      risk: low
+      mutation: false
+      store_as: grounded_out
+      input_bindings:
+        claim: "${frame.uri} contains the labelled objects at the detected locations"
+        sources:
+          - ${image_out}
+          - ${objects_out}
+          - ${labels_out}
+        required_strength: strong
+
+    - capability: verify
+      purpose: Check the detections against the confidence threshold and their grounding.
+      risk: low
+      mutation: false
+      store_as: check_out
+      input_bindings:
+        target:
+          confidence: ${confidence_out.value}
+          grounded: ${grounded_out.grounded}
+        conditions:
+          - confidence >= 0.80
+          - grounded == true
+        strict: true
+
+    - capability: explain
+      purpose: Write the detection report.
+      risk: low
+      mutation: false
+      store_as: report_out
+      input_bindings:
+        conclusion:
+          detections: "${objects_out.matches: array<object>}"
+          labels: "${labels_out.labels: array<object>}"
+          check: ${check_out}
+        audience: image_analyst
+        depth: detailed
+
+    - capability: checkpoint
+      purpose: Create a checkpoint before the detection result is kept.
+      risk: low
+      mutation: true
+      store_as: checkpoint_out
+      condition: ${check_out.passed} == true
+      input_bindings:
+        scope: detection_result
+        label: "OD-${frame.frame_id}"
+
+    - capability: persist
+      purpose: Keep the checked detection result.
+      risk: low
+      mutation: true
+      requires_checkpoint: true
+      store_as: result_out
+      condition: ${check_out.passed} == true
+      input_bindings:
+        data:
+          frame_id: ${frame.frame_id}
+          detections: "${objects_out.matches: array<object>}"
+          locations: "${objects_out.locations: array<object>}"
+          labels: "${labels_out.labels: array<object>}"
+          confidence: ${confidence_out.value}
+          report: ${report_out.explanation}
+        key: "detection/${frame.frame_id}"
+
+    - capability: audit
+      purpose: Record the detection run and its check.
+      risk: low
+      mutation: true
+      store_as: audit_out
+      input_bindings:
+        event:
+          type: object_detection
+          frame_id: ${frame.frame_id}
+          detected: ${objects_out.detected}
+          confidence: ${confidence_out.value}
+          passed: ${check_out.passed}
+          result_stored: "${result_out.stored: boolean}"
+
+  inputs:
+    frame:
+      type: object
+      required: true
+      properties:
+        frame_id: {type: string}
+        uri: {type: string}
+        model: {type: string}
+    profile:
+      type: object
+      ref: schemas/profiles/vision.yaml
+
+visual_quality_inspection:
+  goal: Inspect an image of a part or product for visual defects and recommend a disposition, with each defect anchored to its image region.
+  risk: low
+  domain: vision
+  profile: schemas/profiles/vision.yaml
+  description: |
+    Loads the quality specification, inspects the image, detects visual
+    defects and compares them with the specification's limits. It recommends
+    a disposition (pass, fail or review) anchored to the defect regions and
+    keeps the recommendation; acting on it is a person's decision outside
+    this workflow.
+  success:
+    - Visual defects detected and located
+    - Defects compared with the quality specification
+    - Disposition recommended and anchored to the defect regions
+    - Inspection report and recommendation kept, and the inspection recorded in the audit trail
+  steps:
+    - capability: retrieve
+      purpose: Load the quality specification for the item inspected.
+      risk: low
+      mutation: false
+      store_as: spec_out
+      input_bindings:
+        target: ${item.product_id}
+        format: quality_specification
+
+    - capability: observe
+      purpose: Inspect the image of the item.
+      risk: low
+      mutation: false
+      store_as: inspection_out
+      input_bindings:
+        target: ${item.image_uri}
+        aspects: [surface, edges, dimensions, color]
+
+    - capability: detect
+      purpose: Identify visual defects and where they are.
+      domain: image.defect
+      risk: low
+      mutation: false
+      store_as: defects_out
+      input_bindings:
+        data: ${inspection_out.observation}
+        pattern:
+          type: visual_defect
+          classes: [scratch, crack, dent, discoloration, contamination]
+        threshold: 0.80
+
+    - capability: compare
+      purpose: Compare the defects found with the specification's limits.
+      domain: specification
+      risk: low
+      mutation: false
+      store_as: comparison_out
+      input_bindings:
+        options:
+          - "${defects_out.matches: array<object>}"
+          - "${spec_out.data: object}"
+        criteria:
+          - defect_count
+          - defect_size
+          - defect_location
+
+    - capability: classify
+      purpose: Recommend a disposition for the item.
+      risk: low
+      mutation: false
+      store_as: disposition_out
+      input_bindings:
+        item: ${comparison_out}
+        taxonomy: [pass, fail, review]
+
+    - capability: ground
+      purpose: Anchor the disposition to the defect regions and the specification.
+      risk: low
+      mutation: false
+      store_as: grounded_out
+      input_bindings:
+        claim: "${disposition_out.labels[0].label: string}"
+        sources:
+          - ${inspection_out}
+          - ${defects_out}
+          - ${spec_out}
+          - ${comparison_out}
+        required_strength: strong
+
+    - capability: explain
+      purpose: Write the inspection report.
+      risk: low
+      mutation: false
+      store_as: report_out
+      input_bindings:
+        conclusion: ${grounded_out}
+        audience: quality_engineer
+        depth: detailed
+
+    - capability: checkpoint
+      purpose: Create a checkpoint before the inspection result is kept.
+      risk: low
+      mutation: true
+      store_as: checkpoint_out
+      input_bindings:
+        scope: inspection_result
+        label: "VQI-${item.item_id}"
+
+    - capability: persist
+      purpose: Keep the disposition recommendation and the inspection report.
+      risk: low
+      mutation: true
+      requires_checkpoint: true
+      store_as: result_out
+      input_bindings:
+        data:
+          item_id: ${item.item_id}
+          disposition: "${disposition_out.labels: array<object>}"
+          grounded: ${grounded_out.grounded}
+          defects: "${defects_out.matches: array<object>}"
+          report: ${report_out.explanation}
+        key: "inspection/${item.item_id}"
+
+    - capability: audit
+      purpose: Record the inspection cycle with its evidence.
+      risk: low
+      mutation: true
+      store_as: audit_out
+      input_bindings:
+        event:
+          type: visual_quality_inspection
+          item_id: ${item.item_id}
+          defects_detected: ${defects_out.detected}
+          disposition: "${disposition_out.labels: array<object>}"
+          evidence: "${grounded_out.evidence: array<object>}"
+          checkpoint_id: ${checkpoint_out.checkpoint_id}
+          result_stored: ${result_out.stored}
+
+  inputs:
+    item:
+      type: object
+      required: true
+      properties:
+        item_id: {type: string}
+        product_id: {type: string}
+        image_uri: {type: string}
+    profile:
+      type: object
+      ref: schemas/profiles/vision.yaml
