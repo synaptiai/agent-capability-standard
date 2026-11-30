@@ -327,6 +327,28 @@ Example profiles of trust weights, risk thresholds and checkpoint rules for spec
 
 The plugin's hooks (see [hooks/README.md](hooks/README.md)):
 
+```mermaid
+---
+title: Where the plugin's hooks act on a tool call
+---
+flowchart TB
+  accDescr: PreToolUse classifies every tool call. A call that needs nothing runs. A gated call that names the layer's records is refused with F504. Any other gated call needs a valid checkpoint marker, else it is refused with F501. In permission modes default, acceptEdits and plan, the call uses the marker up and the person is asked to approve it, F502; the call runs only if they approve. In any other mode the call is refused with F502 and the marker stays. With ACS_HOOK_APPROVAL=off the hook neither asks nor refuses for approval and leaves it to Claude Code's permission rules. After a successful git stash create, PostToolUse writes the marker. Every call that ran or failed is logged as one HMAC-chained action record. The end of a turn (Stop or StopFailure), a new prompt, or a session's start or end files the marker as ended, so it authorises nothing more.
+  call["A tool call; PreToolUse classifies it"] --> pre{"Is it a gated call?"}
+  pre -->|no| run["The call runs"]
+  pre -->|"yes, naming the layer's records"| f504["Refused: F504"]
+  pre -->|yes| mark{"Valid checkpoint marker?"}
+  mark -->|no| f501["Refused: F501"]
+  mark -->|yes| mode{"Mode reaches a person?"}
+  mode -->|no| f502["Refused: F502"]
+  mode -->|yes| ask["The marker is used up; the person is asked, F502"]
+  ask -->|approved| run
+  ask -->|denied| denied["It does not run"]
+  run --> take["PostToolUse, after git stash create: writes the marker"]
+  run --> log["After the call: one HMAC-chained action record"]
+  edge["Stop, StopFailure, SessionStart, SessionEnd or UserPromptSubmit"] --> ended["The marker is filed as ended: it authorises nothing more"]
+  ended -.-> mark
+```
+
 | Hook | Event | Purpose |
 |------|-------|---------|
 | `pretooluse_require_checkpoint.sh` | PreToolUse (every tool), PreSkillShellCommand (`Bash`, `PowerShell`) | Classify the call (an unbound tool, MCP tools included, is a gated `mutate`; Bash is read by command only under Claude Code's strict sandbox, verified from the settings files, and is otherwise a gated `mutate`); one checkpoint per gated call (F501); ask for approval (F502); let a restore of a recorded checkpoint run as a `rollback`; refuse a command a skill injects as it loads unless it needs nothing |

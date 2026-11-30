@@ -15,6 +15,7 @@ import HomeStory from '../components/HomeStory.astro';
 import InlineText from '../components/InlineText.astro';
 import RiskBadge from '../components/RiskBadge.astro';
 import Figure from '../components/fig/Figure.astro';
+import PixelBar from '../components/fig/PixelBar.astro';
 import IconCard from '../components/fig/IconCard.astro';
 import StepStrip from '../components/fig/StepStrip.astro';
 import { loadOntology } from '../data/ontology';
@@ -46,10 +47,15 @@ import {
   WHY,
   WORKFLOWS_HEADING,
   type HomeLink,
+  requirementChapters,
+  requirementsCaption,
+  requirementWords,
+  REQUIREMENTS_FIG_TITLE,
 } from '../lib/home';
 import Mark from '../pixel/Mark.astro';
 import PixelGlyph from '../pixel/PixelGlyph.astro';
 import '../styles/figures-home.css';
+import '../styles/figures-indexes.css';
 
 const route = routeByUrl('/');
 const id = refSlugger();
@@ -72,6 +78,7 @@ const wfGroups = gallery();
 /** Five, four or three columns: whichever leaves the fewest empty places in the last row, the widest on a tie. */
 const coverColumns = (n: number) => [5, 4, 3].reduce((best, c) => ((c - (n % c)) % c < (best - (n % best)) % best ? c : best));
 let fig = 0;
+const reqs = requirementChapters();
 const nextFig = () => ++fig;
 ---
 <DocLayout route={route} title="Agent Capability Standard" description={description} toc={false}>
@@ -120,7 +127,8 @@ const nextFig = () => ++fig;
 
     <section class="home-section home-covers">
       <h2 id={id('What the standard covers')}>What the standard covers</h2>
-      {groups.map((grp) => (
+      {groups.map((grp, gi) => (
+        <>
         <section class="home-covers__group">
           <h3 id={id(grp.title)}>{grp.title}</h3>
           <ul class="icon-cards home-covers__cards" style={`--cols: ${coverColumns(grp.cards.length)}`}>
@@ -135,6 +143,19 @@ const nextFig = () => ++fig;
             ))}
           </ul>
         </section>
+        {gi === 0 && (
+          <Figure id={id('fig-requirements')} n={nextFig()} title={REQUIREMENTS_FIG_TITLE} caption={requirementsCaption()} kind="bar-list">
+            <ul class="bar-list bar-list--long" style={`--bar-words: ${Math.max(...reqs.map((c) => requirementWords(c).length))}ch; --bar-label: ${Math.max(...reqs.map((c) => `§${c.n} ${c.title}`.length))}ch`}>
+              {reqs.map((c) => (
+                <li class="bar-list__row">
+                  <span class="bar-list__label">§{c.n} {c.title}</span>
+                  <PixelBar value={c.counts.must} max={Math.max(...reqs.map((x) => x.counts.must))} label={requirementWords(c)} />
+                </li>
+              ))}
+            </ul>
+          </Figure>
+        )}
+        </>
       ))}
     </section>
 

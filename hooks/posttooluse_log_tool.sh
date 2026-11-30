@@ -735,9 +735,29 @@ if command -v git &> /dev/null; then
             ;;
         esac
       done
-      anchor_across=0
-      case "${GIT_DISCOVERY_ACROSS_FILESYSTEM:-}" in
-        1 | [Tt][Rr][Uu][Ee] | [Yy][Ee][Ss] | [Oo][Nn]) anchor_across=1 ;;
+      # As git reads it (git_env_bool): true, yes, on in any letter case or
+      # a nonzero integer (2, 0x1, 1k) is true; unset, empty, false, no,
+      # off or zero is false. git refuses to run with any other value, and
+      # so refuses every repository: read as true, so the walk finds it.
+      anchor_across=1
+      anchor_v="${GIT_DISCOVERY_ACROSS_FILESYSTEM:-}"
+      # strtoimax's white space is these six bytes, whatever the locale.
+      anchor_int=$'^[ \t\n\v\f\r]*[+-]?(0[xX][[:xdigit:]]+|0[0-7]*|[1-9][0-9]*)[kKmMgG]?$'
+      case "$anchor_v" in
+        '' | [Ff][Aa][Ll][Ss][Ee] | [Nn][Oo] | [Oo][Ff][Ff]) anchor_across=0 ;;
+        [Tt][Rr][Uu][Ee] | [Yy][Ee][Ss] | [Oo][Nn]) ;;
+        *)
+          if [[ "$anchor_v" =~ $anchor_int ]]; then
+            anchor_v="${BASH_REMATCH[1]}"
+            case "$anchor_v" in
+              0[xX]*) anchor_v="${anchor_v:2}" ;;
+            esac
+            case "$anchor_v" in
+              *[1-9a-fA-F]*) ;;
+              *) anchor_across=0 ;;
+            esac
+          fi
+          ;;
       esac
       anchor_dev=$(key_file_id "$anchor_dir")
       anchor_dev="${anchor_dev%% *}"
@@ -745,6 +765,82 @@ if command -v git &> /dev/null; then
         if [ -e "$anchor_dir/.git" ] || [ -L "$anchor_dir/.git" ]; then
           anchor_unkept=3
           anchor_refused="${anchor_dir%/}/.git"
+          break
+        fi
+        # A directory that is itself a git directory (a bare repository,
+        # or a git directory the project directory is in) ends git's
+        # discovery there, as _is_git_directory in
+        # grounded_agency/layer_records.py reads git's is_git_directory: a
+        # valid HEAD (a link into refs/, "ref:" and git's white space (space,
+        # tab, newline, carriage return) before refs/, or an object id), then objects and refs that can be
+        # entered in the common directory (GIT_COMMON_DIR, else the one a
+        # commondir file names, else this one; GIT_OBJECT_DIRECTORY in
+        # place of objects); git stops with exit 128 at a commondir it
+        # cannot read, an empty one, or one naming a directory whose parent
+        # does not exist. The anchor is kept only in a git directory made
+        # for a work tree: a refused one of those is said below, any other
+        # loses none.
+        anchor_gd=""
+        if [ -L "$anchor_dir/HEAD" ]; then
+          anchor_head=$(readlink -- "$anchor_dir/HEAD" 2>/dev/null) || anchor_head=""
+          case "$anchor_head" in
+            refs/*) anchor_gd=valid ;;
+          esac
+        elif [ -f "$anchor_dir/HEAD" ]; then
+          # git reads the file as a C string (a NUL ends it), byte by byte
+          # (LC_ALL=C: a byte outside the locale's encoding stops no match).
+          anchor_head=$(head -c 255 -- "$anchor_dir/HEAD" 2>/dev/null | LC_ALL=C tr '\000' x) || anchor_head=""
+          anchor_re=$'^ref:[ \t\n\r]*refs/'
+          anchor_oid='^[[:xdigit:]]{40}'
+          if (LC_ALL=C; [[ "$anchor_head" =~ $anchor_re || "$anchor_head" =~ $anchor_oid ]]); then
+            anchor_gd=valid
+          fi
+        fi
+        if [ -n "$anchor_gd" ]; then
+          anchor_gd=""
+          anchor_common="$anchor_dir"
+          if [ -n "${GIT_COMMON_DIR+set}" ]; then
+            anchor_common="$GIT_COMMON_DIR"
+          elif [ -e "$anchor_dir/commondir" ]; then
+            if [ -f "$anchor_dir/commondir" ] && [ -r "$anchor_dir/commondir" ] && [ -s "$anchor_dir/commondir" ]; then
+              # git ends the name at a NUL, else strips the line breaks
+              # that end the file.
+              anchor_common=""
+              if ! LC_ALL=C IFS= read -r -d '' anchor_common < "$anchor_dir/commondir" 2>/dev/null; then
+                while :; do
+                  case "$anchor_common" in
+                    *$'\n' | *$'\r') anchor_common="${anchor_common%?}" ;;
+                    *) break ;;
+                  esac
+                done
+              fi
+              case "$anchor_common" in
+                /*) ;;
+                *) anchor_common="$anchor_dir/$anchor_common" ;;
+              esac
+              anchor_up="${anchor_common%/*}"
+              [ -d "${anchor_up:-/}" ] || anchor_gd=yes
+            else
+              anchor_gd=yes
+            fi
+          fi
+          if [ -z "$anchor_gd" ]; then
+            anchor_objects="$anchor_common/objects"
+            if [ -n "${GIT_OBJECT_DIRECTORY+set}" ]; then
+              anchor_objects="$GIT_OBJECT_DIRECTORY"
+            fi
+            if [ -x "$anchor_objects" ] && [ -x "$anchor_common/refs" ]; then
+              anchor_gd=yes
+            fi
+          fi
+        fi
+        if [ "$anchor_gd" = yes ]; then
+          case "$anchor_dir" in
+            */.git | */.git/worktrees/* | */.git/modules/*)
+              anchor_unkept=3
+              anchor_refused="$anchor_dir"
+              ;;
+          esac
           break
         fi
         case "$anchor_dir" in

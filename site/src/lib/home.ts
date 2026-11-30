@@ -17,6 +17,8 @@ import { chapterKey, principleKey, resolveGlyphKey, slugKey, TOOL_GLYPHS } from 
 import { kebab } from './routes';
 import { contractRows, diagramSteps, gateRows, stepRole, type StepRole } from './views';
 import { andList } from './words';
+import { chapterKeywords, keywordsCaption, type ChapterKeywords } from './spec-dsl-figures';
+import { currentStandardText } from './spec-figures';
 
 /** The one-sentence summary used as the page description and in llms.txt. */
 export function homeDescription(): string {
@@ -508,6 +510,21 @@ function startGlyph(card: Card & { extra?: HomeLink }): string {
 
 /** Titles of the home page's figures, shared by the page and its copy. */
 export const STORY_FIG_TITLE = `From capabilities to the steps of ${STORY_WORKFLOW}`;
+/** Under "The standard": how many requirement keywords each chapter of the current Standard holds (F-S0's counts). */
+export const REQUIREMENTS_FIG_TITLE = 'Where the requirements are';
+
+export function requirementChapters(): ChapterKeywords[] {
+  return chapterKeywords(currentStandardText().text).filter((c) => c.counts.must + c.counts.should + c.counts.may > 0);
+}
+
+export function requirementsCaption(): string {
+  return keywordsCaption(requirementChapters());
+}
+
+export function requirementWords(c: ChapterKeywords): string {
+  return `${c.counts.must} MUST, ${c.counts.should} SHOULD, ${c.counts.may} MAY`;
+}
+
 export const TABLE_FIG_TITLE = 'The periodic table of capabilities';
 export const GALLERY_FIG_TITLE = 'Every workflow, one square per step';
 export const WORKFLOWS_HEADING = 'The workflows';
