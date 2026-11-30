@@ -35,8 +35,8 @@ Anomalies (each printed with the lines or call ids it rests on):
   calls run without asking a person.
 - A change of recorded_by.config_sha256 between two lines: the hooks'
   configuration changed during the log.
-- A burst of refusals (spec/SECURITY.md section 6.4, rule 5), in the
-  plugin's log and in each run of the adapter's records: more than
+- A burst of refusals (spec/SECURITY.md section 6.4, rule 5), in each
+  session of the plugin's log and each run of the adapter's records: more than
   --max-refusal-rate (default 0.2, one call in five) of the calls refused
   over at least --min-calls calls (default 10), or --burst-refusals
   refusals (default 5) within --burst-window seconds (default 600) of each
@@ -45,8 +45,9 @@ Anomalies (each printed with the lines or call ids it rests on):
   in the log, F501, F502, F504 and R407), or failed with a code. A call is
   one call id (a call that runs writes one log line or two or more
   records, a refused call one); a line or record with no call id counts
-  as a call of its own. The log's lines name no session, so the whole log
-  is one unit; the adapter's records are grouped by run_id. A refusal the
+  as a call of its own. The log's lines are grouped by details.session_id
+  (lines written before the hook recorded it are one group of their own);
+  the adapter's records by run_id. A refusal the
   log does not hold (one the hook made before it could read the call, the
   R407 for the project's settings, or the F504 for a record with a hard
   link outside the records; a call a permission rule or the person
@@ -56,7 +57,9 @@ Also reported, without failing: the number of lines by tool, by status and
 by settings; the plugin version of the lines; Bash calls with and without a
 marker; used markers no line of the log names (the person declined the
 call, or it did not run); entries written before the hook wrote action
-records, which are not checked; and gaps in the adapter's sequence numbers
+records, which are not checked; lines and records stamped before --since,
+which are not checked either (--verify still checks the whole log); and
+gaps in the adapter's sequence numbers
 (each execution boundary takes a number and exports no record, so a gap is
 expected there).
 
@@ -68,7 +71,7 @@ Usage:
     python tools/check_audit_invariants.py [--log-file PATH]
         [--used-dir PATH] [--records PATH ...] [--max-refusal-rate RATE]
         [--min-calls N] [--burst-refusals N] [--burst-window SECONDS]
-        [--verify [--hmac-key KEY] [--witness PATH ...]] [--json]
+        [--since TIME] [--verify [--hmac-key KEY] [--witness PATH ...]] [--json]
 """
 
 from __future__ import annotations
@@ -159,6 +162,7 @@ class Report:
     calls: int = 0
     refused_calls: int = 0
     untimed_refusals: int = 0
+    before_since: int = 0
     seq_gaps: list[dict[str, Any]] = field(default_factory=list)
     violations: list[dict[str, Any]] = field(default_factory=list)
     anomalies: list[dict[str, Any]] = field(default_factory=list)
@@ -188,6 +192,7 @@ class Report:
             "calls": self.calls,
             "refused_calls": self.refused_calls,
             "untimed_refusals": self.untimed_refusals,
+            "before_since": self.before_since,
             "seq_gaps": self.seq_gaps,
             "violations": self.violations,
             "anomalies": self.anomalies,
@@ -317,9 +322,12 @@ def check_log(
     used_dir: Path,
     report: Report,
     rules: RefusalRules | None = None,
+    since: datetime | None = None,
 ) -> None:
     """The plugin log's counts, its gated calls against the used markers,
-    its refusals, and its anomalies, into ``report``."""
+    its refusals by session, and its anomalies, into ``report``. A line
+    stamped before ``since`` is counted but not checked; its marker is
+    still its own."""
     try:
         text = log_path.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as e:
@@ -329,7 +337,7 @@ def check_log(
     config: str | None = None
     config_line = 0
     lines = text.removesuffix("\n").split("\n") if text.strip() else []
-    calls = _Calls("the plugin's log")
+    sessions: dict[str, _Calls] = {}
     for number, line in enumerate(lines, 1):
         report.lines += 1
         try:
@@ -347,6 +355,15 @@ def check_log(
         if "action_id" not in entry:
             report.older_entries += 1
             continue
+        call_id = (
+            entry.get("call_id") if isinstance(entry.get("call_id"), str) else None
+        )
+        when = _time(entry.get("timestamp"))
+        if since is not None and when is not None and when < since:
+            report.before_since += 1
+            if call_id is not None and safe(call_id) in markers:
+                named.add(safe(call_id))
+            continue
         status = str(entry.get("status"))
         report.by_status[status] += 1
         recorded_by = entry.get("recorded_by")
@@ -354,9 +371,16 @@ def check_log(
         settings = recorded_by.get("settings")
         report.by_settings[_settings_key(settings)] += 1
         report.versions[str(recorded_by.get("version"))] += 1
-        call_id = (
-            entry.get("call_id") if isinstance(entry.get("call_id"), str) else None
-        )
+        details = entry.get("details")
+        session = details.get("session_id") if isinstance(details, dict) else None
+        session = session if isinstance(session, str) else ""
+        calls = sessions.get(session)
+        if calls is None:
+            calls = sessions[session] = _Calls(
+                f"session {session} in the plugin's log"
+                if session
+                else "the plugin's log (lines with no session id)"
+            )
         calls.add(call_id if call_id is not None else f"line {number}", entry)
         if isinstance(settings, dict) and settings.get("approval") == "off":
             report.anomalies.append(
@@ -400,9 +424,10 @@ def check_log(
     every = {name for names in markers.values() for name in names}
     matched = {name for key in named for name in markers.get(key, [])}
     report.unmatched_markers = sorted(every - matched)
-    report.log_calls += len(calls.calls)
-    report.log_refused_calls += len(calls.refused)
-    _refusal_anomalies(calls, rules or RefusalRules(), report)
+    for calls in sessions.values():
+        report.log_calls += len(calls.calls)
+        report.log_refused_calls += len(calls.refused)
+        _refusal_anomalies(calls, rules or RefusalRules(), report)
 
 
 def read_records(path: Path) -> list[dict[str, Any]]:
@@ -445,11 +470,23 @@ def is_control_only(record: dict[str, Any]) -> bool:
 
 
 def check_records(
-    records: Sequence[dict[str, Any]], rules: RefusalRules, report: Report
+    records: Sequence[dict[str, Any]],
+    rules: RefusalRules,
+    report: Report,
+    since: datetime | None = None,
 ) -> None:
     """The adapter's exported records: each executed gated call has a
     checkpoint and an approval, the refusals of each run, and the sequence
-    gaps."""
+    gaps. A record stamped before ``since`` is counted but not checked."""
+    if since is not None:
+        kept = []
+        for record in records:
+            when = _time(record.get("timestamp"))
+            if when is not None and when < since:
+                report.before_since += 1
+            else:
+                kept.append(record)
+        records = kept
     by_call: dict[str, list[dict[str, Any]]] = {}
     last_seq: dict[str, int] = {}
     runs: dict[str, _Calls] = {}
@@ -637,6 +674,11 @@ def print_report(report: Report) -> None:
             f"Adapter records: {report.records}, calls: {report.calls}, "
             f"refused calls: {report.refused_calls}"
         )
+    if report.before_since:
+        print(
+            f"Lines and records stamped before --since (counted, not checked): "
+            f"{report.before_since}"
+        )
     if report.untimed_refusals:
         print(
             "Refusals with no readable timestamp (left out of the burst "
@@ -669,6 +711,7 @@ def run(
     min_calls: int = DEFAULT_MIN_CALLS,
     burst_refusals: int = DEFAULT_BURST_REFUSALS,
     burst_window_s: int = DEFAULT_BURST_WINDOW_S,
+    since: datetime | None = None,
 ) -> Report:
     """The report for these inputs. Raises :class:`InputError` when an input
     cannot be read."""
@@ -680,6 +723,7 @@ def run(
             used_dir or log_path.parent / "checkpoints" / "used",
             report,
             rules,
+            since,
         )
         if verify:
             check_integrity(log_path, hmac_key, witnesses, report)
@@ -687,7 +731,7 @@ def run(
     for path in records:
         exported.extend(read_records(path))
     if records:
-        check_records(exported, rules, report)
+        check_records(exported, rules, report, since)
     return report
 
 
@@ -747,6 +791,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         help=f"The window of --burst-refusals (default {DEFAULT_BURST_WINDOW_S})",
     )
     parser.add_argument(
+        "--since",
+        default=None,
+        metavar="TIME",
+        help="Check only the log lines and records stamped at or after TIME "
+        "(ISO 8601; with no offset, UTC); --verify still checks the whole log",
+    )
+    parser.add_argument(
         "--verify",
         action="store_true",
         help="Also verify the log's chain, head, anchor and witnesses with "
@@ -771,6 +822,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         parser.error(
             "--min-calls and --burst-refusals are at least 1, --burst-window at least 0"
         )
+    since = None
+    if args.since is not None:
+        since = _time(args.since)
+        if since is None:
+            parser.error("--since is a time in ISO 8601, such as 2026-11-30T00:00Z")
     if (args.hmac_key or args.witness) and not args.verify:
         parser.error("--hmac-key and --witness are for --verify")
     log_path = args.log_file
@@ -792,6 +848,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             args.min_calls,
             args.burst_refusals,
             args.burst_window,
+            since,
         )
     except InputError as e:
         print(f"INVARIANT CHECK NOT RUN: {e}")

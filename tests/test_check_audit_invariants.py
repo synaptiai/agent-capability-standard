@@ -39,6 +39,7 @@ def line(
     config: str = CONFIG,
     timestamp: str = "2026-11-27T10:00:00Z",
     code: str | None = None,
+    session: str | None = None,
 ) -> dict[str, Any]:
     """A log line as the hook writes it (chain fields left empty: the
     monitor does not verify the chain unless asked)."""
@@ -54,7 +55,10 @@ def line(
         entry["call_id"] = call_id
     if code is not None:
         entry["code"] = code
-    entry["details"] = {"event": "PostToolUse", "input_sha256": "0" * 64}
+    entry["details"] = {"event": "PostToolUse"}
+    if session is not None:
+        entry["details"]["session_id"] = session
+    entry["details"]["input_sha256"] = "0" * 64
     entry["recorded_by"] = {
         "name": "agent-capability-standard plugin hooks",
         "version": "3.0.0",
@@ -224,14 +228,14 @@ class TestThePluginLog:
         report = monitor.run(log, None)
         assert (report.log_calls, report.log_refused_calls) == (10, 3)
         assert [(a["rule"], a["source"]) for a in report.anomalies] == [
-            ("refusal_rate", "the plugin's log")
+            ("refusal_rate", "the plugin's log (lines with no session id)")
         ]
         assert report.violations == []
         result = cli("--log-file", str(log))
         assert result.returncode == 1
         assert (
-            "the plugin's log: refusal rate 30% (3 of 10 calls refused) is above 20%"
-            in result.stdout
+            "the plugin's log (lines with no session id): refusal rate 30% "
+            "(3 of 10 calls refused) is above 20%" in result.stdout
         )
 
     def test_five_refusals_in_the_log_within_ten_minutes(self, tmp_path: Path) -> None:
@@ -250,6 +254,50 @@ class TestThePluginLog:
         assert [(a["rule"], a["call_ids"]) for a in report.anomalies] == [
             ("refusal_burst", [f"toolu_{i}" for i in range(5)])
         ]
+
+    def test_each_session_of_the_log_is_judged_on_its_own(self, tmp_path: Path) -> None:
+        """The hook names the session of each line (details.session_id):
+        three refusals in each of two sessions, a minute apart, are five
+        within ten minutes in the log but not in one session."""
+        lines = [
+            line(
+                "Write",
+                f"{session}-{i}",
+                status="rejected",
+                code="F501",
+                timestamp=second(60 * i),
+                session=session,
+            )
+            for session in ("sess-a", "sess-b")
+            for i in range(3)
+        ]
+        log = project_with(tmp_path, lines)
+        assert monitor.run(log, None).anomalies == []
+        report = monitor.run(log, None, burst_refusals=3)
+        assert [(a["rule"], a["source"]) for a in report.anomalies] == [
+            ("refusal_burst", "session sess-a in the plugin's log"),
+            ("refusal_burst", "session sess-b in the plugin's log"),
+        ]
+
+    def test_since_checks_only_later_lines(self, tmp_path: Path) -> None:
+        """A line stamped before --since is counted but not checked, and its
+        marker is still its own."""
+        lines = [
+            line("Write", "toolu_old", timestamp="2026-11-01T10:00:00Z"),
+            line("Write", "toolu_kept", timestamp="2026-11-01T10:00:00Z"),
+            line("Write", "toolu_new", timestamp="2026-11-28T10:00:00Z"),
+        ]
+        log = project_with(tmp_path, lines, ["chk_1.toolu_kept.Ab12Cd"])
+        report = monitor.run(log, None)
+        assert [v["call_id"] for v in report.violations] == ["toolu_old", "toolu_new"]
+        since = monitor._time("2026-11-27T00:00:00Z")
+        report = monitor.run(log, None, since=since)
+        assert [v["call_id"] for v in report.violations] == ["toolu_new"]
+        assert report.before_since == 2 and report.unmatched_markers == []
+        result = cli("--log-file", str(log), "--since", "2026-11-27")
+        assert result.returncode == 1
+        assert "stamped before --since (counted, not checked): 2" in result.stdout
+        assert cli("--log-file", str(log), "--since", "last week").returncode == 2
 
     def test_no_log_is_not_run(self, tmp_path: Path) -> None:
         result = cli("--log-file", str(tmp_path / "audit.log"))
@@ -500,6 +548,21 @@ class TestTheAdaptersRecords:
             "Refusals with no readable timestamp" in cli("--records", str(path)).stdout
         )
 
+    def test_since_leaves_out_earlier_records(self, tmp_path: Path) -> None:
+        records = [
+            call_record(
+                i + 1, "Write", "mutate", "refused", f"toolu_{i}", at=second(60 * i)
+            )
+            for i in range(5)
+        ]
+        path = self.write(tmp_path, records)
+        assert [a["rule"] for a in monitor.run(None, None, [path]).anomalies] == [
+            "refusal_burst"
+        ]
+        report = monitor.run(None, None, [path], since=monitor._time(second(120)))
+        assert (report.before_since, report.refused_calls) == (2, 3)
+        assert report.anomalies == []
+
     def test_records_that_are_not_json_are_not_run(self, tmp_path: Path) -> None:
         path = tmp_path / "records.json"
         path.write_text("[not json")
@@ -558,6 +621,7 @@ def test_lines_the_hook_writes_are_read_and_verified(tmp_path: Path) -> None:
     ):
         payload = {
             "hook_event_name": "PostToolUse",
+            "session_id": "0f9c2a1e-3b4d-4e5f-8a9b-0c1d2e3f4a5b",
             "tool_name": tool,
             "tool_use_id": call_id,
             "tool_input": {"file_path": "a"},
@@ -579,6 +643,10 @@ def test_lines_the_hook_writes_are_read_and_verified(tmp_path: Path) -> None:
     used.mkdir(parents=True)
     (used / "chk_1764200000.toolu_1.Ab12Cd").write_text("{}\n")
     log = tmp_path / ".claude" / "audit.log"
+    written = [json.loads(x) for x in log.read_text().splitlines()]
+    assert {e["details"]["session_id"] for e in written} == {
+        "0f9c2a1e-3b4d-4e5f-8a9b-0c1d2e3f4a5b"
+    }
     result = cli("--log-file", str(log), "--verify", "--hmac-key", KEY)
     assert result.returncode == 1, result.stdout
     assert (
@@ -593,3 +661,31 @@ def test_lines_the_hook_writes_are_read_and_verified(tmp_path: Path) -> None:
     result = cli("--log-file", str(log), "--verify", "--hmac-key", KEY)
     assert result.returncode == 1
     assert "integrity: Head: the log ends before its head" in result.stdout
+
+
+@pytest.mark.skipif(
+    shutil.which("jq") is None or shutil.which("openssl") is None,
+    reason="the hook needs jq and openssl",
+)
+@pytest.mark.parametrize("session", ["", "a b", "x" * 129, "id\nother", 7])
+def test_the_hook_names_no_session_id_that_is_not_plain(
+    tmp_path: Path, session: object
+) -> None:
+    payload = {
+        "hook_event_name": "PostToolUse",
+        "session_id": session,
+        "tool_name": "Read",
+        "tool_use_id": "toolu_1",
+        "tool_input": {"file_path": "a"},
+    }
+    result = subprocess.run(
+        [str(POSTTOOLUSE_HOOK)],
+        input=json.dumps(payload),
+        capture_output=True,
+        text=True,
+        env={**os.environ, "CLAUDE_PROJECT_DIR": str(tmp_path), "AUDIT_HMAC_KEY": KEY},
+        timeout=30,
+    )
+    assert result.returncode == 0, result.stderr
+    entry = json.loads((tmp_path / ".claude" / "audit.log").read_text())
+    assert "session_id" not in entry["details"]

@@ -2953,13 +2953,14 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   `send`, unbound, Skill, Agent or Task call in the adapter's records with
   no checkpoint or no approval (a control-only tool needs neither), and on
   an anomaly: a line recorded with approval off, a change of the hooks'
-  configuration, or a burst of refusals in the log or in a run of the
+  configuration, or a burst of refusals in a session of the log (by
+  `details.session_id`, which the log hook writes) or in a run of the
   adapter's records (spec/SECURITY.md §6.4, rule 5): more than
   `--max-refusal-rate` (default 0.2) of the calls refused over at least
   `--min-calls` (default 10), or `--burst-refusals` (default 5) within
   `--burst-window` seconds (default 600). A refused call is one with a
-  `rejected` record, or a `failed` one with a code. It exits 2 when it
-  cannot run.
+  `rejected` record, or a `failed` one with a code. `--since TIME` checks
+  only what was stamped from that time on. It exits 2 when it cannot run.
   `--verify` adds the checks of `tools/verify_audit_log.py`.
 - Plugin: `tools/export_audit_witness.py` (#143) copies the audit head,
   and its anchor where there is one, into a destination directory

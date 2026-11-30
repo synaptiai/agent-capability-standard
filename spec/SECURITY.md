@@ -1002,7 +1002,7 @@ a deployment may set its own and records them with its configuration.
 | Gated call with no checkpoint or approval | plugin: `status`, `tool`, `call_id` against `.claude/checkpoints/used/`; adapter: `status`, `capability`, `tool`, `checkpoint_id`, `approval` | any | L3 |
 | Approval off | `recorded_by.settings.approval` is `off` | any line no recorded decision covers | L2 |
 | Configuration change | `recorded_by.config_sha256`, `version`, `settings` differ between consecutive lines | any change no upgrade or decision on record explains | L2 |
-| Refusal rate | share of `call_id`s with a record that carries a `code`: adapter, status `rejected`, or `failed` with a code, by `run_id`; plugin, `rejected` lines in `.claude/audit.log` (its lines name no session), with the session's transcript for the refusals it does not hold | more than one call in five over at least ten calls, or five refusals within ten minutes of each other by `timestamp` | L2 |
+| Refusal rate | share of `call_id`s with a record that carries a `code`: adapter, status `rejected`, or `failed` with a code, by `run_id`; plugin, `rejected` lines in `.claude/audit.log`, by `details.session_id`, with the session's transcript for the refusals it does not hold | more than one call in five over at least ten calls, or five refusals within ten minutes of each other by `timestamp` | L2 |
 | Records-guard refusals | `code` `F504` in the adapter's records and in `.claude/audit.log`; `F504` in the session's transcript | three in one session, or any write | L2 |
 | Gap in the adapter's records | `action_id` is `<scope>/<seq>`: a missing `seq` | a gap at the start of an export means records were evicted before export; others come from boundary entries, which have no record | L1 |
 | Escalated run | run's terminal `outcome` `escalated`, `cause` a safety code | any | L2 |
@@ -1015,13 +1015,18 @@ on a finding:
 - the gated-call rule, with `--records` for the adapter's records;
 - approval off;
 - a change of `config_sha256`, but not of `version` or `settings`;
-- the refusal rate, in the plugin's log and in each run of the adapter's
-  records, with the table's thresholds: `--max-refusal-rate` (default 0.2)
-  over at least `--min-calls` calls (default 10), and `--burst-refusals`
-  (default 5) within `--burst-window` seconds (default 600). The log's
-  lines name no session, so it judges the whole log as one; it does not
-  see a refusal the log does not hold, and leaves a record with no
-  readable `timestamp` out of the window and says how many.
+- the refusal rate, in each session of the plugin's log (by
+  `details.session_id`, which the log hook writes from Claude Code's
+  payload) and in each run of the adapter's records, with the table's
+  thresholds: `--max-refusal-rate` (default 0.2) over at least
+  `--min-calls` calls (default 10), and `--burst-refusals` (default 5)
+  within `--burst-window` seconds (default 600). It does not see a refusal
+  the log does not hold, and leaves a record with no readable `timestamp`
+  out of the window and says how many.
+
+`--since TIME` limits these checks to the lines and records stamped from
+that time on, so a weekly run judges the week; `--verify` still checks the
+whole log.
 
 It lists the gaps in the adapter's sequence numbers without failing. The
 operator applies the other rules and the parts these checks leave out:
