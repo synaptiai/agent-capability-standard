@@ -197,7 +197,7 @@ Bash is a shell-like tool: its call runs a program that its argument supplies, a
 |------|-------------------|--------------------------------|
 | Files in the working directory, to write | Yes | Yes, with a checkpoint and approval |
 | The adapter's records, and `acs/` in each git directory of the repository (the plugin hooks' checkpoint key, commit entries and audit anchor), to read or write | No | No |
-| The project's `.claude/` and `.mcp.json`, the repository's git configuration and hooks, and the user's Claude Code settings, to write | No | No |
+| The project's `.claude/` and `.mcp.json`, the repository's git configuration and hooks, the user's Claude Code settings, and the plugin's `~/.config/acs/`, to write | No | No |
 | Code that runs outside the sandbox, to write: the `grounded_agency` and `claude_agent_sdk` packages, the interpreter and its site-packages, the CLI `cli_path` names, local plugins, and the files stdio MCP servers run | No | No |
 | Credential files, to read | No | No |
 | `GH_TOKEN`, `GITHUB_TOKEN`, `AUDIT_HMAC_KEY`, Claude Code's own tokens, the SSH and GPG agent variables, and every variable whose name looks like a credential's | No (unset) | Not applicable |
@@ -213,7 +213,7 @@ Bash is a shell-like tool: its call runs a program that its argument supplies, a
 | Weaker modes, Unix sockets, local ports, Mach services, Apple Events | None | No |
 | `network.allowedDomains`, `network.strictAllowlist` | `GroundedAgentConfig.sandbox_allowed_domains` (empty by default: no host), and true | No |
 | `credentials`, `filesystem.denyRead` | The macOS keychains, `~/.ssh`, `~/.gnupg`, `~/.netrc`, the cloud tools' credentials (`~/.aws`, `~/.azure`, `~/.config/gcloud`, `~/.kube`, `~/.docker/config.json`), the package registries' tokens (`~/.npmrc`, `~/.pypirc`, `~/.cargo/credentials.toml`), the Linux keyrings, gh's configuration, git's credential files, the plugin's audit key file, Claude Code's own credentials and `GroundedAgentConfig.sandbox_deny_paths` | No |
-| `credentials.envVars` | Unset for sandboxed commands: the token variables, `SSH_AUTH_SOCK`, `GPG_AGENT_INFO`, every variable of the CLI's environment whose name holds `TOKEN`, `SECRET`, `PASSWORD`, `PASSWD`, `CREDENTIAL`, `API_KEY`, `ACCESS_KEY`, `PRIVATE_KEY`, `SESSION_KEY` or `AUTH`, and `GroundedAgentConfig.sandbox_deny_env` | No |
+| `credentials.envVars` | Unset for sandboxed commands: the token variables, `SSH_AUTH_SOCK`, `GPG_AGENT_INFO`, every variable of the CLI's environment whose name holds `TOKEN`, `SECRET`, `PASSWORD`, `PASSWD`, `PASSPHRASE`, `_PWD` (as in `MYSQL_PWD`; `PWD` and `OLDPWD` are kept), `CREDENTIAL`, `API_KEY`, `ACCESS_KEY`, `PRIVATE_KEY`, `SESSION_KEY`, `SIGNING_KEY`, `ENCRYPTION_KEY`, `HMAC_KEY`, `MASTER_KEY`, `ACCOUNT_KEY` (each `_KEY` also without its `_`) or `AUTH`, and `GroundedAgentConfig.sandbox_deny_env` | No |
 | `filesystem.denyWrite` | The plugin hooks' records, the paths `grounded_agency/layer_records.py` gives for the project | No |
 | `autoAllowBashIfSandboxed` | False: a sandboxed command still goes through the adapter's checks and the permission flow | No |
 | `permissions.deny` | `Edit` and `Read` of the adapter's records and the plugin hooks' records, `Edit` of the paths in the third and fourth rows of the table above, `Read` of the credential files | Yes, to the options' own `settings` (a settings file is read and passed inline) |
@@ -797,7 +797,7 @@ lock; a listener that raises is logged and does not reach the others.
 ### Secrets
 
 No secret enters an anchor or a record (STANDARD v1.2 §6.7). Every store
-passes each anchor through its `Redactor` (registered values, then default
+passes each anchor through its `Redactor` (registered values and default
 patterns for authorization headers, bearer tokens, URL passwords,
 credential assignments, private keys and common key formats) before it
 keeps it: a secret becomes `[REDACTED]`. The collector keeps a response's
