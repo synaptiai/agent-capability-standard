@@ -1700,7 +1700,7 @@ Each entry is an action record with these fields, in this order:
 | `capability` | The capability the pre-tool-use hook classified the call as, where it is known: `mutate` for a call that used a checkpoint marker (every call that takes one is a gated `mutate`), and on a refusal the class the call had when it was refused (`persist` for a persist tool's data, `checkpoint` for a `git stash create` put to a person, `rollback` for a restore, `mutate` for any other gated call; none for a refusal made before the call was classified) |
 | `call_id` | The call's `tool_use_id`, when the input names one |
 | `code` | On a refusal, its code: `F501`, `F502`, `F504` or `R407` |
-| `details` | `event` (the hook event; on a refusal `PreToolUse`, or `PreSkillShellCommand` for a command a skill injects as it loads), `skill` (the skill name, on a `Skill` call only, shown as `tool` is: the model chooses it, and an MCP skill address is any text after a server's name, so one that is not plain or holds a credential is `[REDACTED]`) and `input_sha256`: SHA-256 of the tool input as compact JSON with sorted keys (`jq -cS .tool_input`), or `unavailable` when it cannot be computed (no SHA-256 tool, the one used fails, or jq's compact text is not JSON: jq prints a value nested past 256 levels as `<skipped: too deep>`, and a jq whose parser reads deeper input, as the CI runner's does, would otherwise digest that cut text); and, for a call that used a checkpoint marker, `checkpoint_id` and `commit`, the marker's (a marker the SDK's `CheckpointTracker` wrote has no `commit`), read from the marker filed for this call under `.claude/checkpoints/used/` (The used marker, above; a file that is a link, not JSON, or named for another call is passed over) |
+| `details` | `event` (the hook event; on a refusal `PreToolUse`, or `PreSkillShellCommand` for a command a skill injects as it loads), `session_id` (Claude Code's session id from the payload, when it is 1 to 128 ASCII letters, digits, `.`, `_` or `-`), `skill` (the skill name, on a `Skill` call only, shown as `tool` is: the model chooses it, and an MCP skill address is any text after a server's name, so one that is not plain or holds a credential is `[REDACTED]`) and `input_sha256`: SHA-256 of the tool input as compact JSON with sorted keys (`jq -cS .tool_input`), or `unavailable` when it cannot be computed (no SHA-256 tool, the one used fails, or jq's compact text is not JSON: jq prints a value nested past 256 levels as `<skipped: too deep>`, and a jq whose parser reads deeper input, as the CI runner's does, would otherwise digest that cut text); and, for a call that used a checkpoint marker, `checkpoint_id` and `commit`, the marker's (a marker the SDK's `CheckpointTracker` wrote has no `commit`), read from the marker filed for this call under `.claude/checkpoints/used/` (The used marker, above; a file that is a link, not JSON, or named for another call is passed over) |
 | `recorded_by` | The layer and the configuration that decided the call (STANDARD 1.2.0 §5.18.8): `name`, `version` (from `.claude-plugin/plugin.json`), `config_sha256` (SHA-256 of `hooks/hooks.json`) and `settings`, the effective `approval` (`ask`, or `off` with `ACS_HOOK_APPROVAL=off`) and `checkpoint_max_age_s` (`ACS_CHECKPOINT_MAX_AGE`, 1 to 1800, default 1800) |
 | `prev_hmac` | HMAC of the previous entry, empty on the first |
 | `hmac` | HMAC of this entry's other fields, as written |
@@ -1813,9 +1813,16 @@ the adapter's records with no `checkpoint_id` or no approval (a
 control-only tool, recorded with no capability and `control` true, needs
 neither and is not flagged). It also
 fails on an anomaly: a line recorded with `approval` `off`, a change of
-`config_sha256`, or a refusal rate in the adapter's records above
-`--max-refusal-rate` (default 0.2), counted by call: the call ids with a
-`rejected` record over all call ids. A Bash call is gated by its command,
+`config_sha256`, or a burst of refusals (spec/SECURITY.md §6.4, rule 5), in
+each session of the log (`details.session_id`) and in each run of the
+adapter's records: more than
+`--max-refusal-rate` (default 0.2) of the calls refused over at least
+`--min-calls` (default 10), or `--burst-refusals` (default 5) refusals
+within `--burst-window` seconds (default 600). A refused call is a call id
+with a record that carries a code: a `rejected` line or record, or a
+`failed` one with a code. `--since TIME` checks only the lines and
+records stamped from that time on (`--verify` still checks the whole log).
+A Bash call is gated by its command,
 which the log does not hold, so a Bash call with no marker is counted, not
 flagged. `--verify` adds the checks of `tools/verify_audit_log.py`, with
 `--witness` for the witnesses.

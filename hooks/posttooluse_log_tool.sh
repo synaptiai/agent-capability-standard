@@ -46,6 +46,9 @@ case $- in *p*) ;; *) exec bash -p "$0" "$@" ;; esac
 #   - code: on a refusal, its code (F501, F502, F504 or R407)
 #   - details: {"event": the hook event ("PreToolUse" on a refusal, or
 #     "PreSkillShellCommand" for a command a skill injects as it loads),
+#     "session_id": Claude Code's session id from the payload (when it is
+#     1 to 128 ASCII letters, digits, ".", "_" or "-"), so a reader can
+#     judge one session's calls apart from the others,
 #     "skill": the skill name (on a Skill call only; the model chooses it,
 #     so plain_name shows it too), "input_sha256": SHA-256 of the tool
 #     input, taken over its compact JSON with sorted keys (jq -cS
@@ -310,6 +313,16 @@ if [ -n "$refused_code" ]; then
   status="rejected"
 fi
 call_id=$(printf '%s' "$input" | jq -r '.tool_use_id | strings' 2>/dev/null || echo "")
+# The session the call belongs to, as Claude Code names it: kept only when
+# it is plain, so a line names no text from elsewhere. Read as JSON text,
+# not raw: a command substitution drops a NUL and a trailing newline, so a
+# raw read would pass "id\n" as "id"; in JSON text both are escapes.
+session_id=$(printf '%s' "$input" | jq -c '.session_id | strings' 2>/dev/null || echo "")
+if [[ "$session_id" =~ ^\"[A-Za-z0-9._-]{1,128}\"$ ]]; then
+  session_id="${session_id:1:${#session_id}-2}"
+else
+  session_id=""
+fi
 
 # BEGIN secret-scan (source: hooks/secret_scan.sh; tests/test_skill_hooks.py keeps every copy equal)
 # secret_in TEXT: status 0 when TEXT holds a credential-shaped value (STANDARD 1.2.0 §6.7), read line by line and again with
@@ -1073,6 +1086,7 @@ _do_append() {
     --arg call_id "$call_id" \
     --arg event "$event" \
     --arg skill "$skill" \
+    --arg session_id "$session_id" \
     --arg input_sha256 "$input_sha256" \
     --arg capability "$capability" \
     --arg code "$refused_code" \
@@ -1089,6 +1103,7 @@ _do_append() {
      + (if $call_id == "" then {} else {call_id: $call_id} end)
      + (if $code == "" then {} else {code: $code} end)
      + {details: ({event: $event}
+                  + (if $session_id == "" then {} else {session_id: $session_id} end)
                   + (if $skill == "" then {} else {skill: $skill} end)
                   + {input_sha256: $input_sha256}
                   + (if $checkpoint_id == "" then {} else {checkpoint_id: $checkpoint_id} end)
