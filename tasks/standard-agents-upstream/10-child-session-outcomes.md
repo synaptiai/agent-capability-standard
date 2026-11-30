@@ -134,5 +134,5 @@ is one consumer. A workflow it runs inside a handler-backed child ends a
 failed run with `state.stopSession({ result })`, so the parent records a
 success whose text carries the failure code, and a delegation that must be
 bounded in time cannot use a `blocking` relationship. The
-[integration notes](https://github.com/synaptiai/agent-capability-standard/blob/8ec818c217d55c8138986786c700da38a7ee25a6/docs/integrations/standard_agents.md)
+[integration notes](https://github.com/synaptiai/agent-capability-standard/blob/407ff39db374b1ad9846e4fa954ecd4e52f40e2f/docs/integrations/standard_agents.md)
 have the detail.
