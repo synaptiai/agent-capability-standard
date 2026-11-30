@@ -28,7 +28,10 @@ among them:
 - the `ToolResult` interface with `error_data`, and `FileRecord.updatedAt`.
 
 No passage says whether such a member is part of 0.2.0, a preview of a
-later version, or one runtime's feature. Some of them change behaviour the
+later version, or one runtime's feature. #57 (point 1) meets one case of this
+from a conformance test runtime: Packaging's `threadEndpoints` admits a
+`Controller`, which only the types define, and nothing says when or how a
+runtime calls one. Some of them change behaviour the
 text states. The text requires that "`execution.messageHistory` **MUST**
 represent live chronological persisted execution history"
 ([Execution State §2.2](https://standardagentspec.org/0.2.0/specification/threads/execution-state#22-live-execution-history)),
@@ -98,10 +101,10 @@ the text of its `SPEC_VERSION`, or carries the tag.
 
 The [Agent Capability Standard](https://github.com/synaptiai/agent-capability-standard)
 is one consumer. Its
-[reference binding for Standard Agents](https://github.com/synaptiai/agent-capability-standard/tree/8ec818c217d55c8138986786c700da38a7ee25a6/examples/standard_agents)
+[reference binding for Standard Agents](https://github.com/synaptiai/agent-capability-standard/tree/407ff39db374b1ad9846e4fa954ecd4e52f40e2f/examples/standard_agents)
 treats every types-only member as not portable: it pins the text version,
 the upstream commit and the types version together, and repeats a refusal
 code in a tool result's `error` text because it cannot rely on a field the
 text does not define. The
-[integration notes](https://github.com/synaptiai/agent-capability-standard/blob/8ec818c217d55c8138986786c700da38a7ee25a6/docs/integrations/standard_agents.md)
+[integration notes](https://github.com/synaptiai/agent-capability-standard/blob/407ff39db374b1ad9846e4fa954ecd4e52f40e2f/docs/integrations/standard_agents.md)
 have the detail.

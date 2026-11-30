@@ -108,7 +108,8 @@ inherited or copied), and state whether a `ThreadState` obtained through
   `{runtime_prefix}/threads/{threadId}/` prefix".
 
 If `{runtime_prefix}` means the same thing on both pages, one of the two
-paths has a `threads/` segment the other lacks.
+paths has a `threads/` segment the other lacks. #57 (point 3) raises the same
+question from a conformance test runtime.
 
 **Suggested fix:** use one form everywhere. The Thread Client API form keeps
 package endpoints beside the routes it reserves (`messages`, `fs`, `stop`,

@@ -322,13 +322,12 @@ findings file and the PVC review, checked against the tree.
      2026-11-27 (#139); the eleven candidate findings are in texts 01, 02
      and the new 10 to 12, and 20 of SA-Q01 to SA-Q30 name the text that
      asks them (#140).
+   - Done: the twelve texts were filed in `standardagents/spec` on
+     2026-11-30 as #58 to #69, after a re-check against upstream `f462a67`
+     that day; their links into this repository point at `407ff39`, and the
+     folder's README and the integration guide link each issue.
    - Open: the maintainer decides whether SA-Q05, Q08, Q15, Q17, Q18, Q19,
-     Q23, Q27, Q28 and Q30 are asked on their own, and from which account
-     the issues are filed.
-   - On the day of filing: re-check upstream `content/`, pin the links to
-     `main`'s head (folder README, Filing), run
-     `tasks/standard-agents-upstream/file-issues.sh --file` (06 first, then
-     01), and add the links to the folder's README and the integration guide.
+     Q23, Q27, Q28 and Q30 are asked on their own.
 2. **Release 3.0.0.**
    - Versions: `plugin.json`, `pyproject.toml` and `__version__` (0.1.0;
      the foundation design planned 0.2.0), and both `CITATION.cff` files
