@@ -820,9 +820,9 @@ Where each layer's signals are:
 
 | Source | What it holds |
 |--------|---------------|
-| What the plugin's hooks print in the session | Each refusal of the pre-tool-use hook (F501, F502, F504, R407), with its reason. Claude Code shows a blocked call's reason in the session and keeps it in the session's transcript, under the user configuration directory's `projects/`. The plugin's log holds no line for a refused call (§5.2). |
+| What the plugin's hooks print in the session | Each refusal of the pre-tool-use hook (F501, F502, F504, R407), with its reason. Claude Code shows a blocked call's reason in the session and keeps it in the session's transcript, under the user configuration directory's `projects/`. The plugin's log holds a `rejected` line with the code for each of them, except a refusal made before the hook could read the call, the R407 for the project's settings and the F504 for a record with a hard link outside the records (§5.2): those are in the transcript only. |
 | The log hook's warnings | A non-blocking hook error that Claude Code shows in the session: an unsigned line, a refused key file, a log that no longer holds the entry its head records, a head that cannot be written (the list is in [hooks/README.md](../hooks/README.md#audit-trail)). |
-| `.claude/audit.log` | One line per tool call that ran: time, tool, `call_id`, `status` (`executed` or `failed`), a digest of the input, and `recorded_by` with the plugin's version, `config_sha256` and `settings` (`approval`, `checkpoint_max_age_s`). `tools/verify_audit_log.py` checks its chain, its head and its anchor, and with `--witness DIR` the log against each exported witness of its head. |
+| `.claude/audit.log` | One line per tool call that ran, and one per refusal of the pre-tool-use hook that it records (§5.2): time, tool, `call_id`, `status` (`executed`, `failed`, or `rejected` with the refusal's `code`), a digest of the input, and `recorded_by` with the plugin's version, `config_sha256` and `settings` (`approval`, `checkpoint_max_age_s`). `tools/verify_audit_log.py` checks its chain, its head and its anchor, and with `--witness DIR` the log against each exported witness of its head. |
 | `.claude/checkpoints/used/` | One file per gated call that used a checkpoint, named `<checkpoint_id>.<call_id>.<six random characters>` (each character outside letters, digits, `.`, `_` and `-` written as `_`). The file holds the checkpoint's `commit`, the call's restore point. `ended/` holds the checkpoints whose validity ended unused. |
 | The SDK adapter's records | `export_action_records(scope)` gives every call the adapter decided. A refusal is a record that carries a `code`: status `rejected` for a call refused before it ran, `failed` for a call that ran and whose result was refused (R402, F505, F504). Each refusal is also logged at WARNING on the `grounded_agency.adapter` logger as `Refused: <code> ...`. |
 | An executor run's record | The terminal action's `outcome` and `cause` (the code that caused an escalation) and its action records ([STANDARD 1.2.0 §5.19.1](STANDARD-v1.2.0.md#5191-actions-and-responses)). |
@@ -868,10 +868,11 @@ The alerts:
    second hard link, or three or more F504 refusals in one session: stop
    the session and treat it as alert 6. L2.
 5. **A burst of refusals.** Default threshold: more than one call in five
-   refused (F501, F502 or F504) over a session of at least ten calls, or
-   five refusals within ten minutes. Count the plugin's refusals in the
-   session's transcript and the adapter's in its records that carry a
-   `code` (status `rejected`, or `failed` with a code). Stop
+   refused over a session of at least ten calls, or five refusals within
+   ten minutes. A refusal is a record that carries a `code`: the plugin's
+   `rejected` lines in its log (F501, F502, F504, R407), with the session's
+   transcript for the refusals the log does not hold (§5.2), and the
+   adapter's records with status `rejected`, or `failed` with a code. Stop
    the session, read what the agent was asked to do and what it tried, and
    preserve the records (§6.2). L2.
 6. **The log hook says the log no longer holds the entry its head records.**
@@ -1001,8 +1002,8 @@ a deployment may set its own and records them with its configuration.
 | Gated call with no checkpoint or approval | plugin: `status`, `tool`, `call_id` against `.claude/checkpoints/used/`; adapter: `status`, `capability`, `tool`, `checkpoint_id`, `approval` | any | L3 |
 | Approval off | `recorded_by.settings.approval` is `off` | any line no recorded decision covers | L2 |
 | Configuration change | `recorded_by.config_sha256`, `version`, `settings` differ between consecutive lines | any change no upgrade or decision on record explains | L2 |
-| Refusal rate | adapter: share of `call_id`s with a record that carries a `code` (`rejected`, or `failed` with a code); plugin: refusals in the session's transcript over the session's calls | more than one call in five over at least ten calls, or five refusals within ten minutes | L2 |
-| Records-guard refusals | `code` `F504` in the adapter's records; `F504` in the session's transcript | three in one session, or any write | L2 |
+| Refusal rate | share of `call_id`s with a record that carries a `code`: adapter, status `rejected`, or `failed` with a code, by `run_id`; plugin, `rejected` lines in `.claude/audit.log` (its lines name no session), with the session's transcript for the refusals it does not hold | more than one call in five over at least ten calls, or five refusals within ten minutes of each other by `timestamp` | L2 |
+| Records-guard refusals | `code` `F504` in the adapter's records and in `.claude/audit.log`; `F504` in the session's transcript | three in one session, or any write | L2 |
 | Gap in the adapter's records | `action_id` is `<scope>/<seq>`: a missing `seq` | a gap at the start of an export means records were evicted before export; others come from boundary entries, which have no record | L1 |
 | Escalated run | run's terminal `outcome` `escalated`, `cause` a safety code | any | L2 |
 
@@ -1014,19 +1015,23 @@ on a finding:
 - the gated-call rule, with `--records` for the adapter's records;
 - approval off;
 - a change of `config_sha256`, but not of `version` or `settings`;
-- the refusal rate of the adapter's records only. It counts the call ids
-  with a `rejected` record over all call ids, against
-  `--max-refusal-rate` (default 0.2). It does not count `failed` records
-  with a code, sets no minimum of ten calls and has no ten-minute window.
+- the refusal rate, in the plugin's log and in each run of the adapter's
+  records, with the table's thresholds: `--max-refusal-rate` (default 0.2)
+  over at least `--min-calls` calls (default 10), and `--burst-refusals`
+  (default 5) within `--burst-window` seconds (default 600). The log's
+  lines name no session, so it judges the whole log as one; it does not
+  see a refusal the log does not hold, and leaves a record with no
+  readable `timestamp` out of the window and says how many.
 
 It lists the gaps in the adapter's sequence numbers without failing. The
 operator applies the other rules and the parts these checks leave out:
-the plugin's refusals, which are in the session's transcript, records-guard
-refusals and escalated runs.
+the refusals the plugin's log does not hold, which are in the session's
+transcript only, records-guard refusals and escalated runs.
 
 The plugin's log has no sequence number of its own: its chain and head
-show a removed line. It keeps no line for a refused call, so its refusal
-counts come from the session's transcript. The log has no retention of its
+show a removed line. It keeps a `rejected` line for each refusal of the
+pre-tool-use hook, except those §5.2 lists, which are in the session's
+transcript only. The log has no retention of its
 own: a file in the project, kept until someone removes it
 ([hooks/README.md](../hooks/README.md#audit-trail)). Keep the copies the
 review takes, and the exported adapter records, for as long as the

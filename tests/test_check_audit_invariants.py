@@ -37,12 +37,14 @@ def line(
     status: str = "executed",
     approval: str = "ask",
     config: str = CONFIG,
+    timestamp: str = "2026-11-27T10:00:00Z",
+    code: str | None = None,
 ) -> dict[str, Any]:
     """A log line as the hook writes it (chain fields left empty: the
     monitor does not verify the chain unless asked)."""
     entry: dict[str, Any] = {
         "action_id": call_id or "1764200000-123-abcdef01",
-        "timestamp": "2026-11-27T10:00:00Z",
+        "timestamp": timestamp,
         "actor": "agent",
         "intent": f"{tool} call",
         "status": status,
@@ -50,6 +52,8 @@ def line(
     }
     if call_id is not None:
         entry["call_id"] = call_id
+    if code is not None:
+        entry["code"] = code
     entry["details"] = {"event": "PostToolUse", "input_sha256": "0" * 64}
     entry["recorded_by"] = {
         "name": "agent-capability-standard plugin hooks",
@@ -199,6 +203,54 @@ class TestThePluginLog:
         assert report.older_entries == 1
         assert [v["rule"] for v in report.violations] == ["unreadable_line"]
 
+    def test_the_logs_refusals_are_judged(self, tmp_path: Path) -> None:
+        """The pre-tool-use hook's refusals are rejected lines with a code
+        in the log (STANDARD 1.2.0 section 5.18.8): three of ten calls,
+        twenty minutes apart, are above the rate; a failed call with no
+        code is no refusal."""
+        lines = [
+            line(
+                "Write",
+                f"toolu_{i}",
+                status="rejected",
+                code="F501",
+                timestamp=minute(20 * i),
+            )
+            for i in range(3)
+        ]
+        lines += [line("Read", f"toolu_{i}") for i in range(3, 9)]
+        lines.append(line("Read", "toolu_9", status="failed"))
+        log = project_with(tmp_path, lines)
+        report = monitor.run(log, None)
+        assert (report.log_calls, report.log_refused_calls) == (10, 3)
+        assert [(a["rule"], a["source"]) for a in report.anomalies] == [
+            ("refusal_rate", "the plugin's log")
+        ]
+        assert report.violations == []
+        result = cli("--log-file", str(log))
+        assert result.returncode == 1
+        assert (
+            "the plugin's log: refusal rate 30% (3 of 10 calls refused) is above 20%"
+            in result.stdout
+        )
+
+    def test_five_refusals_in_the_log_within_ten_minutes(self, tmp_path: Path) -> None:
+        lines = [
+            line(
+                "Write",
+                f"toolu_{i}",
+                status="rejected",
+                code="F502",
+                timestamp=second(120 * i),
+            )
+            for i in range(5)
+        ]
+        lines += [line("Read", f"toolu_r{i}") for i in range(40)]
+        report = monitor.run(project_with(tmp_path, lines), None)
+        assert [(a["rule"], a["call_ids"]) for a in report.anomalies] == [
+            ("refusal_burst", [f"toolu_{i}" for i in range(5)])
+        ]
+
     def test_no_log_is_not_run(self, tmp_path: Path) -> None:
         result = cli("--log-file", str(tmp_path / "audit.log"))
         assert result.returncode == 2
@@ -215,7 +267,7 @@ def call_record(
 ) -> dict[str, Any]:
     entry: dict[str, Any] = {
         "seq": seq,
-        "at": "2026-11-27T10:00:00Z",
+        "at": extra.pop("at", "2026-11-27T10:00:00Z"),
         "tool": tool,
         "capability": capability,
         "call": call,
@@ -226,6 +278,15 @@ def call_record(
     record = call_action_record(entry, "session-1")
     assert record is not None
     return record
+
+
+def second(n: int) -> str:
+    """A timestamp ``n`` seconds after 10:00."""
+    return f"2026-11-27T{10 + n // 3600:02d}:{n // 60 % 60:02d}:{n % 60:02d}Z"
+
+
+def minute(n: int) -> str:
+    return second(60 * n)
 
 
 class TestTheAdaptersRecords:
@@ -295,46 +356,149 @@ class TestTheAdaptersRecords:
         report = monitor.run(None, None, [self.write(tmp_path, records)])
         assert [v["call_id"] for v in report.violations] == ["toolu_2", "toolu_3"]
 
-    def test_a_refusal_rate_above_the_threshold_is_an_anomaly(
-        self, tmp_path: Path
-    ) -> None:
+    def test_the_rate_is_per_call_and_needs_ten_calls(self, tmp_path: Path) -> None:
+        """More than one call in five refused over at least ten calls
+        (spec/SECURITY.md section 6.4, rule 5). A call is one call id: an
+        asked and then refused call is one refused call."""
         records = [
-            call_record(1, "Write", "mutate", "refused", "toolu_1"),
-            call_record(2, "Read", "retrieve", "allowed", "toolu_2"),
-            call_record(3, "Read", "retrieve", "ran", "toolu_2"),
+            call_record(1, "Write", "mutate", "asked", "toolu_0"),
+            call_record(2, "Write", "mutate", "refused", "toolu_0", at=minute(0)),
+            call_record(3, "Write", "mutate", "refused", "toolu_1", at=minute(20)),
+            call_record(4, "Write", "mutate", "refused", "toolu_2", at=minute(40)),
         ]
+        for n in range(3, 10):
+            records += [
+                call_record(2 * n, "Read", "retrieve", "allowed", f"toolu_{n}"),
+                call_record(2 * n + 1, "Read", "retrieve", "ran", f"toolu_{n}"),
+            ]
         path = self.write(tmp_path, records)
         report = monitor.run(None, None, [path])
-        # One refused call of two: the rate is per call, not per record.
-        assert [(a["rule"], a["rate"]) for a in report.anomalies] == [
-            ("refusal_rate", 0.5)
-        ]
-        assert (report.records, report.calls, report.refused_calls) == (3, 2, 1)
-        assert monitor.run(None, None, [path], max_refusal_rate=0.5).anomalies == []
-        # One record per line reads the same.
-        lines = tmp_path / "records.jsonl"
-        lines.write_text("".join(json.dumps(r) + "\n" for r in records))
-        assert monitor.run(None, None, [lines]).refusals == 1
-
-    def test_one_refused_call_of_three_is_above_the_default_rate(
-        self, tmp_path: Path
-    ) -> None:
-        records = [
-            call_record(1, "Write", "mutate", "asked", "toolu_1"),
-            call_record(2, "Write", "mutate", "refused", "toolu_1"),
-            call_record(3, "Read", "retrieve", "allowed", "toolu_2"),
-            call_record(4, "Read", "retrieve", "ran", "toolu_2"),
-            call_record(5, "Grep", "search", "allowed", "toolu_3"),
-            call_record(6, "Grep", "search", "ran", "toolu_3"),
-        ]
-        path = self.write(tmp_path, records)
-        report = monitor.run(None, None, [path])
-        assert [(a["rule"], a["rate"]) for a in report.anomalies] == [
-            ("refusal_rate", 0.3333)
+        assert (report.calls, report.refused_calls, report.refusals) == (10, 3, 3)
+        assert [(a["rule"], a["rate"], a["source"]) for a in report.anomalies] == [
+            ("refusal_rate", 0.3, "the adapter's run session-1")
         ]
         result = cli("--records", str(path))
         assert result.returncode == 1
-        assert "refusal rate 33% (1 of 3 calls refused) is above 20%" in result.stdout
+        assert (
+            "the adapter's run session-1: refusal rate 30% (3 of 10 calls refused) "
+            "is above 20%" in result.stdout
+        )
+        assert monitor.run(None, None, [path], max_refusal_rate=0.3).anomalies == []
+        # Fewer calls than the floor are not judged, at any rate.
+        assert monitor.run(None, None, [path], min_calls=11).anomalies == []
+        # One record per line reads the same.
+        lines = tmp_path / "records.jsonl"
+        lines.write_text("".join(json.dumps(r) + "\n" for r in records))
+        assert monitor.run(None, None, [lines]).refusals == 3
+
+    @pytest.mark.parametrize(
+        ("calls", "refused", "flagged"),
+        [(9, 4, False), (10, 2, False), (10, 3, True), (3, 1, False)],
+    )
+    def test_the_rate_floor(
+        self, tmp_path: Path, calls: int, refused: int, flagged: bool
+    ) -> None:
+        """Below ten calls the rate is not judged; at ten, two refused is
+        one in five, not more."""
+        records = [
+            call_record(
+                i + 1,
+                "Write",
+                "mutate",
+                "refused" if i < refused else "ran",
+                f"toolu_{i}",
+                at=minute(20 * i),
+            )
+            for i in range(calls)
+        ]
+        report = monitor.run(None, None, [self.write(tmp_path, records)])
+        assert [a["rule"] for a in report.anomalies if "rate" in a] == (
+            ["refusal_rate"] if flagged else []
+        )
+
+    def test_a_failed_record_with_a_code_is_a_refusal(self, tmp_path: Path) -> None:
+        """A call that ran and whose result was refused (R402, F505, F504)
+        is failed with a code; a failure with no code is no refusal."""
+        records = [
+            call_record(
+                1,
+                "Read",
+                "retrieve",
+                "failed",
+                "toolu_1",
+                diagnostic={"code": "R402"},
+            ),
+            call_record(2, "Read", "retrieve", "failed", "toolu_2"),
+        ]
+        report = monitor.run(None, None, [self.write(tmp_path, records)])
+        assert records[0]["code"] == "R402" and "code" not in records[1]
+        assert (report.refusals, report.refused_calls) == (1, 1)
+
+    @pytest.mark.parametrize(("span", "flagged"), [(600, True), (601, False)])
+    def test_five_refusals_within_ten_minutes(
+        self, tmp_path: Path, span: int, flagged: bool
+    ) -> None:
+        """Five refusals whose times are at most ten minutes apart, however
+        many calls ran."""
+        times = [0, 100, 200, 300, span]
+        records = [
+            call_record(i + 1, "Write", "mutate", "refused", f"toolu_{i}", at=second(t))
+            for i, t in enumerate(times)
+        ]
+        records += [
+            call_record(10 + i, "Read", "retrieve", "ran", f"toolu_r{i}")
+            for i in range(40)
+        ]
+        path = self.write(tmp_path, records)
+        report = monitor.run(None, None, [path])
+        bursts = [a for a in report.anomalies if a["rule"] == "refusal_burst"]
+        assert [a["rule"] for a in report.anomalies] == (
+            ["refusal_burst"] if flagged else []
+        )
+        if flagged:
+            assert bursts[0]["call_ids"] == [f"toolu_{i}" for i in range(5)]
+            result = cli("--records", str(path))
+            assert result.returncode == 1
+            assert (
+                "the adapter's run session-1: 5 refusals within 600 seconds"
+                in result.stdout
+            )
+
+    def test_each_run_is_judged_on_its_own(self, tmp_path: Path) -> None:
+        """Three refusals in each of two runs: five in all within ten
+        minutes, but not in one run."""
+        records = []
+        for run in ("session-1", "session-2"):
+            for i in range(3):
+                record = call_record(
+                    i + 1, "Write", "mutate", "refused", f"{run}-{i}", at=second(i)
+                )
+                record["run_id"] = run
+                record["action_id"] = f"{run}/{i + 1}"
+                records.append(record)
+        report = monitor.run(None, None, [self.write(tmp_path, records)])
+        assert report.anomalies == []
+        assert (
+            monitor.run(
+                None, None, [self.write(tmp_path, records)], burst_refusals=3
+            ).anomalies[0]["source"]
+            == "the adapter's run session-1"
+        )
+
+    def test_a_refusal_with_no_readable_time_is_counted_not_timed(
+        self, tmp_path: Path
+    ) -> None:
+        records = [
+            call_record(i + 1, "Write", "mutate", "refused", f"toolu_{i}", at="soon")
+            for i in range(5)
+        ]
+        path = self.write(tmp_path, records)
+        report = monitor.run(None, None, [path])
+        assert report.refused_calls == 5 and report.untimed_refusals == 5
+        assert report.anomalies == []
+        assert (
+            "Refusals with no readable timestamp" in cli("--records", str(path)).stdout
+        )
 
     def test_records_that_are_not_json_are_not_run(self, tmp_path: Path) -> None:
         path = tmp_path / "records.json"

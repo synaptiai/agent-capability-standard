@@ -1811,9 +1811,14 @@ the adapter's records with no `checkpoint_id` or no approval (a
 control-only tool, recorded with no capability and `control` true, needs
 neither and is not flagged). It also
 fails on an anomaly: a line recorded with `approval` `off`, a change of
-`config_sha256`, or a refusal rate in the adapter's records above
-`--max-refusal-rate` (default 0.2), counted by call: the call ids with a
-`rejected` record over all call ids. A Bash call is gated by its command,
+`config_sha256`, or a burst of refusals (spec/SECURITY.md §6.4, rule 5), in
+the log and in each run of the adapter's records: more than
+`--max-refusal-rate` (default 0.2) of the calls refused over at least
+`--min-calls` (default 10), or `--burst-refusals` (default 5) refusals
+within `--burst-window` seconds (default 600). A refused call is a call id
+with a record that carries a code: a `rejected` line or record, or a
+`failed` one with a code. The log's lines name no session, so the whole
+log is judged as one. A Bash call is gated by its command,
 which the log does not hold, so a Bash call with no marker is counted, not
 flagged. `--verify` adds the checks of `tools/verify_audit_log.py`, with
 `--witness` for the witnesses.

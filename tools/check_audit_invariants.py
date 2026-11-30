@@ -35,10 +35,21 @@ Anomalies (each printed with the lines or call ids it rests on):
   calls run without asking a person.
 - A change of recorded_by.config_sha256 between two lines: the hooks'
   configuration changed during the log.
-- A refusal rate in the adapter's records above --max-refusal-rate
-  (default 0.2): the calls with a rejected record over all calls. A call is
-  one call id (a call that runs writes two or more records, a refused call
-  one); a record with no call id counts as a call of its own.
+- A burst of refusals (spec/SECURITY.md section 6.4, rule 5), in the
+  plugin's log and in each run of the adapter's records: more than
+  --max-refusal-rate (default 0.2, one call in five) of the calls refused
+  over at least --min-calls calls (default 10), or --burst-refusals
+  refusals (default 5) within --burst-window seconds (default 600) of each
+  other, by their records' timestamps. A refused call is one with a record
+  that carries a code: status rejected (the pre-tool-use hook's refusals
+  in the log, F501, F502, F504 and R407), or failed with a code. A call is
+  one call id (a call that runs writes one log line or two or more
+  records, a refused call one); a line or record with no call id counts
+  as a call of its own. The log's lines name no session, so the whole log
+  is one unit; the adapter's records are grouped by run_id. A refusal the
+  log does not hold (one the hook made before it could read the call, or
+  for a record with a hard link outside the records; a call a permission
+  rule or the person declined) is in the session's transcript only.
 
 Also reported, without failing: the number of lines by tool, by status and
 by settings; the plugin version of the lines; Bash calls with and without a
@@ -55,6 +66,7 @@ for --verify).
 Usage:
     python tools/check_audit_invariants.py [--log-file PATH]
         [--used-dir PATH] [--records PATH ...] [--max-refusal-rate RATE]
+        [--min-calls N] [--burst-refusals N] [--burst-window SECONDS]
         [--verify [--hmac-key KEY] [--witness PATH ...]] [--json]
 """
 
@@ -67,6 +79,7 @@ import sys
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -105,6 +118,9 @@ UNSEEN_TOOLS = frozenset({"Skill", "Agent", "Task"})
 GATED_CAPABILITIES = frozenset({"mutate", "send"})
 RAN = frozenset({"executed", "failed"})
 DEFAULT_MAX_REFUSAL_RATE = 0.2
+DEFAULT_MIN_CALLS = 10
+DEFAULT_BURST_REFUSALS = 5
+DEFAULT_BURST_WINDOW_S = 600
 
 # The suffix mktemp gives the claim directory, which ends a marker's name.
 _MARKER_SUFFIX = re.compile(r"\.([A-Za-z0-9]+)\Z")
@@ -135,10 +151,13 @@ class Report:
     bash_with_marker: int = 0
     bash_without_marker: int = 0
     unmatched_markers: list[str] = field(default_factory=list)
+    log_calls: int = 0
+    log_refused_calls: int = 0
     records: int = 0
     refusals: int = 0
     calls: int = 0
     refused_calls: int = 0
+    untimed_refusals: int = 0
     seq_gaps: list[dict[str, Any]] = field(default_factory=list)
     violations: list[dict[str, Any]] = field(default_factory=list)
     anomalies: list[dict[str, Any]] = field(default_factory=list)
@@ -161,10 +180,13 @@ class Report:
                 "without_marker": self.bash_without_marker,
             },
             "unmatched_markers": self.unmatched_markers,
+            "log_calls": self.log_calls,
+            "log_refused_calls": self.log_refused_calls,
             "records": self.records,
             "refusals": self.refusals,
             "calls": self.calls,
             "refused_calls": self.refused_calls,
+            "untimed_refusals": self.untimed_refusals,
             "seq_gaps": self.seq_gaps,
             "violations": self.violations,
             "anomalies": self.anomalies,
@@ -204,9 +226,99 @@ def _settings_key(settings: Any) -> str:
     return ", ".join(f"{k}={settings[k]}" for k in sorted(settings))
 
 
-def check_log(log_path: Path, used_dir: Path, report: Report) -> None:
+@dataclass(frozen=True)
+class RefusalRules:
+    """The thresholds of the burst-of-refusals rule (spec/SECURITY.md
+    section 6.4, rule 5)."""
+
+    max_rate: float = DEFAULT_MAX_REFUSAL_RATE
+    min_calls: int = DEFAULT_MIN_CALLS
+    burst: int = DEFAULT_BURST_REFUSALS
+    window_s: int = DEFAULT_BURST_WINDOW_S
+
+
+def is_refusal(record: dict[str, Any]) -> bool:
+    """A record of a refusal: status rejected, or failed with a code."""
+    status = record.get("status")
+    return status == "rejected" or (status == "failed" and bool(record.get("code")))
+
+
+def _time(value: Any) -> datetime | None:
+    """A record's timestamp, or None when it cannot be read. One with no
+    offset is read as UTC, the adapter's and the hook's clock."""
+    if not isinstance(value, str):
+        return None
+    try:
+        when = datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    return when if when.tzinfo is not None else when.replace(tzinfo=UTC)
+
+
+class _Calls:
+    """The calls of one unit (the log, or one run of the adapter's records):
+    which were refused, and when."""
+
+    def __init__(self, source: str) -> None:
+        self.source = source
+        self.calls: set[str] = set()
+        self.refused: dict[str, datetime | None] = {}
+
+    def add(self, key: str, record: dict[str, Any]) -> None:
+        """Count ``record`` under the call ``key``: a call is refused at
+        the time of its first refusal record."""
+        self.calls.add(key)
+        if is_refusal(record) and key not in self.refused:
+            self.refused[key] = _time(record.get("timestamp"))
+
+
+def _refusal_anomalies(calls: _Calls, rules: RefusalRules, report: Report) -> None:
+    """The burst-of-refusals rule over one unit's calls, into ``report``."""
+    total, refused = len(calls.calls), len(calls.refused)
+    if total >= rules.min_calls and refused / total > rules.max_rate:
+        report.anomalies.append(
+            {
+                "rule": "refusal_rate",
+                "source": calls.source,
+                "refused_calls": refused,
+                "calls": total,
+                "rate": round(refused / total, 4),
+                "threshold": rules.max_rate,
+                "min_calls": rules.min_calls,
+                "call_id": None,
+            }
+        )
+    timed = sorted(
+        ((when, key) for key, when in calls.refused.items() if when is not None),
+        key=lambda pair: pair[0],
+    )
+    report.untimed_refusals += refused - len(timed)
+    for i in range(len(timed) - rules.burst + 1):
+        first, last = timed[i], timed[i + rules.burst - 1]
+        if (last[0] - first[0]).total_seconds() <= rules.window_s:
+            report.anomalies.append(
+                {
+                    "rule": "refusal_burst",
+                    "source": calls.source,
+                    "refusals": rules.burst,
+                    "window_s": rules.window_s,
+                    "first": first[0].isoformat(),
+                    "last": last[0].isoformat(),
+                    "call_ids": [key for _, key in timed[i : i + rules.burst]],
+                    "call_id": None,
+                }
+            )
+            break
+
+
+def check_log(
+    log_path: Path,
+    used_dir: Path,
+    report: Report,
+    rules: RefusalRules | None = None,
+) -> None:
     """The plugin log's counts, its gated calls against the used markers,
-    and its anomalies, into ``report``."""
+    its refusals, and its anomalies, into ``report``."""
     try:
         text = log_path.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as e:
@@ -216,6 +328,7 @@ def check_log(log_path: Path, used_dir: Path, report: Report) -> None:
     config: str | None = None
     config_line = 0
     lines = text.removesuffix("\n").split("\n") if text.strip() else []
+    calls = _Calls("the plugin's log")
     for number, line in enumerate(lines, 1):
         report.lines += 1
         try:
@@ -243,6 +356,7 @@ def check_log(log_path: Path, used_dir: Path, report: Report) -> None:
         call_id = (
             entry.get("call_id") if isinstance(entry.get("call_id"), str) else None
         )
+        calls.add(call_id if call_id is not None else f"line {number}", entry)
         if isinstance(settings, dict) and settings.get("approval") == "off":
             report.anomalies.append(
                 {"rule": "approval_off", "line": number, "call_id": call_id}
@@ -285,6 +399,9 @@ def check_log(log_path: Path, used_dir: Path, report: Report) -> None:
     every = {name for names in markers.values() for name in names}
     matched = {name for key in named for name in markers.get(key, [])}
     report.unmatched_markers = sorted(every - matched)
+    report.log_calls += len(calls.calls)
+    report.log_refused_calls += len(calls.refused)
+    _refusal_anomalies(calls, rules or RefusalRules(), report)
 
 
 def read_records(path: Path) -> list[dict[str, Any]]:
@@ -327,27 +444,32 @@ def is_control_only(record: dict[str, Any]) -> bool:
 
 
 def check_records(
-    records: Sequence[dict[str, Any]], max_refusal_rate: float, report: Report
+    records: Sequence[dict[str, Any]], rules: RefusalRules, report: Report
 ) -> None:
     """The adapter's exported records: each executed gated call has a
-    checkpoint and an approval, the refusal rate, and the sequence gaps."""
+    checkpoint and an approval, the refusals of each run, and the sequence
+    gaps."""
     by_call: dict[str, list[dict[str, Any]]] = {}
     last_seq: dict[str, int] = {}
-    refused: set[str] = set()
-    for record in records:
+    runs: dict[str, _Calls] = {}
+    for index, record in enumerate(records):
         report.records += 1
-        rejected = record.get("status") == "rejected"
-        if rejected:
+        if is_refusal(record):
             report.refusals += 1
+        run = record.get("run_id")
+        run_key = run if isinstance(run, str) else ""
+        unit = runs.get(run_key)
+        if unit is None:
+            unit = runs[run_key] = _Calls(
+                f"the adapter's run {run_key}" if run_key else "the adapter's records"
+            )
         call = record.get("call_id")
         if isinstance(call, str):
             by_call.setdefault(call, []).append(record)
-            if rejected:
-                refused.add(call)
+            unit.add(call, record)
         else:
             # A record with no call id is a call of its own.
-            report.calls += 1
-            report.refused_calls += rejected
+            unit.add(f"record {index}", record)
         seq = _seq(record.get("action_id"))
         if seq is not None:
             scope, number = seq
@@ -397,19 +519,10 @@ def check_records(
                     "call_id": call if isinstance(call, str) else None,
                 }
             )
-    report.calls += len(by_call)
-    report.refused_calls += len(refused)
-    if report.calls and report.refused_calls / report.calls > max_refusal_rate:
-        report.anomalies.append(
-            {
-                "rule": "refusal_rate",
-                "refused_calls": report.refused_calls,
-                "calls": report.calls,
-                "rate": round(report.refused_calls / report.calls, 4),
-                "threshold": max_refusal_rate,
-                "call_id": None,
-            }
-        )
+    for unit in runs.values():
+        report.calls += len(unit.calls)
+        report.refused_calls += len(unit.refused)
+        _refusal_anomalies(unit, rules, report)
 
 
 def check_integrity(
@@ -469,8 +582,15 @@ def _describe(item: dict[str, Any]) -> str:
         )
     if rule == "refusal_rate":
         return (
-            f"refusal rate {item['rate']:.0%} ({item['refused_calls']} of "
-            f"{item['calls']} calls refused) is above {item['threshold']:.0%}"
+            f"{item['source']}: refusal rate {item['rate']:.0%} "
+            f"({item['refused_calls']} of {item['calls']} calls refused) is above "
+            f"{item['threshold']:.0%}"
+        )
+    if rule == "refusal_burst":
+        return (
+            f"{item['source']}: {item['refusals']} refusals within "
+            f"{item['window_s']} seconds ({item['first']} to {item['last']}; "
+            f"{', '.join(item['call_ids'])})"
         )
     return json.dumps(item)
 
@@ -502,10 +622,23 @@ def print_report(report: Report) -> None:
             f"Used markers no log line names (declined or did not run): "
             f"{len(report.unmatched_markers)}"
         )
+    if report.lines:
+        print(
+            f"Log calls: {report.log_calls}, refused calls: "
+            f"{report.log_refused_calls} (the log keeps no line for a refusal "
+            "made before the hook could read the call, for a record with a "
+            "hard link outside the records, or by a permission rule or the "
+            "person: those are in the session's transcript)"
+        )
     if report.records:
         print(
             f"Adapter records: {report.records}, calls: {report.calls}, "
             f"refused calls: {report.refused_calls}"
+        )
+    if report.untimed_refusals:
+        print(
+            "Refusals with no readable timestamp (left out of the burst "
+            f"window rule): {report.untimed_refusals}"
         )
     for gap in report.seq_gaps:
         print(
@@ -531,15 +664,20 @@ def run(
     verify: bool = False,
     hmac_key: str | None = None,
     witnesses: Sequence[Path] = (),
+    min_calls: int = DEFAULT_MIN_CALLS,
+    burst_refusals: int = DEFAULT_BURST_REFUSALS,
+    burst_window_s: int = DEFAULT_BURST_WINDOW_S,
 ) -> Report:
     """The report for these inputs. Raises :class:`InputError` when an input
     cannot be read."""
     report = Report()
+    rules = RefusalRules(max_refusal_rate, min_calls, burst_refusals, burst_window_s)
     if log_path is not None:
         check_log(
             log_path,
             used_dir or log_path.parent / "checkpoints" / "used",
             report,
+            rules,
         )
         if verify:
             check_integrity(log_path, hmac_key, witnesses, report)
@@ -547,7 +685,7 @@ def run(
     for path in records:
         exported.extend(read_records(path))
     if records:
-        check_records(exported, max_refusal_rate, report)
+        check_records(exported, rules, report)
     return report
 
 
@@ -581,8 +719,30 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--max-refusal-rate",
         type=float,
         default=DEFAULT_MAX_REFUSAL_RATE,
-        help="The share of the adapter's calls (by call id) with a rejected "
-        f"record above which it is an anomaly (default {DEFAULT_MAX_REFUSAL_RATE})",
+        help="The share of calls (by call id) refused above which it is an "
+        "anomaly, in the log and in each run of the adapter's records "
+        f"(default {DEFAULT_MAX_REFUSAL_RATE})",
+    )
+    parser.add_argument(
+        "--min-calls",
+        type=int,
+        default=DEFAULT_MIN_CALLS,
+        help="The fewest calls the refusal rate is judged over "
+        f"(default {DEFAULT_MIN_CALLS})",
+    )
+    parser.add_argument(
+        "--burst-refusals",
+        type=int,
+        default=DEFAULT_BURST_REFUSALS,
+        help="This many refusals within --burst-window seconds is an anomaly "
+        f"(default {DEFAULT_BURST_REFUSALS})",
+    )
+    parser.add_argument(
+        "--burst-window",
+        type=int,
+        default=DEFAULT_BURST_WINDOW_S,
+        metavar="SECONDS",
+        help=f"The window of --burst-refusals (default {DEFAULT_BURST_WINDOW_S})",
     )
     parser.add_argument(
         "--verify",
@@ -605,6 +765,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if not 0 <= args.max_refusal_rate <= 1:
         parser.error("--max-refusal-rate is a rate from 0 to 1")
+    if args.min_calls < 1 or args.burst_refusals < 1 or args.burst_window < 0:
+        parser.error(
+            "--min-calls and --burst-refusals are at least 1, --burst-window at least 0"
+        )
     if (args.hmac_key or args.witness) and not args.verify:
         parser.error("--hmac-key and --witness are for --verify")
     log_path = args.log_file
@@ -623,6 +787,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             args.verify,
             args.hmac_key,
             args.witness,
+            args.min_calls,
+            args.burst_refusals,
+            args.burst_window,
         )
     except InputError as e:
         print(f"INVARIANT CHECK NOT RUN: {e}")
