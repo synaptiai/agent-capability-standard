@@ -943,6 +943,75 @@ class TestAnchor:
         assert result.returncode == 0, result.stderr
         assert "git refuses" not in result.stderr
 
+    def test_a_bare_repository_ends_the_walk(self, project: Path) -> None:
+        """git's discovery ends at a bare repository (a directory that is a
+        git directory), so a refused one inside a work tree does not make
+        the work tree's .git the project's repository. The anchor is kept
+        only in a git directory made for a work tree: nothing is lost."""
+        bare = project / "vendor" / "b.git"
+        bare.parent.mkdir()
+        subprocess.run(
+            ["git", "init", "-q", "--bare", str(bare)], check=True, capture_output=True
+        )
+        with (bare / "config").open("a") as f:
+            f.write("\n[core\n")
+        result = TestHead._call(bare, "toolu_1")
+        assert result.returncode == 0, result.stderr
+        assert "git refuses" not in result.stderr
+
+    @pytest.mark.parametrize(
+        "value",
+        [
+            "",
+            "0",
+            "00",
+            "0x0",
+            "+0",
+            "false",
+            "FALSE",
+            "Off",
+            "no",
+            "true",
+            "Yes",
+            "ON",
+            "1",
+            "2",
+            "-1",
+            "010",
+            "0x1",
+            "0X1f",
+            "1k",
+            "3G",
+            " 7",
+            "maybe",
+            "1 ",
+            "1x",
+            "08",
+        ],
+    )
+    def test_the_hook_reads_git_discovery_across_filesystem_as_git_does(
+        self, value: str
+    ) -> None:
+        """The hook's reading of GIT_DISCOVERY_ACROSS_FILESYSTEM is the
+        layer_records module's, which follows git's (a nonzero integer is
+        true; a value git cannot read is taken as true). The hook's lines
+        that read it run alone here, under bash."""
+        from grounded_agency.layer_records import _git_env_true
+
+        text = POSTTOOLUSE_HOOK.read_text()
+        start = text.index("      anchor_across=1\n")
+        end = text.index("      anchor_dev=", start)
+        script = text[start:end] + 'printf %s "$anchor_across"\n'
+        result = subprocess.run(
+            ["bash", "-c", script],
+            capture_output=True,
+            text=True,
+            env={**os.environ, "GIT_DISCOVERY_ACROSS_FILESYSTEM": value},
+            timeout=30,
+        )
+        assert result.returncode == 0, result.stderr
+        assert result.stdout == ("1" if _git_env_true(value) else "0")
+
     def test_without_a_git_directory_there_is_no_anchor(self, tmp_path: Path) -> None:
         for call_id in ("toolu_1", "toolu_2"):
             assert TestHead._call(tmp_path, call_id).returncode == 0

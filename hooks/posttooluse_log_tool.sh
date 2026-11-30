@@ -718,9 +718,28 @@ if command -v git &> /dev/null; then
             ;;
         esac
       done
-      anchor_across=0
-      case "${GIT_DISCOVERY_ACROSS_FILESYSTEM:-}" in
-        1 | [Tt][Rr][Uu][Ee] | [Yy][Ee][Ss] | [Oo][Nn]) anchor_across=1 ;;
+      # As git reads it (git_env_bool): true, yes, on in any letter case or
+      # a nonzero integer (2, 0x1, 1k) is true; unset, empty, false, no,
+      # off or zero is false. git refuses to run with any other value, and
+      # so refuses every repository: read as true, so the walk finds it.
+      anchor_across=1
+      anchor_v="${GIT_DISCOVERY_ACROSS_FILESYSTEM:-}"
+      anchor_int='^[[:space:]]*[+-]?(0[xX][0-9a-fA-F]+|0[0-7]*|[1-9][0-9]*)[kKmMgG]?$'
+      case "$anchor_v" in
+        '' | [Ff][Aa][Ll][Ss][Ee] | [Nn][Oo] | [Oo][Ff][Ff]) anchor_across=0 ;;
+        [Tt][Rr][Uu][Ee] | [Yy][Ee][Ss] | [Oo][Nn]) ;;
+        *)
+          if [[ "$anchor_v" =~ $anchor_int ]]; then
+            anchor_v="${BASH_REMATCH[1]}"
+            case "$anchor_v" in
+              0[xX]*) anchor_v="${anchor_v:2}" ;;
+            esac
+            case "$anchor_v" in
+              *[1-9a-fA-F]*) ;;
+              *) anchor_across=0 ;;
+            esac
+          fi
+          ;;
       esac
       anchor_dev=$(key_file_id "$anchor_dir")
       anchor_dev="${anchor_dev%% *}"
@@ -729,6 +748,26 @@ if command -v git &> /dev/null; then
           anchor_unkept=3
           anchor_refused="${anchor_dir%/}/.git"
           break
+        fi
+        # A directory that is itself a git directory (a bare repository)
+        # ends git's discovery there; the anchor is kept only in a git
+        # directory made for a work tree, so a refused one loses none.
+        # (git's is_git_directory: a valid HEAD, and objects and refs
+        # directories or a commondir file).
+        if { [ -f "$anchor_dir/commondir" ] || { [ -d "$anchor_dir/objects" ] && [ -d "$anchor_dir/refs" ]; }; }; then
+          anchor_head=""
+          if [ -L "$anchor_dir/HEAD" ]; then
+            anchor_head=$(readlink -- "$anchor_dir/HEAD" 2>/dev/null) || anchor_head=""
+            case "$anchor_head" in
+              refs/*) anchor_head=valid ;;
+            esac
+          elif [ -f "$anchor_dir/HEAD" ]; then
+            anchor_head=$(head -c 256 -- "$anchor_dir/HEAD" 2>/dev/null | head -n 1) || anchor_head=""
+            if [[ "$anchor_head" =~ ^ref:[[:blank:]]*refs/ || "$anchor_head" =~ ^[0-9a-f]{40} ]]; then
+              anchor_head=valid
+            fi
+          fi
+          [ "$anchor_head" = valid ] && break
         fi
         case "$anchor_dir" in
           / | '') break ;;

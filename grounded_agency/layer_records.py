@@ -62,6 +62,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -222,15 +223,77 @@ def _device(path: str) -> int | None:
         return None
 
 
+# An integer as git reads one in a boolean (strtoimax with base 0, then an
+# optional unit k, m or g): leading white space, a sign, then hexadecimal,
+# octal or decimal digits.
+_GIT_INTEGER = re.compile(
+    r"[ \t\n\v\f\r]*[+-]?(0[xX][0-9a-fA-F]+|0[0-7]*|[1-9][0-9]*)[kKmMgG]?"
+)
+
+
+def _git_env_true(value: str | None) -> bool:
+    """Whether git reads the environment ``value`` as true (git_env_bool):
+    ``true``, ``yes`` and ``on`` in any letter case, or a nonzero integer
+    such as ``2``. Unset, empty, ``false``, ``no``, ``off`` and zero are
+    false. git refuses to run with any other value (exit 128), and then
+    refuses every repository: such a value is read as true here, so the
+    walk goes on past a filesystem boundary and finds that repository."""
+    if value is None:
+        return False
+    word = value.lower()
+    if word in {"true", "yes", "on"}:
+        return True
+    if word in {"", "false", "no", "off"}:
+        return False
+    number = _GIT_INTEGER.fullmatch(value)
+    if number is None:
+        return True
+    digits = number.group(1)
+    if digits[:2] in {"0x", "0X"}:
+        digits = digits[2:]
+    return digits.strip("0") != ""
+
+
+def _is_git_directory(directory: str) -> bool:
+    """Whether ``directory`` looks like a git directory to git's discovery
+    (is_git_directory): a valid ``HEAD`` (validate_headref: a link into
+    ``refs/``, ``ref: refs/...`` or an object id), and ``objects`` and
+    ``refs`` directories or a ``commondir`` file naming them elsewhere."""
+
+    def at(name: str) -> str:
+        return os.path.join(directory, name)
+
+    head = at("HEAD")
+    try:
+        if os.path.islink(head):
+            if not os.readlink(head).startswith("refs/"):
+                return False
+        else:
+            with open(head, "rb") as f:
+                line = f.read(256)
+            if line.startswith(b"ref:"):
+                if not line[4:].lstrip(b" \t").startswith(b"refs/"):
+                    return False
+            elif re.match(rb"[0-9a-f]{40}", line) is None:
+                return False
+    except OSError:
+        return False
+    return os.path.isfile(at("commondir")) or (
+        os.path.isdir(at("objects")) and os.path.isdir(at("refs"))
+    )
+
+
 def _check_no_repository(checkout: str) -> None:
     """Raise when git said there is no repository at ``checkout`` (exit 128)
     although one is there: a ``.git`` in ``checkout`` or a directory above
     it, or a ``GIT_DIR``. The walk up stops where git's discovery stops: at
     a directory ``GIT_CEILING_DIRECTORIES`` names, and at a filesystem
-    boundary unless ``GIT_DISCOVERY_ACROSS_FILESYSTEM`` is true. git exits
-    128 as well for a repository it refuses (a bad configuration line, an
-    invalid ``HEAD``, dubious ownership), and that repository's ``acs/``
-    records, the checkpoint key among them, would otherwise get no rule."""
+    boundary unless ``GIT_DISCOVERY_ACROSS_FILESYSTEM`` is true. A directory
+    that is itself a git directory (a bare repository) is one as well, as
+    git's discovery finds it. git exits 128 as well for a repository it
+    refuses (a bad configuration line, an invalid ``HEAD``, dubious
+    ownership), and that repository's ``acs/`` records, the checkpoint key
+    among them, would otherwise get no rule."""
     where: str | None = os.environ.get("GIT_DIR") or None
     if where is None:
         ceilings = {
@@ -238,13 +301,17 @@ def _check_no_repository(checkout: str) -> None:
             for c in os.environ.get("GIT_CEILING_DIRECTORIES", "").split(os.pathsep)
             if os.path.isabs(c)
         }
-        across = os.environ.get("GIT_DISCOVERY_ACROSS_FILESYSTEM", "").strip().lower()
-        one_filesystem = across not in {"1", "true", "yes", "on"}
+        one_filesystem = not _git_env_true(
+            os.environ.get("GIT_DISCOVERY_ACROSS_FILESYSTEM")
+        )
         device = _device(checkout)
         directory = checkout
         while True:
             if os.path.lexists(os.path.join(directory, ".git")):
                 where = os.path.join(directory, ".git")
+                break
+            if _is_git_directory(directory):
+                where = directory
                 break
             parent = os.path.dirname(directory)
             if parent == directory or parent in ceilings:
