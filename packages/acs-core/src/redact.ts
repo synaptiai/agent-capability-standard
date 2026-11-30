@@ -99,8 +99,7 @@
  * A refusal is another matter: `persist` data or an `audit` record that
  * holds a secret is refused, not redacted (§6.7), so {@link holdsCredential}
  * recognises only credential-shaped values, as the Python redactor's
- * `holds_credential` does (and the plugin's `hooks/secret_scan.sh`, except
- * that it reads `sk-` anywhere and reads no signed URL's signature): a
+ * `holds_credential` does (and the plugin's `hooks/secret_scan.sh`): a
  * registered value (in a string, a member name or a number's JSON text), key
  * and token formats (PEM and OpenPGP private keys, AWS, GitHub,
  * Slack, `sk-` keys, JWTs, a bearer token of 20 or more characters; the
@@ -799,9 +798,8 @@ export function holdsSecret(value: Json, secrets: readonly string[] = []): boole
 }
 
 // Credential shapes a refusal relies on: the formats of keys and tokens, no
-// prose (grounded_agency/state/redaction.py holds the same, and
-// hooks/secret_scan.sh too but for `sk-`, which it reads anywhere, and
-// signed URLs, which it does not read).
+// prose (grounded_agency/state/redaction.py and hooks/secret_scan.sh hold
+// the same).
 const CREDENTIAL_SHAPES: readonly RegExp[] = [
   /-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----/,
   /(?:AKIA|ASIA)[0-9A-Z]{16}/,

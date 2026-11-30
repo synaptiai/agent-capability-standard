@@ -151,9 +151,8 @@ a text with the JSON escapes other encoders write for the characters it
 reads decoded (:data:`_ESCAPED`: a quote's, ``&``'s, ``<``'s, ``>``'s,
 ``=``'s and ``+``'s ``\\u00XX``, and ``\\/``), so its rules read that text
 as they read Python's JSON.
-The plugin's ``hooks/secret_scan.sh`` applies the same rule to text,
-except that it reads ``sk-`` anywhere and reads no signed URL's signature,
-and ``tests/conformance/secrets/credentials.json`` pins it for the three. In
+The plugin's ``hooks/secret_scan.sh`` applies the same rule to text, and
+``tests/conformance/secrets/credentials.json`` pins it for the three. In
 JSON data, which is not prose, it also recognises what redaction does in a
 secret member (above), unless the string is a placeholder: data holding a
 secret the host recognises is refused (§6.7), so ``{"password": "correct
@@ -572,8 +571,7 @@ in proportion to its length: no run of characters is read again from each of
 its positions (tests/test_redaction.py times them on 1 MB)."""
 
 # Credential shapes a refusal relies on (holds_credential): the formats of
-# keys and tokens, no prose. hooks/secret_scan.sh holds the same ones, but
-# for `sk-`, which it reads anywhere, and signed URLs, which it does not read.
+# keys and tokens, no prose. hooks/secret_scan.sh holds the same ones.
 _CREDENTIAL_SHAPES: tuple[re.Pattern[str], ...] = (
     re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----", re.ASCII),
     re.compile(r"(?:AKIA|ASIA)[0-9A-Z]{16}", re.ASCII),

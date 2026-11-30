@@ -51,7 +51,11 @@ RESTORE_WORKTREE = "git restore --source=<commit> --worktree -- notes.txt"
 RESTORE_INDEX = "git restore --source=<commit>^2 --staged -- notes.txt"
 CHECK_RESTORED = "git diff --quiet <commit> -- notes.txt"
 VERIFY_LOG = "python tools/verify_audit_log.py"
-FIND_WRITE = "jq -c 'select(.tool == \"Write\") | {timestamp, status, call_id}' .claude/audit.log"
+FIND_WRITE = (
+    'jq -c \'select(.tool == "Write" and .status == "executed")'
+    " | {timestamp, status, call_id, checkpoint_id: .details.checkpoint_id,"
+    " commit: .details.commit}' .claude/audit.log"
+)
 FIND_MARKER = 'ls .claude/checkpoints/used/ | grep -F ".<call_id>."'
 READ_COMMIT = (
     "jq -r .commit .claude/checkpoints/used/<checkpoint_id>.<call_id>.<suffix>"
@@ -226,12 +230,21 @@ def test_an_approved_write_is_traced_to_its_checkpoint_and_undone(
     assert len(writes) == 1
     call_id = writes[0]["call_id"]
     assert call_id == "toolu_tt_03"
+    # The line names the restore point itself.
+    assert writes[0]["capability"] == "mutate"
+    assert writes[0]["details"]["commit"] == commit
+    # Step 1's refusal is a line of the same chain.
+    refusals = [e for e in lines if e["status"] == "rejected"]
+    assert [(e["call_id"], e["code"]) for e in refusals] == [("toolu_tt_01", "F501")]
     found = _shell(project, FIND_WRITE)
     assert found.returncode == 0, found.stderr
     (row,) = [json.loads(line) for line in found.stdout.splitlines()]
     assert row["call_id"] == call_id
     assert row["status"] == "executed"
     assert row["timestamp"]
+    # The row alone gives the restore point.
+    assert row["checkpoint_id"] == commit
+    assert row["commit"] == commit
     found = _shell(project, FIND_MARKER.replace("<call_id>", call_id))
     assert found.returncode == 0, found.stderr
     (marker_name,) = found.stdout.splitlines()
@@ -279,7 +292,17 @@ def test_an_approved_write_is_traced_to_its_checkpoint_and_undone(
         head_path=project / ".claude" / "audit.head",
     )
     assert errors == []
-    assert (total, valid) == (1, 1)
+    # Two lines: step 1's refused write (F501, recorded in the same chain)
+    # and the approved write.
+    assert (total, valid) == (2, 2)
+    lines = [
+        json.loads(line)
+        for line in (project / ".claude" / "audit.log").read_text().splitlines()
+    ]
+    assert [(r["call_id"], r["status"], r.get("code")) for r in lines] == [
+        ("toolu_tt_01", "rejected", "F501"),
+        ("toolu_tt_03", "executed", None),
+    ]
 
 
 def test_the_same_write_is_refused_where_no_person_can_approve(project: Path) -> None:
