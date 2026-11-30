@@ -124,9 +124,12 @@
  * `token: rotate monthly` passes. It reads a text with the JSON escapes
  * other encoders write for the characters it reads decoded
  * ({@link ESCAPED}). `tests/conformance/secrets/credentials.json`
- * pins the rule for the three. In JSON data, which is not prose, it also
- * recognises what redaction replaces in a secret member, unless the string
- * is a placeholder: data holding a secret the host recognises is refused.
+ * pins the rule for the three. JSON data is read string by string: each
+ * string value and each member name on its own, never its JSON text, so no
+ * rule reads a match across two members. In JSON data, which is not prose,
+ * it also recognises what redaction replaces in a secret member, unless the
+ * string is a placeholder: data holding a secret the host recognises is
+ * refused.
  */
 import type { Json } from './canonical.js';
 
@@ -465,8 +468,17 @@ export const DEFAULT_PATTERNS: readonly RegExp[] = [
   ),
 ];
 
+/**
+ * The names a secret member's name may end in: the credential names, and the
+ * plurals of all but bare `token` and `key` (`secrets`, `api_keys`; `tokens`
+ * and `max_tokens` are not secret members).
+ */
+const MEMBER_NAMES =
+  `${NAMES}|(?:password|passwd|passphrase|secret|credential` +
+  '|(?:secret|api|access|private|account|signing|encryption|hmac|master)[_-]?key)s';
+
 /** A member name that ends in a credential name, or names a header that carries one (or a HAR's cookies). */
-const SECRET_MEMBER = new RegExp(`^[\\s\\S]*(?:${NAMES}|authorization|cookies?)$`, 'i');
+const SECRET_MEMBER = new RegExp(`^[\\s\\S]*(?:${MEMBER_NAMES}|authorization|cookies?)$`, 'i');
 
 /** The member of a name/value pair that holds its name (HAR `name`, Postman `key`), and the one that holds its value. */
 const PAIR_NAME = /^(?:name|key|header)$/i;
@@ -1010,10 +1022,11 @@ function stringsIn(value: Json, out: string[], numbers?: string[]): void {
 /**
  * Whether `value` holds a registered secret or a credential-shaped value:
  * the rule for refusing `persist` data and `audit` records (§6.7,
- * §5.18.10). A JSON value is read string by string and as its JSON text,
- * so `{"api_key": "..."}` is an assignment, and a registered value is
- * looked for in its strings, its member names and the JSON text of its
- * numbers (`{"card": 4111111111111111}`).
+ * §5.18.10). A JSON value is read string by string, each string value and
+ * each member name on its own, so no rule reads a match across two members;
+ * a value in a secret member (`{"api_key": "..."}`) counts as redaction
+ * would replace it. A registered value is looked for in its strings, its
+ * member names and the JSON text of its numbers (`{"card": 4111111111111111}`).
  */
 export function holdsCredential(value: Json, secrets: readonly string[] = []): boolean {
   const strings: string[] = [];
@@ -1024,6 +1037,5 @@ export function holdsCredential(value: Json, secrets: readonly string[] = []): b
   if (strings.some(credentialText)) return true;
   if (typeof value === 'string') return false;
   // Data, not prose: what redaction replaces in a secret member.
-  if (secretMemberValue(value, false)) return true;
-  return credentialText(JSON.stringify(value));
+  return secretMemberValue(value, false);
 }

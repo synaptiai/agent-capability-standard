@@ -1809,12 +1809,14 @@ SECRET_MEMBER_JQ='
 # credential, a value redaction replaces that is not a placeholder: the rule
 # the SDK redactor applies to data (grounded_agency/state/redaction.py,
 # _secret_member_value; STANDARD 1.2.0 §6.7). A member is secret when its
-# name ends in a credential name or names a header that carries one
-# (Authorization, Cookie), when it is the value of a name/value pair whose
-# name is such a name ({"name": "Authorization", "value": ...}), the second
-# of a [name, value] tuple, or inside a secret member. Its value counts when
-# it is a number, or a string of 4 or more characters other than [REDACTED]
-# that is not a placeholder (<...>, ${...}, ****, password, token, ...).
+# name ends in a credential name, or in the plural of one other than bare
+# token and key (secrets, api_keys; not tokens, max_tokens or keys), or
+# names a header that carries one (Authorization, Cookie), when it is the
+# value of a name/value pair whose name is such a name ({"name":
+# "Authorization", "value": ...}), the second of a [name, value] tuple, or
+# inside a secret member. Its value counts when it is a number, or a string
+# of 4 or more characters other than [REDACTED] that is not a placeholder
+# (<...>, ${...}, ****, password, token, ...).
 # Names are compared in ASCII lower case, as the SDK compares them (re.ASCII,
 # IGNORECASE), with string functions: jq compiles a regular expression at
 # each test, about 0.4 ms a member, so a record of 1 MB took 22 s. A name
@@ -1823,9 +1825,9 @@ SECRET_MEMBER_JQ='
 # spellings, never the reverse; a placeholder is matched in ASCII only, so
 # no rare spelling hides a value. A copy sits in a single-quoted shell
 # string, so this text holds no single quote.
-def acs_names: ["password", "passwd", "passphrase", "pwd", "secret", "secret_key", "secret-key", "secretkey", "token", "api_key", "api-key", "apikey", "access_key", "access-key", "accesskey", "client_secret", "client-secret", "clientsecret", "private_key", "private-key", "privatekey", "account_key", "account-key", "accountkey", "signing_key", "signing-key", "signingkey", "encryption_key", "encryption-key", "encryptionkey", "hmac_key", "hmac-key", "hmackey", "master_key", "master-key", "masterkey", "credential", "authorization", "cookie", "cookies"];
+def acs_names: ["password", "passwd", "passphrase", "pwd", "secret", "secret_key", "secret-key", "secretkey", "token", "api_key", "api-key", "apikey", "access_key", "access-key", "accesskey", "client_secret", "client-secret", "clientsecret", "private_key", "private-key", "privatekey", "account_key", "account-key", "accountkey", "signing_key", "signing-key", "signingkey", "encryption_key", "encryption-key", "encryptionkey", "hmac_key", "hmac-key", "hmackey", "master_key", "master-key", "masterkey", "credential", "passwords", "passwds", "passphrases", "secrets", "credentials", "secret_keys", "secret-keys", "secretkeys", "api_keys", "api-keys", "apikeys", "access_keys", "access-keys", "accesskeys", "private_keys", "private-keys", "privatekeys", "account_keys", "account-keys", "accountkeys", "signing_keys", "signing-keys", "signingkeys", "encryption_keys", "encryption-keys", "encryptionkeys", "hmac_keys", "hmac-keys", "hmackeys", "master_keys", "master-keys", "masterkeys", "authorization", "cookie", "cookies"];
 def acs_name: (ascii_downcase as $n | any(acs_names[]; . as $s | $n | endswith($s)))
-  or (utf8bytelength != length and test("\\A[\\s\\S]*(password|passwd|passphrase|pwd|secret|secret[_-]?key|token|api[_-]?key|access[_-]?key|client[_-]?secret|private[_-]?key|account[_-]?key|signing[_-]?key|encryption[_-]?key|hmac[_-]?key|master[_-]?key|credential|authorization|cookies?)\\z"; "i"));
+  or (utf8bytelength != length and test("\\A[\\s\\S]*(password|passwd|passphrase|pwd|secret|secret[_-]?key|token|api[_-]?key|access[_-]?key|client[_-]?secret|private[_-]?key|account[_-]?key|signing[_-]?key|encryption[_-]?key|hmac[_-]?key|master[_-]?key|credential|(password|passwd|passphrase|secret|credential|(secret|api|access|private|account|signing|encryption|hmac|master)[_-]?key)s|authorization|cookies?)\\z"; "i"));
 def acs_is($words): (ascii_downcase | IN($words[])) or (utf8bytelength != length and test("\\A(" + ($words | join("|")) + ")\\z"; "i"));
 def acs_scalar: (type == "string" and length >= 4 and . != "[REDACTED]") or type == "number";
 def acs_placeholder: type == "string"
@@ -1845,13 +1847,14 @@ def acs_held($secret):
 
 # persist: the data the call would store holds no secret the layer
 # recognises (§5.18.10, §6.7), as the SDK adapter decides it
-# (Redactor.holds_credential): a credential-shaped value in any string of
-# the input or in the input's JSON text, or a value in a member named for a
-# credential (SECRET_MEMBER_JQ). Each string is read on its own (as the
-# adapter reads each), line by line and again with its line breaks read as
-# blanks (a value on the line after its name), and the JSON text after them
-# (secret_lines). NUL bytes, which a shell variable cannot hold, are read as
-# blanks. The scan runs without pipefail: a grep -q that stops at a match
+# (Redactor.holds_credential): a credential-shaped value in a string value
+# or a member name of the input, or a value in a member named for a
+# credential (SECRET_MEMBER_JQ). Each string value and member name is read
+# on its own (as the adapter reads each; never the input's JSON text, so no
+# rule reads a match across two members), line by line and again with its
+# line breaks read as blanks (a value on the line after its name), and each
+# number's JSON text after them (secret_lines; a registered value). NUL
+# bytes, which a shell variable cannot hold, are read as blanks. The scan runs without pipefail: a grep -q that stops at a match
 # ends the printf feeding it, and with pipefail that would read as no match.
 # The credentials the layer holds itself count as registered values (§6.7:
 # a host recognises at least those): AUDIT_HMAC_KEY's value (secret_held
@@ -1874,8 +1877,8 @@ for entry in "${PERSIST_TOOLS[@]}"; do
       # join, in time linear in the text (the builtin join copies what it has built at each piece)
       def joined($s): (.[0:1] + (.[1:] | map($s + .))) | add // "";
       def blanked: split("\r") | joined(" ") | split("\n") | joined(" ");
-      .tool_input | [.. | strings] as $s
-      | $s + [$s[] | select(index("\n") != null or index("\r") != null) | blanked] + [tojson]
+      .tool_input | [.. | strings, (objects | keys_unsorted[])] as $s
+      | $s + [$s[] | select(index("\n") != null or index("\r") != null) | blanked] + [.. | numbers | tojson]
       | joined("\n") | split("\u0000") | joined(" ")' 2>/dev/null) || block "$unread"
     if [ "$held" = "true" ] || { [ "$held" = "false" ] && (set +o pipefail; secret_lines "$stored"); }; then
       block "F504 CONSTRAINT_VIOLATED: $tool_name (persist): the data it would store holds what looks like a credential; persist where the secret is kept, or cite it by reference, not the secret (STANDARD 1.2.0 §5.18.10, §6.7)"

@@ -78,10 +78,12 @@ hooks:
             '
             case "$RECORD" in *\'* | *"$NL"*) RECORD="" ;; esac
             if [ -n "$RECORD" ]; then
-              # The record as a reader decodes it: its JSON text with escapes
-              # resolved (g is g) and each of its strings, each read on its own,
-              # as it is and with its line breaks read as blanks (secret_lines)
-              DECODED="$(printf '%s' "$RECORD" | jq -rs 'def joined($s): (.[0:1] + (.[1:] | map($s + .))) | add // ""; if length == 1 and (.[0] | type) == "object" then .[0] | (tojson, (.. | strings | ., (select(index("\n") != null or index("\r") != null) | split("\r") | joined(" ") | split("\n") | joined(" ")))) else error("not one object") end' 2>/dev/null)" || {
+              # The record as a reader decodes it (escapes resolved: \u0067 is g):
+              # each of its string values and member names, each read on its own,
+              # as it is and with its line breaks read as blanks, and each number's
+              # JSON text (secret_lines); never its JSON text as a whole, so no rule
+              # reads a match across two members, as the SDKs read data
+              DECODED="$(printf '%s' "$RECORD" | jq -rs 'def joined($s): (.[0:1] + (.[1:] | map($s + .))) | add // ""; if length == 1 and (.[0] | type) == "object" then .[0] | ((.. | strings, (objects | keys_unsorted[])) | ., (select(index("\n") != null or index("\r") != null) | split("\r") | joined(" ") | split("\n") | joined(" "))), (.. | numbers | tojson) else error("not one object") end' 2>/dev/null)" || {
                 echo "F504 CONSTRAINT_VIOLATED: the audit record is not one JSON object; append it as printf '%s\n' '<json>' >> \"\${CLAUDE_PROJECT_DIR:-.}/.claude/audit/records.jsonl\"" >&2
                 exit 2
               }
@@ -908,12 +910,14 @@ hooks:
             # credential, a value redaction replaces that is not a placeholder: the rule
             # the SDK redactor applies to data (grounded_agency/state/redaction.py,
             # _secret_member_value; STANDARD 1.2.0 §6.7). A member is secret when its
-            # name ends in a credential name or names a header that carries one
-            # (Authorization, Cookie), when it is the value of a name/value pair whose
-            # name is such a name ({"name": "Authorization", "value": ...}), the second
-            # of a [name, value] tuple, or inside a secret member. Its value counts when
-            # it is a number, or a string of 4 or more characters other than [REDACTED]
-            # that is not a placeholder (<...>, ${...}, ****, password, token, ...).
+            # name ends in a credential name, or in the plural of one other than bare
+            # token and key (secrets, api_keys; not tokens, max_tokens or keys), or
+            # names a header that carries one (Authorization, Cookie), when it is the
+            # value of a name/value pair whose name is such a name ({"name":
+            # "Authorization", "value": ...}), the second of a [name, value] tuple, or
+            # inside a secret member. Its value counts when it is a number, or a string
+            # of 4 or more characters other than [REDACTED] that is not a placeholder
+            # (<...>, ${...}, ****, password, token, ...).
             # Names are compared in ASCII lower case, as the SDK compares them (re.ASCII,
             # IGNORECASE), with string functions: jq compiles a regular expression at
             # each test, about 0.4 ms a member, so a record of 1 MB took 22 s. A name
@@ -922,9 +926,9 @@ hooks:
             # spellings, never the reverse; a placeholder is matched in ASCII only, so
             # no rare spelling hides a value. A copy sits in a single-quoted shell
             # string, so this text holds no single quote.
-            def acs_names: ["password", "passwd", "passphrase", "pwd", "secret", "secret_key", "secret-key", "secretkey", "token", "api_key", "api-key", "apikey", "access_key", "access-key", "accesskey", "client_secret", "client-secret", "clientsecret", "private_key", "private-key", "privatekey", "account_key", "account-key", "accountkey", "signing_key", "signing-key", "signingkey", "encryption_key", "encryption-key", "encryptionkey", "hmac_key", "hmac-key", "hmackey", "master_key", "master-key", "masterkey", "credential", "authorization", "cookie", "cookies"];
+            def acs_names: ["password", "passwd", "passphrase", "pwd", "secret", "secret_key", "secret-key", "secretkey", "token", "api_key", "api-key", "apikey", "access_key", "access-key", "accesskey", "client_secret", "client-secret", "clientsecret", "private_key", "private-key", "privatekey", "account_key", "account-key", "accountkey", "signing_key", "signing-key", "signingkey", "encryption_key", "encryption-key", "encryptionkey", "hmac_key", "hmac-key", "hmackey", "master_key", "master-key", "masterkey", "credential", "passwords", "passwds", "passphrases", "secrets", "credentials", "secret_keys", "secret-keys", "secretkeys", "api_keys", "api-keys", "apikeys", "access_keys", "access-keys", "accesskeys", "private_keys", "private-keys", "privatekeys", "account_keys", "account-keys", "accountkeys", "signing_keys", "signing-keys", "signingkeys", "encryption_keys", "encryption-keys", "encryptionkeys", "hmac_keys", "hmac-keys", "hmackeys", "master_keys", "master-keys", "masterkeys", "authorization", "cookie", "cookies"];
             def acs_name: (ascii_downcase as $n | any(acs_names[]; . as $s | $n | endswith($s)))
-              or (utf8bytelength != length and test("\\A[\\s\\S]*(password|passwd|passphrase|pwd|secret|secret[_-]?key|token|api[_-]?key|access[_-]?key|client[_-]?secret|private[_-]?key|account[_-]?key|signing[_-]?key|encryption[_-]?key|hmac[_-]?key|master[_-]?key|credential|authorization|cookies?)\\z"; "i"));
+              or (utf8bytelength != length and test("\\A[\\s\\S]*(password|passwd|passphrase|pwd|secret|secret[_-]?key|token|api[_-]?key|access[_-]?key|client[_-]?secret|private[_-]?key|account[_-]?key|signing[_-]?key|encryption[_-]?key|hmac[_-]?key|master[_-]?key|credential|(password|passwd|passphrase|secret|credential|(secret|api|access|private|account|signing|encryption|hmac|master)[_-]?key)s|authorization|cookies?)\\z"; "i"));
             def acs_is($words): (ascii_downcase | IN($words[])) or (utf8bytelength != length and test("\\A(" + ($words | join("|")) + ")\\z"; "i"));
             def acs_scalar: (type == "string" and length >= 4 and . != "[REDACTED]") or type == "number";
             def acs_placeholder: type == "string"
@@ -945,7 +949,9 @@ hooks:
             if [ -n "$RECORD" ]; then
               HELD="$(printf '%s' "$RECORD" | jq -r "$SECRET_MEMBER_JQ"' acs_held(false)' 2>/dev/null)" || HELD=unread
             fi
-            if [ "$HELD" = true ] || secret_in "$CMD" || secret_lines "$DECODED"; then
+            # A command in the one append form is read as its record's values
+            # (DECODED); any other command is read as text
+            if [ "$HELD" = true ] || { [ -z "$RECORD" ] && secret_in "$CMD"; } || secret_lines "$DECODED"; then
               echo "F504 CONSTRAINT_VIOLATED: the audit record holds what looks like a credential; cite it by reference or digest (STANDARD 1.2.0 §6.7)" >&2
               exit 2
             fi
@@ -1319,7 +1325,7 @@ Apply the following verification patterns:
 - Redact sensitive information (credentials, PII) from audit output
 - Store audit records append-only: only ever append to `"${CLAUDE_PROJECT_DIR:-.}/.claude/audit/records.jsonl"`; never edit or delete earlier lines, and never write to the hook-maintained `.claude/audit.log` (the plugin's PostToolUse and PostToolUseFailure hooks keep it as an HMAC-chained log of every tool call, checked by `tools/verify_audit_log.py`, and a foreign line would break the chain)
 - Only step 6's append writes the records file. Any other Bash command that names the records file, `.claude` or the audit directory (or runs there, or holds a glob that may match the file) only reads: the skill's hook refuses one that redirects output to a file, runs a program but `cat`, `echo`, `printf`, `jq`, `ls`, `head`, `tail`, `wc`, `grep`, `cut`, `tr`, `base64`, `sha256sum`, `shasum`, `md5sum`, `date`, `hostname`, `sleep`, `test`, `true`, `false`, `pwd`, `cd`, `stat`, `basename`, `dirname`, `mkdir`, `openssl dgst` and the `mv` that moves the file aside, or substitutes a command (`$(...)`); so compute the HMAC in a command of its own, and write values literally. An Edit or a Write of the file is refused too
-- No credential in a record (STANDARD v1.2 §6.7): the skill's PreToolUse command hook blocks an append whose line holds what looks like one, read with its JSON escapes resolved, or any value but a placeholder (`<ref>`) under a member named for a credential (`"password": "hunter2"`, `"token": 4111111111111111`) (`F504 CONSTRAINT_VIOLATED:`, §5.18.10); rewrite the line to cite the value by reference or digest, then append again
+- No credential in a record (STANDARD v1.2 §6.7): the skill's PreToolUse command hook blocks an append whose line holds what looks like one, in a string value or a member name (each read on its own, with its JSON escapes resolved), or any value but a placeholder (`<ref>`) under a member named for a credential (`"password": "hunter2"`, `"token": 4111111111111111`) (`F504 CONSTRAINT_VIOLATED:`, §5.18.10); rewrite the line to cite the value by reference or digest, then append again
 - A literal record (§5.18.10): the hook reads the record only in step 6's form, one JSON object on one line with no single quote, and refuses (F504) any other command naming the records file that holds `$` (but in `${CLAUDE_PROJECT_DIR:-.}`), a backtick, `\`, `<` or `>`, which could build its text when the command runs. Compute the HMAC, and a moved-aside file's time, in commands of their own, then write them literally
 
 ## Composition Patterns

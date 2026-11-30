@@ -332,10 +332,12 @@ keeps the hook's tool list and read-only list subsets of the mapper's and its
   recognises is refused with `F504 CONSTRAINT_VIOLATED:` in every
   permission mode (STANDARD 1.2.0 §5.18.10, §6.7), as the SDK adapter
   refuses it: the shared scan (`secret_scan.sh`, copied into the hook) over
-  every string of the input and its JSON text, and the SDK redactor's rule
-  for data (`secret_member.jq`, copied too), a value of 4 or more
-  characters (or a number) that is not a placeholder under a member named
-  for a credential, the value of a `{"name": "Authorization", "value": ...}`
+  every string value and member name of the input, each on its own (never
+  the input's JSON text as a whole, so no rule reads a match across two
+  members), and the SDK redactor's rule for data (`secret_member.jq`,
+  copied too), a value of 4 or more characters (or a number) that is not a
+  placeholder under a member named for a credential (or for credentials:
+  `secrets`, `api_keys`, but not `tokens` or `keys`), the value of a `{"name": "Authorization", "value": ...}`
   pair, or the second of a `["Cookie", ...]` tuple. A test keeps the
   hook's verdict the adapter's on the credential vectors and on data forms.
   The credentials the plugin holds itself are refused too: `AUDIT_HMAC_KEY`'s
@@ -2027,11 +2029,16 @@ secret-member` (inside a single-quoted shell string, so the file holds no
 single quote) and kept equal by the same tests: a value of 4 or more
 characters, or a number, that is not a placeholder under a member named
 for a credential, the value of a `{"name": "Authorization", "value": ...}`
-pair, or the second of a `["Cookie", ...]` tuple. The pre-tool-use hook
-applies it to what a persist tool stores, the audit hook to the record an
-append writes (`{"password":"hunter2"}`, which the text scan, needing a
-long or quoted value, does not see), each refusing with `F504
-CONSTRAINT_VIOLATED:`. It compares names in ASCII lower case, as the SDK
+pair, or the second of a `["Cookie", ...]` tuple. A member is named for a
+credential when its name ends in a credential name or in the plural of one
+other than bare `token` and `key` (`passwords`, `secrets`, `credentials`,
+`api_keys`, `private_keys`; not `tokens`, `max_tokens` or `keys`). The
+pre-tool-use hook applies it to what a persist tool stores, the audit hook
+to the record an append writes (`{"password":"hunter2"}`, which the text
+scan, needing a long or quoted value, does not see), each refusing with
+`F504 CONSTRAINT_VIOLATED:`. Both hooks give the text scan the data's
+string values and member names one at a time, never its JSON text as a
+whole, so no rule reads a match across two members. It compares names in ASCII lower case, as the SDK
 does, with string functions rather than regular expressions, which jq
 compiles at each test (1 MB of members took 22 s that way, 2 s now); a
 name outside ASCII is also tested with Unicode case folding, so the hooks

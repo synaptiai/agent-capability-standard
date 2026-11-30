@@ -101,7 +101,9 @@ encoding than those above, unless it is registered in that form too.
 
 In a JSON value, a member whose name ends in a credential name (as above,
 in any case and after any prefix: ``accessToken``, ``dbPassword``,
-``x-api-key``) or in ``authorization``, ``cookie`` or ``cookies`` (the
+``x-api-key``), in the plural of one other than bare ``token`` and ``key``
+(``secrets``, ``credentials``, ``api_keys``; not ``tokens``, ``max_tokens``
+or ``keys``), or in ``authorization``, ``cookie`` or ``cookies`` (the
 structured form of the ``Authorization``, ``Proxy-Authorization``,
 ``Cookie`` and ``Set-Cookie`` headers, a HAR's cookies) is a secret member,
 and so is a header given as a pair: the ``value`` member of an object whose
@@ -152,8 +154,11 @@ reads decoded (:data:`_ESCAPED`: a quote's, ``&``'s, ``<``'s, ``>``'s,
 ``=``'s and ``+``'s ``\\u00XX``, and ``\\/``), so its rules read that text
 as they read Python's JSON.
 The plugin's ``hooks/secret_scan.sh`` applies the same rule to text, and
-``tests/conformance/secrets/credentials.json`` pins it for the three. In
-JSON data, which is not prose, it also recognises what redaction does in a
+``tests/conformance/secrets/credentials.json`` pins it for the three. JSON
+data is read string by string: each string value and each member name on
+its own, never the data's JSON text, so no rule reads a match across two
+members. In JSON data, which is not prose, it also recognises what
+redaction does in a
 secret member (above), unless the string is a placeholder: data holding a
 secret the host recognises is refused (§6.7), so ``{"password": "correct
 horse battery staple"}`` is refused as it would be redacted.
@@ -788,11 +793,19 @@ def _credential_text(text: str) -> bool:
     )
 
 
+# The names a secret member's name may end in: the credential names, and
+# the plurals of all but bare `token` and `key` (`secrets`, `api_keys`;
+# `tokens` and `max_tokens` are not secret members).
+_MEMBER_NAMES = (
+    rf"{_NAMES}|(?:password|passwd|passphrase|secret|credential"
+    r"|(?:secret|api|access|private|account|signing|encryption|hmac|master)[_-]?key)s"
+)
 # A member name that ends in a credential name, or names a header that
 # carries one (Authorization, Proxy-Authorization, Cookie, Set-Cookie), or
 # a HAR's cookies.
 _SECRET_MEMBER = re.compile(
-    rf".*(?:{_NAMES}|authorization|cookies?)", re.ASCII | re.IGNORECASE | re.DOTALL
+    rf".*(?:{_MEMBER_NAMES}|authorization|cookies?)",
+    re.ASCII | re.IGNORECASE | re.DOTALL,
 )
 # The member of a name/value pair that holds its name (HAR `name`, Postman
 # `key`), and the one that holds its value.
@@ -1108,10 +1121,16 @@ class Redactor:
     def holds_credential(self, value: Any) -> bool:
         """Whether ``value`` (a string or JSON data) holds a registered
         value or a credential-shaped value (the module's rule for refusals:
-        no prose such as ``token: rotate monthly``). A JSON value is read as
-        its JSON text, so ``{"api_key": "..."}`` is an assignment, and a
-        registered value is looked for in its strings, its member names and
-        the JSON text of its numbers (``{"card": 4111111111111111}``)."""
+        no prose such as ``token: rotate monthly``). A JSON value is read
+        string by string, each string value and each member name on its
+        own, so no rule reads a match across two members; a value in a
+        secret member (``{"api_key": "..."}``) counts as redaction would
+        replace it. A registered value is looked for in its strings, its
+        member names and the JSON text of its numbers (``{"card":
+        4111111111111111}``). A value JSON has no form for (a path, bytes)
+        is read as its ``str``, as ``json.dumps(..., default=str)`` writes
+        it."""
+        value = _json_leaves(value)
         strings: list[str] = []
         numbers: list[str] = []
         _strings_in(value, strings, numbers)
@@ -1122,18 +1141,7 @@ class Redactor:
         if isinstance(value, str):
             return False
         # Data, not prose: what redaction replaces in a secret member.
-        if _secret_member_value(value):
-            return True
-        # A member whose name is a credential name: its JSON text is an
-        # assignment. The text is compact, as JSON.stringify writes it, so
-        # that the TypeScript rule reads the same text.
-        try:
-            text = json.dumps(
-                value, ensure_ascii=False, default=str, separators=(",", ":")
-            )
-        except TypeError, ValueError:
-            return False
-        return _credential_text(text)
+        return _secret_member_value(value)
 
     def redact_anchor(self, anchor: EvidenceAnchor) -> EvidenceAnchor:
         """``anchor`` with every secret in its ``ref``, ``excerpt`` and
@@ -1263,6 +1271,19 @@ def _strings_in(value: Any, out: list[str], numbers: list[str] | None = None) ->
         text = _number_text(value)
         if text is not None:
             numbers.append(text)
+
+
+def _json_leaves(value: Any) -> Any:
+    """JSON data with each value JSON has no form for (a path, bytes, a set)
+    replaced by its ``str``, as ``json.dumps(..., default=str)`` writes it,
+    so the refusal rule reads it as a string."""
+    if isinstance(value, Mapping):
+        return {k: _json_leaves(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_json_leaves(v) for v in value]
+    if value is None or isinstance(value, (str, bool, int, float)):
+        return value
+    return str(value)
 
 
 def _plain(value: Any) -> Any:
