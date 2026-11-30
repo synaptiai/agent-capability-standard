@@ -401,6 +401,45 @@ class TestDenySettings:
             f"{plain}/{rel}" for rel, _ in PROJECT_RECORDS
         ]
 
+    # git takes a HEAD with an upper-case object id, or a newline after
+    # "ref:", as valid, and objects may be any entry it can enter: a
+    # refused git directory of that kind is found as well.
+    @pytest.mark.parametrize(
+        "head", ["0123456789ABCDEF0123456789ABCDEF01234567\n", "ref:\nrefs/heads/m\n"]
+    )
+    def test_a_refused_git_directory_with_any_valid_head_is_an_error(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, head: str
+    ) -> None:
+        bare = Path(os.path.realpath(tmp_path)) / "b"
+        (bare / "objects").mkdir(parents=True)
+        (bare / "refs").mkdir()
+        (bare / "HEAD").write_text(head)
+        (bare / "config").write_text("[core\n")
+        monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(bare.parent))
+        with pytest.raises(
+            LayerRecordsError,
+            match=re.escape(f"git refuses the repository at {str(bare)!r}"),
+        ):
+            layer_records(bare)
+
+    # A commondir file makes a git directory only when the directory it
+    # names holds objects and refs (git's discovery goes on otherwise), so
+    # a plain directory with a HEAD and such a file is no repository.
+    @pytest.mark.parametrize("named", ["missing", "empty"])
+    def test_a_commondir_naming_no_git_directory_is_no_repository(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, named: str
+    ) -> None:
+        plain = Path(os.path.realpath(tmp_path)) / "plain"
+        plain.mkdir()
+        (tmp_path / "empty").mkdir()
+        (plain / "HEAD").write_text("ref: refs/heads/main\n")
+        (plain / "commondir").write_text(f"../{named}\n")
+        monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(plain.parent))
+        records = layer_records(plain)
+        assert [r.path for r in records] == [
+            f"{plain}/{rel}" for rel, _ in PROJECT_RECORDS
+        ]
+
     @pytest.mark.parametrize(
         "name", ["p*", "p?", "p[1]", "p{a}", "p(x)", "p\\q", "p\nq"]
     )

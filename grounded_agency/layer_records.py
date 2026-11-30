@@ -63,6 +63,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import stat
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -255,32 +256,57 @@ def _git_env_true(value: str | None) -> bool:
 
 
 def _is_git_directory(directory: str) -> bool:
-    """Whether ``directory`` looks like a git directory to git's discovery
-    (is_git_directory): a valid ``HEAD`` (validate_headref: a link into
-    ``refs/``, ``ref: refs/...`` or an object id), and ``objects`` and
-    ``refs`` directories or a ``commondir`` file naming them elsewhere."""
-
-    def at(name: str) -> str:
-        return os.path.join(directory, name)
-
-    head = at("HEAD")
+    """Whether git's discovery stops at ``directory`` as at a git directory
+    (is_git_directory), or stops there with exit 128. It needs a valid
+    ``HEAD`` (validate_headref: a link into ``refs/``, ``ref:`` and git's
+    white space (space, tab, newline, carriage return) before ``refs/``,
+    or an object id in hexadecimal of either case), then ``objects`` and
+    ``refs`` that can be entered (access X_OK) in the common directory:
+    ``GIT_COMMON_DIR``, else the one a ``commondir`` file names, else
+    ``directory`` itself (``GIT_OBJECT_DIRECTORY`` in place of
+    ``objects``). git stops with exit 128 when a ``commondir`` cannot be
+    read or is empty, or names a directory whose parent does not exist.
+    Only regular files are read (git would wait on a pipe); the hook's
+    copy of this reading is in ``hooks/posttooluse_log_tool.sh``."""
+    head = os.path.join(directory, "HEAD")
     try:
         if os.path.islink(head):
             if not os.readlink(head).startswith("refs/"):
                 return False
         else:
+            if not stat.S_ISREG(os.stat(head).st_mode):
+                return False
             with open(head, "rb") as f:
-                line = f.read(256)
-            if line.startswith(b"ref:"):
-                if not line[4:].lstrip(b" \t").startswith(b"refs/"):
-                    return False
-            elif re.match(rb"[0-9a-f]{40}", line) is None:
+                text = f.read(255)
+            symbolic = text.startswith(b"ref:") and text[4:].lstrip(
+                b" \t\n\r"
+            ).startswith(b"refs/")
+            if not symbolic and re.match(rb"[0-9a-fA-F]{40}", text) is None:
                 return False
     except OSError:
         return False
-    return os.path.isfile(at("commondir")) or (
-        os.path.isdir(at("objects")) and os.path.isdir(at("refs"))
-    )
+    common = os.environ.get("GIT_COMMON_DIR")
+    commondir = os.path.join(directory, "commondir")
+    if common is None and os.path.exists(commondir):
+        try:
+            if not stat.S_ISREG(os.stat(commondir).st_mode):
+                return True
+            with open(commondir, "rb") as f:
+                named = f.read()
+        except OSError:
+            return True
+        if not named:
+            return True
+        named = named.rstrip(b"\r\n").split(b"\0", 1)[0]
+        common = os.path.join(directory, os.fsdecode(named))
+        if not os.path.isdir(os.path.dirname(common) or "/"):
+            return True
+    if common is None:
+        common = directory
+    objects = os.environ.get("GIT_OBJECT_DIRECTORY")
+    if objects is None:
+        objects = f"{common}/objects"
+    return os.access(objects, os.X_OK) and os.access(f"{common}/refs", os.X_OK)
 
 
 def _check_no_repository(checkout: str) -> None:

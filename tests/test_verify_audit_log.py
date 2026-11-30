@@ -959,6 +959,171 @@ class TestAnchor:
         assert result.returncode == 0, result.stderr
         assert "git refuses" not in result.stderr
 
+    def test_a_refused_git_directory_the_project_is_in_is_reported(
+        self, project: Path
+    ) -> None:
+        """From a project directory inside a work tree's .git, git's
+        discovery ends at that .git, where the anchor is kept: refused, it
+        is reported as a refused .git above the project directory is."""
+        hook_dir = project / ".git" / "info"
+        hook_dir.mkdir(exist_ok=True)
+        assert TestHead._call(hook_dir, "toolu_1").returncode == 0
+        assert (project / ".git" / "acs" / "audit.head").exists()
+        with (project / ".git" / "config").open("a") as f:
+            f.write("\n[core\n")
+        result = TestHead._call(hook_dir, "toolu_2")
+        assert result.returncode == 1
+        assert (
+            f"git refuses the repository at {os.path.realpath(project)}/.git "
+            in result.stderr
+        )
+        assert "anchor is neither read nor kept" in result.stderr
+
+    # Directories git's discovery takes for a git directory (True: found,
+    # or git stops there with exit 128) and ones it passes (False).
+    _GIT_DIRECTORY_CASES = [
+        "bare",
+        "upper-case object id",
+        "sha256 object id",
+        "newline after ref:",
+        "carriage return and tab after ref:",
+        "vertical tab after ref:",
+        "ref: and an object id",
+        "invalid HEAD",
+        "NUL after ref:",
+        "HEAD link into refs/",
+        "HEAD link elsewhere",
+        "HEAD a directory",
+        "no HEAD",
+        "objects an executable file",
+        "objects a plain file",
+        "no objects",
+        "no refs",
+        "commondir naming a missing directory",
+        "commondir naming an empty directory",
+        "commondir naming a git directory",
+        "commondir under a missing directory",
+        "commondir with a trailing slash",
+        "commondir a newline",
+        "commondir empty",
+        "commondir a directory",
+        "GIT_COMMON_DIR",
+        "GIT_OBJECT_DIRECTORY",
+        "plain",
+    ]
+
+    @staticmethod
+    def _git_directory_case(root: Path, case: str) -> tuple[Path, dict[str, str]]:
+        heads = {
+            "upper-case object id": b"0123456789ABCDEF0123456789ABCDEF01234567\n",
+            "sha256 object id": b"0123456789abcdef" * 4 + b"\n",
+            "newline after ref:": b"ref:\nrefs/heads/m\n",
+            "carriage return and tab after ref:": b"ref:\r\t refs/heads/m\n",
+            "vertical tab after ref:": b"ref:\v refs/heads/m\n",
+            "ref: and an object id": b"ref: 0123456789abcdef0123456789abcdef01234567\n",
+            "invalid HEAD": b"not a reference\n",
+            "NUL after ref:": b"ref:\0refs/heads/m\n",
+        }
+        directory = root / "d"
+        env: dict[str, str] = {}
+        if case == "bare":
+            subprocess.run(
+                ["git", "init", "-q", "--bare", str(directory)],
+                check=True,
+                capture_output=True,
+            )
+            return directory, env
+        directory.mkdir()
+        if case == "plain":
+            return directory, env
+        if case == "HEAD link into refs/":
+            (directory / "HEAD").symlink_to("refs/heads/m")
+        elif case == "HEAD link elsewhere":
+            (directory / "HEAD").symlink_to("other/m")
+        elif case == "HEAD a directory":
+            (directory / "HEAD").mkdir()
+        elif case != "no HEAD":
+            (directory / "HEAD").write_bytes(heads.get(case, b"ref: refs/heads/m\n"))
+        common = directory
+        if case.startswith("commondir"):
+            common = root / "common"
+            named = {
+                "commondir naming a missing directory": "../missing\n",
+                "commondir naming an empty directory": "../common\n",
+                "commondir naming a git directory": "../common\n",
+                "commondir under a missing directory": "../missing/common\n",
+                "commondir with a trailing slash": "../common/\n",
+                "commondir a newline": "\n",
+                "commondir empty": "",
+            }
+            if case == "commondir a directory":
+                (directory / "commondir").mkdir()
+            else:
+                (directory / "commondir").write_text(named[case])
+            common.mkdir()
+            if case in ("commondir a newline",):
+                common = directory
+            if case in ("commondir naming an empty directory",):
+                return directory, env
+        elif case == "GIT_COMMON_DIR":
+            common = root / "common"
+            common.mkdir()
+            env["GIT_COMMON_DIR"] = str(common)
+        if case == "GIT_OBJECT_DIRECTORY":
+            (root / "objects").mkdir()
+            env["GIT_OBJECT_DIRECTORY"] = str(root / "objects")
+        elif case == "objects an executable file":
+            (common / "objects").write_text("x")
+            (common / "objects").chmod(0o755)
+        elif case == "objects a plain file":
+            (common / "objects").write_text("x")
+        elif case != "no objects":
+            (common / "objects").mkdir()
+        if case != "no refs":
+            (common / "refs").mkdir()
+        return directory, env
+
+    @pytest.mark.parametrize("case", _GIT_DIRECTORY_CASES)
+    def test_the_hook_finds_a_git_directory_as_git_does(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str
+    ) -> None:
+        """git itself, the layer_records module and the hook's lines that
+        decide whether a directory is a git directory agree on each case."""
+        from grounded_agency.layer_records import _is_git_directory
+
+        root = Path(os.path.realpath(tmp_path))
+        directory, env = self._git_directory_case(root, case)
+        (directory / "sub").mkdir(exist_ok=True)
+        full = {**os.environ, **env, "GIT_CEILING_DIRECTORIES": str(root)}
+        found = subprocess.run(
+            ["git", "-C", str(directory / "sub"), "rev-parse", "--absolute-git-dir"],
+            capture_output=True,
+            text=True,
+            env=full,
+            timeout=30,
+        )
+        if found.returncode == 0:
+            expected = found.stdout.strip() == str(directory)
+        else:
+            assert found.returncode == 128, found.stderr
+            expected = "not a git repository" not in found.stderr
+        for name, value in env.items():
+            monkeypatch.setenv(name, value)
+        assert _is_git_directory(str(directory)) is expected
+        text = POSTTOOLUSE_HOOK.read_text()
+        start = text.index('        anchor_gd=""\n')
+        end = text.index('        if [ "$anchor_gd" = yes ]; then\n', start)
+        script = 'anchor_dir="$1"\n' + text[start:end] + 'printf %s "$anchor_gd"\n'
+        result = subprocess.run(
+            ["bash", "-c", script, "bash", str(directory)],
+            capture_output=True,
+            text=True,
+            env=full,
+            timeout=30,
+        )
+        assert result.returncode == 0, result.stderr
+        assert result.stdout == ("yes" if expected else "")
+
     @pytest.mark.parametrize(
         "value",
         [
@@ -1011,6 +1176,23 @@ class TestAnchor:
         )
         assert result.returncode == 0, result.stderr
         assert result.stdout == ("1" if _git_env_true(value) else "0")
+        # git's own reading: true or false, or a value it refuses (read
+        # as true).
+        git = subprocess.run(
+            ["git", "config", "--type=bool", "acs.test"],
+            capture_output=True,
+            text=True,
+            env={
+                **os.environ,
+                "GIT_CONFIG_COUNT": "1",
+                "GIT_CONFIG_KEY_0": "acs.test",
+                "GIT_CONFIG_VALUE_0": value,
+            },
+            timeout=30,
+        )
+        assert _git_env_true(value) is (
+            git.returncode != 0 or git.stdout.strip() == "true"
+        ), (git.returncode, git.stdout, git.stderr)
 
     def test_without_a_git_directory_there_is_no_anchor(self, tmp_path: Path) -> None:
         for call_id in ("toolu_1", "toolu_2"):
