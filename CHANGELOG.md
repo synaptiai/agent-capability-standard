@@ -1774,14 +1774,18 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   gains `--witness PATH` (repeatable), a copy of the head kept where the
   agent cannot write it, which shows such a cut.
 - Plugin, a repository git refuses (Fixed, security round 8): where git
-  exits 128 although a `GIT_DIR` is set or a `.git` is in the project
-  directory or one above it (a bad configuration line, an invalid `HEAD`,
-  dubious ownership), `python3 -I grounded_agency/layer_records.py` and
+  exits 128 although a `GIT_DIR` is set, or a `.git` is in the project
+  directory or one above it, or one of these directories is itself a git
+  directory (a bare repository), up to where git's discovery stops (a bad
+  configuration line, an invalid `HEAD`, dubious ownership), `python3 -I
+  grounded_agency/layer_records.py` and
   `/grounded-setup` exit 2 with a message naming that repository, where
   they gave rules with no `acs/` rule: repair the repository, then make the
-  rules again. The log hook says at each line that the head's anchor is
-  neither read nor kept and exits 1 (a non-blocking error), where it
-  started a removed log anew and said nothing.
+  rules again. Both read `GIT_DISCOVERY_ACROSS_FILESYSTEM` as git does, so
+  a nonzero integer such as `2` is true. The log hook says at each line
+  that the head's anchor is neither read nor kept and exits 1 (a
+  non-blocking error), where it started a removed log anew and said
+  nothing.
 - <a id="upgrade-audit-records"></a>Audit skill: each line it appends to `.claude/audit/records.jsonl` is now
   an action record of its own (Standard 1.2.0 §6.4), with the event under
   `details.event`, the collected `audit_record`, `changes` and `provenance`

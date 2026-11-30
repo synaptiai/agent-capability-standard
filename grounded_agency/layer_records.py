@@ -62,6 +62,8 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import stat
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -222,15 +224,102 @@ def _device(path: str) -> int | None:
         return None
 
 
+# An integer as git reads one in a boolean (strtoimax with base 0, then an
+# optional unit k, m or g): leading white space, a sign, then hexadecimal,
+# octal or decimal digits.
+_GIT_INTEGER = re.compile(
+    r"[ \t\n\v\f\r]*[+-]?(0[xX][0-9a-fA-F]+|0[0-7]*|[1-9][0-9]*)[kKmMgG]?"
+)
+
+
+def _git_env_true(value: str | None) -> bool:
+    """Whether git reads the environment ``value`` as true (git_env_bool):
+    ``true``, ``yes`` and ``on`` in any letter case, or a nonzero integer
+    such as ``2``. Unset, empty, ``false``, ``no``, ``off`` and zero are
+    false. git refuses to run with any other value (exit 128), and then
+    refuses every repository: such a value is read as true here, so the
+    walk goes on past a filesystem boundary and finds that repository."""
+    if value is None:
+        return False
+    word = value.lower()
+    if word in {"true", "yes", "on"}:
+        return True
+    if word in {"", "false", "no", "off"}:
+        return False
+    number = _GIT_INTEGER.fullmatch(value)
+    if number is None:
+        return True
+    digits = number.group(1)
+    if digits[:2] in {"0x", "0X"}:
+        digits = digits[2:]
+    return digits.strip("0") != ""
+
+
+def _is_git_directory(directory: str) -> bool:
+    """Whether git's discovery stops at ``directory`` as at a git directory
+    (is_git_directory), or stops there with exit 128. It needs a valid
+    ``HEAD`` (validate_headref: a link into ``refs/``, ``ref:`` and git's
+    white space (space, tab, newline, carriage return) before ``refs/``,
+    or an object id in hexadecimal of either case), then ``objects`` and
+    ``refs`` that can be entered (access X_OK) in the common directory:
+    ``GIT_COMMON_DIR``, else the one a ``commondir`` file names, else
+    ``directory`` itself (``GIT_OBJECT_DIRECTORY`` in place of
+    ``objects``). git stops with exit 128 when a ``commondir`` cannot be
+    read or is empty, or names a directory whose parent does not exist.
+    Only regular files are read (git would wait on a pipe); the hook's
+    copy of this reading is in ``hooks/posttooluse_log_tool.sh``."""
+    head = os.path.join(directory, "HEAD")
+    try:
+        if os.path.islink(head):
+            if not os.readlink(head).startswith("refs/"):
+                return False
+        else:
+            if not stat.S_ISREG(os.stat(head).st_mode):
+                return False
+            with open(head, "rb") as f:
+                text = f.read(255)
+            symbolic = text.startswith(b"ref:") and text[4:].lstrip(
+                b" \t\n\r"
+            ).startswith(b"refs/")
+            if not symbolic and re.match(rb"[0-9a-fA-F]{40}", text) is None:
+                return False
+    except OSError:
+        return False
+    common = os.environ.get("GIT_COMMON_DIR")
+    commondir = os.path.join(directory, "commondir")
+    if common is None and os.path.exists(commondir):
+        try:
+            if not stat.S_ISREG(os.stat(commondir).st_mode):
+                return True
+            with open(commondir, "rb") as f:
+                named = f.read()
+        except OSError:
+            return True
+        if not named:
+            return True
+        named = named.rstrip(b"\r\n").split(b"\0", 1)[0]
+        common = os.path.join(directory, os.fsdecode(named))
+        if not os.path.isdir(os.path.dirname(common) or "/"):
+            return True
+    if common is None:
+        common = directory
+    objects = os.environ.get("GIT_OBJECT_DIRECTORY")
+    if objects is None:
+        objects = f"{common}/objects"
+    return os.access(objects, os.X_OK) and os.access(f"{common}/refs", os.X_OK)
+
+
 def _check_no_repository(checkout: str) -> None:
     """Raise when git said there is no repository at ``checkout`` (exit 128)
     although one is there: a ``.git`` in ``checkout`` or a directory above
     it, or a ``GIT_DIR``. The walk up stops where git's discovery stops: at
     a directory ``GIT_CEILING_DIRECTORIES`` names, and at a filesystem
-    boundary unless ``GIT_DISCOVERY_ACROSS_FILESYSTEM`` is true. git exits
-    128 as well for a repository it refuses (a bad configuration line, an
-    invalid ``HEAD``, dubious ownership), and that repository's ``acs/``
-    records, the checkpoint key among them, would otherwise get no rule."""
+    boundary unless ``GIT_DISCOVERY_ACROSS_FILESYSTEM`` is true. A directory
+    that is itself a git directory (a bare repository) is one as well, as
+    git's discovery finds it. git exits 128 as well for a repository it
+    refuses (a bad configuration line, an invalid ``HEAD``, dubious
+    ownership), and that repository's ``acs/`` records, the checkpoint key
+    among them, would otherwise get no rule."""
     where: str | None = os.environ.get("GIT_DIR") or None
     if where is None:
         ceilings = {
@@ -238,13 +327,17 @@ def _check_no_repository(checkout: str) -> None:
             for c in os.environ.get("GIT_CEILING_DIRECTORIES", "").split(os.pathsep)
             if os.path.isabs(c)
         }
-        across = os.environ.get("GIT_DISCOVERY_ACROSS_FILESYSTEM", "").strip().lower()
-        one_filesystem = across not in {"1", "true", "yes", "on"}
+        one_filesystem = not _git_env_true(
+            os.environ.get("GIT_DISCOVERY_ACROSS_FILESYSTEM")
+        )
         device = _device(checkout)
         directory = checkout
         while True:
             if os.path.lexists(os.path.join(directory, ".git")):
                 where = os.path.join(directory, ".git")
+                break
+            if _is_git_directory(directory):
+                where = directory
                 break
             parent = os.path.dirname(directory)
             if parent == directory or parent in ceilings:

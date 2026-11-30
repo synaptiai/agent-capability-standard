@@ -302,8 +302,29 @@ class TestDenySettings:
 
     # git's discovery stops at a filesystem boundary unless
     # GIT_DISCOVERY_ACROSS_FILESYSTEM is true, so a .git above one is no
-    # repository of the project's.
-    @pytest.mark.parametrize("across", ["", "true"])
+    # repository of the project's. git reads the value as a boolean: a
+    # nonzero integer is true, and a value it cannot read stops git with
+    # exit 128 in every repository (so the refused one is found).
+    @pytest.mark.parametrize(
+        "across",
+        [
+            "",
+            "0",
+            "0x0",
+            "false",
+            "Off",
+            "no",
+            "true",
+            "ON",
+            "1",
+            "2",
+            "-1",
+            "0x1",
+            "1k",
+            " 7",
+            "maybe",
+        ],
+    )
     def test_a_git_beyond_a_filesystem_boundary(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, across: str
     ) -> None:
@@ -327,7 +348,7 @@ class TestDenySettings:
             return found
 
         monkeypatch.setattr(os, "stat", stat)
-        if across:
+        if across not in {"", "0", "0x0", "false", "Off", "no"}:
             with pytest.raises(LayerRecordsError, match="git refuses the repository"):
                 layer_records(project)
         else:
@@ -342,6 +363,82 @@ class TestDenySettings:
         monkeypatch.setenv("GIT_DIR", str(tmp_path / "missing"))
         with pytest.raises(LayerRecordsError, match="git refuses the repository"):
             layer_records(project)
+
+    # A bare repository git refuses (a bad configuration line) exits 128 as
+    # a missing one does; its acs/ then got no rule, since the walk looked
+    # only for a .git.
+    @pytest.mark.parametrize("where", ["repository", "subdirectory"])
+    def test_a_bare_repository_git_refuses_is_an_error(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, where: str
+    ) -> None:
+        bare = Path(os.path.realpath(tmp_path)) / "b.git"
+        _git(Path(os.path.realpath(tmp_path)), "init", "-q", "--bare", "b.git")
+        (bare / "acs" / "checkpoints").mkdir(parents=True)
+        with (bare / "config").open("a") as f:
+            f.write("\n[core\n")
+        monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(bare.parent))
+        target = bare if where == "repository" else bare / "info"
+        target.mkdir(exist_ok=True)
+        with pytest.raises(
+            LayerRecordsError,
+            match=re.escape(f"git refuses the repository at {str(bare)!r}"),
+        ):
+            layer_records(target)
+
+    # git takes a directory for a git directory only with a valid HEAD, so
+    # a plain directory with a HEAD, objects and refs of other content is
+    # no repository.
+    def test_a_directory_with_an_invalid_head_is_no_repository(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        plain = Path(os.path.realpath(tmp_path)) / "plain"
+        (plain / "objects").mkdir(parents=True)
+        (plain / "refs").mkdir()
+        (plain / "HEAD").write_text("not a reference\n")
+        monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(plain.parent))
+        records = layer_records(plain)
+        assert [r.path for r in records] == [
+            f"{plain}/{rel}" for rel, _ in PROJECT_RECORDS
+        ]
+
+    # git takes a HEAD with an upper-case object id, or a newline after
+    # "ref:", as valid, and objects may be any entry it can enter: a
+    # refused git directory of that kind is found as well.
+    @pytest.mark.parametrize(
+        "head", ["0123456789ABCDEF0123456789ABCDEF01234567\n", "ref:\nrefs/heads/m\n"]
+    )
+    def test_a_refused_git_directory_with_any_valid_head_is_an_error(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, head: str
+    ) -> None:
+        bare = Path(os.path.realpath(tmp_path)) / "b"
+        (bare / "objects").mkdir(parents=True)
+        (bare / "refs").mkdir()
+        (bare / "HEAD").write_text(head)
+        (bare / "config").write_text("[core\n")
+        monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(bare.parent))
+        with pytest.raises(
+            LayerRecordsError,
+            match=re.escape(f"git refuses the repository at {str(bare)!r}"),
+        ):
+            layer_records(bare)
+
+    # A commondir file makes a git directory only when the directory it
+    # names holds objects and refs (git's discovery goes on otherwise), so
+    # a plain directory with a HEAD and such a file is no repository.
+    @pytest.mark.parametrize("named", ["missing", "empty"])
+    def test_a_commondir_naming_no_git_directory_is_no_repository(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, named: str
+    ) -> None:
+        plain = Path(os.path.realpath(tmp_path)) / "plain"
+        plain.mkdir()
+        (tmp_path / "empty").mkdir()
+        (plain / "HEAD").write_text("ref: refs/heads/main\n")
+        (plain / "commondir").write_text(f"../{named}\n")
+        monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(plain.parent))
+        records = layer_records(plain)
+        assert [r.path for r in records] == [
+            f"{plain}/{rel}" for rel, _ in PROJECT_RECORDS
+        ]
 
     @pytest.mark.parametrize(
         "name", ["p*", "p?", "p[1]", "p{a}", "p(x)", "p\\q", "p\nq"]
