@@ -47,9 +47,10 @@ Anomalies (each printed with the lines or call ids it rests on):
   records, a refused call one); a line or record with no call id counts
   as a call of its own. The log's lines name no session, so the whole log
   is one unit; the adapter's records are grouped by run_id. A refusal the
-  log does not hold (one the hook made before it could read the call, or
-  for a record with a hard link outside the records; a call a permission
-  rule or the person declined) is in the session's transcript only.
+  log does not hold (one the hook made before it could read the call, the
+  R407 for the project's settings, or the F504 for a record with a hard
+  link outside the records; a call a permission rule or the person
+  declined) is in the session's transcript only.
 
 Also reported, without failing: the number of lines by tool, by status and
 by settings; the plugin version of the lines; Bash calls with and without a
@@ -626,9 +627,10 @@ def print_report(report: Report) -> None:
         print(
             f"Log calls: {report.log_calls}, refused calls: "
             f"{report.log_refused_calls} (the log keeps no line for a refusal "
-            "made before the hook could read the call, for a record with a "
-            "hard link outside the records, or by a permission rule or the "
-            "person: those are in the session's transcript)"
+            "made before the hook could read the call, for the project's "
+            "settings, for a record with a hard link outside the records, or "
+            "by a permission rule or the person: those are in the session's "
+            "transcript)"
         )
     if report.records:
         print(
