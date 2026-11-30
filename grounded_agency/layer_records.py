@@ -42,7 +42,10 @@ submodule checkout, whose common git directory is its own
 way (``git rev-parse --show-superproject-working-tree``), up to the
 outermost superproject. A rule names
 the git directories that exist when it is made: the settings are made again
-after ``git worktree add`` or a submodule's first checkout.
+after ``git worktree add`` or a submodule's first checkout. A repository
+git refuses (it exits 128 where a ``.git`` is there: a bad configuration
+line, an invalid ``HEAD``, dubious ownership) is an error, not the absence
+of one, since its ``acs/`` would get no rule.
 
 The module uses the standard library alone and the syntax of Python 3.9, so
 it also runs from a plugin checkout with no compiled extension, under the
@@ -211,6 +214,56 @@ def _linked_git_dirs(git_dir: str) -> list[str]:
     return found
 
 
+def _device(path: str) -> int | None:
+    """The device ``path`` is on, or None when it cannot be read."""
+    try:
+        return os.stat(path).st_dev
+    except OSError:
+        return None
+
+
+def _check_no_repository(checkout: str) -> None:
+    """Raise when git said there is no repository at ``checkout`` (exit 128)
+    although one is there: a ``.git`` in ``checkout`` or a directory above
+    it, or a ``GIT_DIR``. The walk up stops where git's discovery stops: at
+    a directory ``GIT_CEILING_DIRECTORIES`` names, and at a filesystem
+    boundary unless ``GIT_DISCOVERY_ACROSS_FILESYSTEM`` is true. git exits
+    128 as well for a repository it refuses (a bad configuration line, an
+    invalid ``HEAD``, dubious ownership), and that repository's ``acs/``
+    records, the checkpoint key among them, would otherwise get no rule."""
+    where: str | None = os.environ.get("GIT_DIR") or None
+    if where is None:
+        ceilings = {
+            os.path.realpath(c)
+            for c in os.environ.get("GIT_CEILING_DIRECTORIES", "").split(os.pathsep)
+            if os.path.isabs(c)
+        }
+        across = os.environ.get("GIT_DISCOVERY_ACROSS_FILESYSTEM", "").strip().lower()
+        one_filesystem = across not in {"1", "true", "yes", "on"}
+        device = _device(checkout)
+        directory = checkout
+        while True:
+            if os.path.lexists(os.path.join(directory, ".git")):
+                where = os.path.join(directory, ".git")
+                break
+            parent = os.path.dirname(directory)
+            if parent == directory or parent in ceilings:
+                break
+            if (
+                one_filesystem
+                and device is not None
+                and _device(parent) not in (None, device)
+            ):
+                break
+            directory = parent
+    if where is not None:
+        raise LayerRecordsError(
+            f"git refuses the repository at {where!r} (exit 128), so the "
+            "records of its git directory cannot be named; repair it, then "
+            "make the rules again"
+        )
+
+
 def _repository_git_dirs(physical: str) -> list[str]:
     """The git directories of the repository the checkout at ``physical``
     belongs to: its own git directory, its common git directory and the
@@ -224,6 +277,7 @@ def _repository_git_dirs(physical: str) -> list[str]:
         seen.add(checkout)
         git_dir = _git_line(checkout, "--absolute-git-dir")
         if git_dir is None:
+            _check_no_repository(checkout)
             break
         git_dirs.append(git_dir)
         common = _git_line(checkout, "--git-common-dir")
@@ -271,8 +325,9 @@ def layer_records(project_dir: str | os.PathLike[str]) -> list[LayerRecord]:
     they exist now.
 
     Raises:
-        LayerRecordsError: git did not answer, or a path holds a character a
-            permission rule reads as a pattern.
+        LayerRecordsError: git did not answer, git refuses a repository that
+            is there, or a path holds a character a permission rule reads as
+            a pattern.
     """
     written = os.path.abspath(os.fspath(project_dir))
     physical = os.path.realpath(written)
