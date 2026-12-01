@@ -655,4 +655,35 @@
     flex-wrap: wrap;
     gap: 4px;
   }
+
+  /* ---------- F-W5 a figure partway through a long step list ---------- */
+
+  /* One row per part: its step numbers, then its strip; the strip wraps
+     under the numbers on a narrow column. */
+  .wf-break {
+    display: grid;
+    gap: var(--space-3);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .wf-break__part {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2) var(--space-3);
+  }
+
+  .wf-break__label {
+    flex: 0 0 11rem;
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--ink);
+  }
+
+  /* Room under each tile for the gate bar. */
+  .wf-break .step-strip {
+    padding-bottom: 4px;
+  }
 }

@@ -17,6 +17,7 @@ import { checkDistDir } from '../scripts/check-dist.mjs';
 import { bareHeadings, checkGeneratedHeadings, checkRouteCoverage, duplicateIds, pageFile } from '../src/lib/check-dist';
 import { ROUTES, type Route } from '../src/lib/routes';
 import { EXEMPT_RUNS, pageMatches } from '../src/lib/runs';
+import { LONG_STEP_LIST } from '../src/lib/workflow-figures';
 import { CODE_TABLE_FIGURES, codeTableCodes } from '../src/lib/spec-tail-figures';
 import { markerUrls, visibleText, withoutTags } from './html-text';
 import {
@@ -90,6 +91,38 @@ describe('built site', () => {
   it('builds one page per workflow, besides the reserved prose pages', () => {
     const dirs = pageDirs('workflows').filter((d) => !RESERVED_WORKFLOW_SLUGS.includes(d));
     expect(dirs.length).toBe(loadCounts().workflowCount);
+  });
+
+  it('draws a figure between the step cards of every workflow whose list is longer than the threshold, and in its copy', () => {
+    // Expected from a line scan of the catalogs: a list of n steps over the
+    // threshold is cut into ceil(n / threshold) parts, with a figure between
+    // each two; a shorter list has none. Core and domain pages alike.
+    const counts = allCatalogSteps();
+    const seen = { long: 0, short: 0, domain: 0 };
+    for (const dir of pageDirs('workflows').filter((d) => !RESERVED_WORKFLOW_SLUGS.includes(d))) {
+      const html = readFileSync(path.join(dist, 'workflows', dir, 'index.html'), 'utf8');
+      const md = readFileSync(path.join(dist, 'workflows', dir, 'index.md'), 'utf8');
+      const article = /<article class="doc doc--workflow" data-workflow="([^"]+)" data-catalog="([^"]+)"/.exec(html)!;
+      const id = article[1]!;
+      const n = counts.get(id)!.length;
+      const want = n > LONG_STEP_LIST ? Math.ceil(n / LONG_STEP_LIST) - 1 : 0;
+      const figs = [...html.matchAll(/<figure\b[^>]*data-fig-kind="workflow-break"[^>]*>/g)];
+      expect(figs.length, id).toBe(want);
+      expect(md.split(`**Figure: ${id}, steps `).length - 1, id).toBe(want);
+      for (const f of figs) {
+        // Some step card before the figure and the next one after it.
+        const before = [...html.slice(0, f.index).matchAll(/<li id="ref-step-(\d+)"/g)].map((m) => Number(m[1]));
+        const after = /<li id="ref-step-(\d+)"/.exec(html.slice(f.index));
+        expect(before.length, id).toBeGreaterThan(0);
+        expect(Number(after?.[1]), id).toBe(Math.max(...before) + 1);
+      }
+      if (want > 0) seen.long += 1;
+      else seen.short += 1;
+      if (article[2] === 'domain') seen.domain += 1;
+    }
+    expect(seen.long).toBeGreaterThan(0);
+    expect(seen.short).toBeGreaterThan(0);
+    expect(seen.domain).toBeGreaterThan(0);
   });
 
   it('marks each workflow table of the index as an enriched table', () => {

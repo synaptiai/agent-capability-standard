@@ -1,0 +1,31 @@
+---
+// The key under a set of step strips (F-C4, F-W5): each tile the strips
+// use, drawn as the strips draw it, with its words from stripKey().
+//
+// Props:
+// - items: StripKeyItem[], required. From stripKey().
+import { loadOntology } from '../../data/ontology';
+import { capabilitySymbol } from '../../lib/views';
+import { ROLE_GLYPH, type StripKeyItem } from '../../lib/workflow-figures';
+import PixelGlyph from '../../pixel/PixelGlyph.astro';
+
+interface Props {
+  items: StripKeyItem[];
+}
+
+const { items } = Astro.props;
+const layerOf = (id: string) => loadOntology().byId.get(id)!.layer;
+---
+<ul class="strip-key" aria-label="Key">
+  {items.map((k) => (
+    <li data-key={k.kind}>
+      <span class="step-strip step-strip--20" aria-hidden="true">
+        {k.kind === 'here' && <span class="step-strip__step step-strip__step--hit step-strip__step--here has-layer" style={`--layer: var(--layer-${layerOf(k.capability)})`}>{capabilitySymbol(k.capability)}</span>}
+        {k.kind === 'symbol' && <span class="step-strip__step step-strip__step--hit has-layer" style={`--layer: var(--layer-${layerOf(k.capability)})`}>{capabilitySymbol(k.capability)}</span>}
+        {k.kind === 'role' && <span class="step-strip__step step-strip__step--role"><PixelGlyph name={ROLE_GLYPH[k.role]!} scale={2} /></span>}
+        {k.kind === 'gate' && <span class="step-strip__step step-strip__step--plain step-strip__step--gate"></span>}
+      </span>
+      <span>{k.label}</span>
+    </li>
+  ))}
+</ul>

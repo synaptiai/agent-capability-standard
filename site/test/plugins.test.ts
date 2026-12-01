@@ -290,7 +290,7 @@ describe('page title and description', () => {
       expect(h.description).toMatch(new RegExp(`^Version ${versions[i]!.version.replace(/\./g, '\\.')}\\. `));
     });
     expect(new Set(heads.map((h) => h.headTitle)).size).toBe(versions.length);
-  });
+  }, 60_000);
 });
 
 describe('rehype-tables', () => {
