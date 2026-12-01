@@ -326,8 +326,10 @@ findings file and the PVC review, checked against the tree.
      2026-11-30 as #58 to #69, after a re-check against upstream `f462a67`
      that day; their links into this repository point at `407ff39`, and the
      folder's README and the integration guide link each issue.
-   - Open: the maintainer decides whether SA-Q05, Q08, Q15, Q17, Q18, Q19,
-     Q23, Q27, Q28 and Q30 are asked on their own.
+   - Decided (2026-11-30): SA-Q05, Q08, Q15, Q17, Q18, Q19, Q23, Q27, Q28
+     and Q30 are asked together in one clarifications issue, grouped by
+     topic, after the maintainers first respond to #58 to #69 upstream.
+     Drop from it any question their answers settle.
 2. **Release 3.0.0.**
    - Versions: `plugin.json`, `pyproject.toml` and `__version__` (0.1.0;
      the foundation design planned 0.2.0), and both `CITATION.cff` files
