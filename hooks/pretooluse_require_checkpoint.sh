@@ -1819,7 +1819,10 @@ SECRET_MEMBER_JQ='
 # (<...>, ${...}, ****, password, token, ...). The credentials option of
 # fetch holding one of its modes (a member, pair or tuple named credentials, in
 # any letter case, whose value is include, same-origin or omit, exactly) is
-# not a secret, unless it is inside another secret member.
+# not a secret, unless it is inside another secret member. In a list, a
+# string that follows an option named for a credential (--password,
+# --api-key, --db-token, in any letter case: acs_credential_flag) is a
+# value of a secret member too.
 # acs_flag_pairs: each flag of a list in the data that a string follows,
 # read with that string as one text, "<flag> <next>", for the text scan
 # (secret_lines): the flags the option rules of the scan read (-u, -U, --user,
@@ -1843,6 +1846,12 @@ def acs_scalar: (type == "string" and length >= 4 and . != "[REDACTED]") or type
 def acs_placeholder: type == "string"
   and (((.[0:1] | IN("$", "<", "{", "*", "[")) and (contains("\n") | not))
        or (ascii_downcase | IN("password", "passwd", "pwd", "pass", "secret", "token")));
+def acs_option_prefix: explode | length == 0
+  or ((.[0] | IN(45, 95) | not) and (.[-1] | IN(45, 95))
+      and all(.[]; (. >= 48 and . <= 57) or (. >= 97 and . <= 122) or . == 45 or . == 95)
+      and (. as $c | all(range(1; length); ($c[.] | IN(45, 95)) and ($c[. - 1] | IN(45, 95)) | not)));
+def acs_credential_flag: type == "string" and startswith("--") and (.[2:] | ascii_downcase | . as $s
+  | any(acs_option_names[]; . as $n | ($s | endswith($n)) and ($s[0:($s | length) - ($n | length)] | acs_option_prefix)));
 def acs_fetch($v): ascii_downcase == "credentials" and ($v | type == "string" and IN("include", "same-origin", "omit"));
 def acs_held($secret):
   if $secret and acs_scalar then (acs_placeholder | not)
@@ -1853,16 +1862,10 @@ def acs_held($secret):
             else (($pair | length) > 0 and ($k | acs_is(["value"])) and (all($pair[]; acs_fetch($v)) | not)) end)))
   elif type == "array" then
     . as $a | (($secret | not) and length == 2 and (.[0] | type == "string" and acs_name) and (.[0] | acs_fetch($a[1]) | not)) as $tuple
-    | any(to_entries[]; .key as $i | .value | acs_held($secret or ($tuple and $i == 1)))
+    | any(to_entries[]; .key as $i | .value | acs_held($secret or ($tuple and $i == 1)
+        or ($i > 0 and type == "string" and ($a[$i - 1] | acs_credential_flag))))
   else false end;
-def acs_option_prefix: explode | length == 0
-  or ((.[0] | IN(45, 95) | not) and (.[-1] | IN(45, 95))
-      and all(.[]; (. >= 48 and . <= 57) or (. >= 97 and . <= 122) or . == 45 or . == 95)
-      and (. as $c | all(range(1; length); ($c[.] | IN(45, 95)) and ($c[. - 1] | IN(45, 95)) | not)));
-def acs_flag: type == "string"
-  and (IN("-u", "-U", "--user", "--proxy-user", "-b", "--cookie")
-       or (startswith("--") and (.[2:] | ascii_downcase | . as $s
-           | any(acs_option_names[]; . as $n | ($s | endswith($n)) and ($s[0:($s | length) - ($n | length)] | acs_option_prefix)))));
+def acs_flag: type == "string" and (IN("-u", "-U", "--user", "--proxy-user", "-b", "--cookie") or acs_credential_flag);
 def acs_flag_pairs: .. | arrays | . as $a | range(0; length - 1)
   | select(($a[.] | acs_flag) and ($a[. + 1] | type == "string")) | $a[.] + " " + $a[. + 1];
 # END secret-member

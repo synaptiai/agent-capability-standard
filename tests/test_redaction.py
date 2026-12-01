@@ -891,6 +891,19 @@ def test_a_list_flag_is_read_with_the_item_after_it(flag: str) -> None:
     assert not holds_credential({"argv": [flag, "y", value]})
 
 
+@pytest.mark.parametrize("flag", list(LIST_FLAGS))
+def test_the_value_of_a_credential_option_is_secret(flag: str) -> None:
+    """The string after an option named for a credential is a secret
+    member's value (4 or more characters); a user or cookie option's is
+    read by the text rules only."""
+    option = LIST_FLAGS[flag] == "option"
+    assert holds_credential({"argv": ["x", flag, "abcd"]}) is option
+    assert not holds_credential({"argv": ["x", flag, "abc"]})
+    out, pointers = redact({"argv": ["x", flag, "abcd", "abc"]})
+    assert out["argv"][2] == ("[REDACTED]" if option else "abcd")
+    assert pointers == (["/argv/2"] if option else [])
+
+
 @pytest.mark.parametrize("item", NOT_LIST_FLAGS)
 def test_other_items_are_not_read_with_the_item_after_them(item: str) -> None:
     for value in _FLAG_VALUES.values():
@@ -901,20 +914,21 @@ def test_other_items_are_not_read_with_the_item_after_them(item: str) -> None:
 def test_the_hooks_read_the_same_list_flags() -> None:
     """hooks/secret_member.jq (acs_flag, which the persist and audit hooks
     use) takes the same items for flags as the Python and TypeScript
-    rules."""
+    rules, and the same for options named for a credential
+    (acs_credential_flag), whose next item is a secret member's value."""
     rule = (
         Path(__file__).resolve().parents[1] / "hooks" / "secret_member.jq"
     ).read_text(encoding="utf-8")
     items = [*LIST_FLAGS, *NOT_LIST_FLAGS]
     out = subprocess.run(
-        ["jq", "-c", rule + "\n[.[] | acs_flag]"],
+        ["jq", "-c", rule + "\n[.[] | [acs_flag, acs_credential_flag]]"],
         input=json.dumps(items),
         capture_output=True,
         text=True,
         check=True,
     ).stdout
     assert dict(zip(items, json.loads(out), strict=True)) == {
-        i: i in LIST_FLAGS for i in items
+        i: [i in LIST_FLAGS, LIST_FLAGS.get(i) == "option"] for i in items
     }
 
 

@@ -85,7 +85,12 @@
  * `credentials` option is the exception: a member, pair or tuple named
  * `credentials` (in any case) whose value is exactly `include`,
  * `same-origin` or `omit` is not a secret member's value, unless it is
- * inside another secret member. A secret
+ * inside another secret member. In an array (a command's arguments), a
+ * string that follows an option named for a credential (`--password`,
+ * `--api-key`, `--db-token`: the option rules' credential options, in any
+ * case) is a secret member's value too (`["mysql", "--password",
+ * "<secret>"]`); the values of the user and cookie options are read by the
+ * text rules. A secret
  * member's value is redacted whole when it is a string of four characters or
  * more or a number, and when it is an array or an object, each such string
  * and number in it is. Booleans and null are kept. Not read as a pair: one
@@ -536,6 +541,16 @@ function pairNames(value: { readonly [key: string]: Json }): string[] {
 }
 
 /**
+ * Whether an array's item `i` is a string that follows an option named for a
+ * credential (`["mysql", "--password", "<secret>"]`): a secret member's
+ * value, as the item after an option is the option's value.
+ */
+function optionValue(items: readonly Json[], i: number): boolean {
+  const option = items[i - 1];
+  return i > 0 && typeof items[i] === 'string' && typeof option === 'string' && LIST_CREDENTIAL_FLAG.test(option);
+}
+
+/**
  * Whether an array is a `[name, value]` tuple whose name is a secret
  * member's: its second element is secret, unless it is one of fetch's
  * modes under `credentials`.
@@ -793,7 +808,7 @@ export function redactJson(value: Json, secrets: readonly string[] = []): { valu
       const tuple = !secret && secretTuple(v);
       return v.map((item, i) => {
         const here = `${pointer}/${i}`;
-        const itemSecret = secret || (tuple && i === 1);
+        const itemSecret = secret || (tuple && i === 1) || optionValue(v, i);
         if (itemSecret && secretScalar(item)) {
           pointers.push(here);
           return MARKER;
@@ -1055,7 +1070,7 @@ function secretMemberValue(value: Json, secret: boolean): boolean {
   if (secret && secretScalar(value)) return !(typeof value === 'string' && PLACEHOLDER.test(value));
   if (Array.isArray(value)) {
     const tuple = !secret && secretTuple(value);
-    return value.some((v, i) => secretMemberValue(v, secret || (tuple && i === 1)));
+    return value.some((v, i) => secretMemberValue(v, secret || (tuple && i === 1) || optionValue(value, i)));
   }
   if (value !== null && typeof value === 'object') {
     const pair = secret ? [] : pairNames(value);

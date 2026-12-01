@@ -710,10 +710,12 @@ that works with v2.0.0, each linked to its entry under Upgrading.
     given as an array of arguments is refused as its text is:
     `["curl", "-u", "alice:<secret>"]` and `["curl", "-b",
     "sid=<value>"]` are refused. Redaction does not replace those values.
-    A credential option's value read this way is unquoted, so it is
-    refused when it has 12 or more characters mixing letters and digits:
-    `["mysql", "--password", "hunter2pass"]` is not refused, as the
-    command `mysql --password hunter2pass` is not.
+  - In a list, the string after an option named for a credential
+    (`--password`, `--passphrase`, `--api-key`, `--token`, `--secret`, in
+    any letter case) is a secret member's value: it is redacted, and
+    refused unless it is a placeholder, when it has 4 or more characters.
+    `["mysql", "--password", "hunter2pass"]` is redacted and refused;
+    `["mysql", "--password", "abc"]` is not.
   - A member named for credentials in the plural is a secret member:
     `passwords`, `passwds`, `passphrases`, `secrets`, `credentials` and the
     key names (`api_keys`, `secret_keys`, `access_keys`, `private_keys`,
@@ -3176,7 +3178,8 @@ that works with v2.0.0, each linked to its entry under Upgrading.
 - Redactors, refusal rule and plugin hooks: JSON data is read one string
   value or member name at a time, never as its JSON text, except that a
   list's command-line flag (`-u`, `-b`, `--password`, ...) is read with the
-  string after it; a member named in the plural for credentials
+  string after it, and the string after an option named for a credential
+  (`--password`, `--api-key`) is a secret member's value; a member named in the plural for credentials
   (`secrets`, `credentials`, `passwords`, `api_keys`; not `tokens` or
   `keys`) is a secret member, but `credentials` holding one of fetch's
   modes (`include`, `same-origin`, `omit`) is not

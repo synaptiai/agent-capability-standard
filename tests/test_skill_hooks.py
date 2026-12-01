@@ -2092,15 +2092,15 @@ class TestAuditCommandHook:
     def test_a_record_of_many_flags_is_decided_in_time(
         self, tmp_path: Path, shell: str
     ) -> None:
-        """Up to about 1 MB: a list of credential options, each read with the
-        item after it (acs_flag_pairs, with string functions), then a user
-        option whose password only that reading finds. Under 5 s where grep
+        """A list of 60,000 user options, each read with the item after it
+        (acs_flag_pairs, with string functions), then one whose password
+        only that reading finds. Under 5 s where grep
         is GNU grep; elsewhere the time grows linearly."""
         hook = command_hook("audit", "PreToolUse", "Bash")
 
         def seconds_at(n: int) -> float:
             record = json.dumps(
-                {"argv": ["--db-password"] * n + ["-u", "alice:" + "Sup3rS3cretPw"]},
+                {"argv": ["-U"] * n + ["-u", "alice:" + "Sup3rS3cretPw"]},
                 separators=(",", ":"),
             )
             command = f"printf '%s\\n' '{record}' >> .claude/audit/records.jsonl"

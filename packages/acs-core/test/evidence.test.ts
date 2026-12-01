@@ -11,7 +11,7 @@ import {
   refsIn,
   shownValue,
 } from '../src/evidence.js';
-import { holdsCredential } from '../src/redact.js';
+import { holdsCredential, redactJson } from '../src/redact.js';
 // The grounding vectors (normative for §5.20), read in place; the Rust core
 // and the Python package are held to the same file.
 import vectors from '../../../tests/conformance/grounding/check.json' with { type: 'json' };
@@ -283,6 +283,14 @@ describe('credentials a refusal recognises (§6.7)', () => {
     expect(holdsCredential({ a: [{ b: ['x', flag, value] }] })).toBe(true);
     expect(holdsCredential({ argv: [value, flag] })).toBe(false);
     expect(holdsCredential({ argv: [flag, 'y', value] })).toBe(false);
+  });
+  it.each(flags)('reads the string after %s as a secret only for a credential option', (flag, kind) => {
+    const option = kind === 'option';
+    expect(holdsCredential({ argv: ['x', flag, 'abcd'] })).toBe(option);
+    expect(holdsCredential({ argv: ['x', flag, 'abc'] })).toBe(false);
+    const { value, pointers } = redactJson({ argv: ['x', flag, 'abcd', 'abc'] });
+    expect(value).toEqual({ argv: ['x', flag, option ? '[REDACTED]' : 'abcd', 'abc'] });
+    expect(pointers).toEqual(option ? ['/argv/2'] : []);
   });
   it.each(notFlags)('does not read %j with the item after it', (item) => {
     for (const value of Object.values(flagValues)) {

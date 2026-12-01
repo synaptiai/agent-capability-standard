@@ -920,7 +920,10 @@ hooks:
             # (<...>, ${...}, ****, password, token, ...). The credentials option of
             # fetch holding one of its modes (a member, pair or tuple named credentials, in
             # any letter case, whose value is include, same-origin or omit, exactly) is
-            # not a secret, unless it is inside another secret member.
+            # not a secret, unless it is inside another secret member. In a list, a
+            # string that follows an option named for a credential (--password,
+            # --api-key, --db-token, in any letter case: acs_credential_flag) is a
+            # value of a secret member too.
             # acs_flag_pairs: each flag of a list in the data that a string follows,
             # read with that string as one text, "<flag> <next>", for the text scan
             # (secret_lines): the flags the option rules of the scan read (-u, -U, --user,
@@ -944,6 +947,12 @@ hooks:
             def acs_placeholder: type == "string"
               and (((.[0:1] | IN("$", "<", "{", "*", "[")) and (contains("\n") | not))
                    or (ascii_downcase | IN("password", "passwd", "pwd", "pass", "secret", "token")));
+            def acs_option_prefix: explode | length == 0
+              or ((.[0] | IN(45, 95) | not) and (.[-1] | IN(45, 95))
+                  and all(.[]; (. >= 48 and . <= 57) or (. >= 97 and . <= 122) or . == 45 or . == 95)
+                  and (. as $c | all(range(1; length); ($c[.] | IN(45, 95)) and ($c[. - 1] | IN(45, 95)) | not)));
+            def acs_credential_flag: type == "string" and startswith("--") and (.[2:] | ascii_downcase | . as $s
+              | any(acs_option_names[]; . as $n | ($s | endswith($n)) and ($s[0:($s | length) - ($n | length)] | acs_option_prefix)));
             def acs_fetch($v): ascii_downcase == "credentials" and ($v | type == "string" and IN("include", "same-origin", "omit"));
             def acs_held($secret):
               if $secret and acs_scalar then (acs_placeholder | not)
@@ -954,16 +963,10 @@ hooks:
                         else (($pair | length) > 0 and ($k | acs_is(["value"])) and (all($pair[]; acs_fetch($v)) | not)) end)))
               elif type == "array" then
                 . as $a | (($secret | not) and length == 2 and (.[0] | type == "string" and acs_name) and (.[0] | acs_fetch($a[1]) | not)) as $tuple
-                | any(to_entries[]; .key as $i | .value | acs_held($secret or ($tuple and $i == 1)))
+                | any(to_entries[]; .key as $i | .value | acs_held($secret or ($tuple and $i == 1)
+                    or ($i > 0 and type == "string" and ($a[$i - 1] | acs_credential_flag))))
               else false end;
-            def acs_option_prefix: explode | length == 0
-              or ((.[0] | IN(45, 95) | not) and (.[-1] | IN(45, 95))
-                  and all(.[]; (. >= 48 and . <= 57) or (. >= 97 and . <= 122) or . == 45 or . == 95)
-                  and (. as $c | all(range(1; length); ($c[.] | IN(45, 95)) and ($c[. - 1] | IN(45, 95)) | not)));
-            def acs_flag: type == "string"
-              and (IN("-u", "-U", "--user", "--proxy-user", "-b", "--cookie")
-                   or (startswith("--") and (.[2:] | ascii_downcase | . as $s
-                       | any(acs_option_names[]; . as $n | ($s | endswith($n)) and ($s[0:($s | length) - ($n | length)] | acs_option_prefix)))));
+            def acs_flag: type == "string" and (IN("-u", "-U", "--user", "--proxy-user", "-b", "--cookie") or acs_credential_flag);
             def acs_flag_pairs: .. | arrays | . as $a | range(0; length - 1)
               | select(($a[.] | acs_flag) and ($a[. + 1] | type == "string")) | $a[.] + " " + $a[. + 1];
             # END secret-member
@@ -1354,7 +1357,7 @@ Apply the following verification patterns:
 - Redact sensitive information (credentials, PII) from audit output
 - Store audit records append-only: only ever append to `"${CLAUDE_PROJECT_DIR:-.}/.claude/audit/records.jsonl"`; never edit or delete earlier lines, and never write to the hook-maintained `.claude/audit.log` (the plugin's PostToolUse and PostToolUseFailure hooks keep it as an HMAC-chained log of every tool call, checked by `tools/verify_audit_log.py`, and a foreign line would break the chain)
 - Only step 6's append writes the records file. Any other Bash command that names the records file, `.claude` or the audit directory (or runs there, or holds a glob that may match the file) only reads: the skill's hook refuses one that redirects output to a file, runs a program but `cat`, `echo`, `printf`, `jq`, `ls`, `head`, `tail`, `wc`, `grep`, `cut`, `tr`, `base64`, `sha256sum`, `shasum`, `md5sum`, `date`, `hostname`, `sleep`, `test`, `true`, `false`, `pwd`, `cd`, `stat`, `basename`, `dirname`, `mkdir`, `openssl dgst` and the `mv` that moves the file aside, or substitutes a command (`$(...)`); so compute the HMAC in a command of its own, and write values literally. An Edit or a Write of the file is refused too
-- No credential in a record (STANDARD v1.2 §6.7): the skill's PreToolUse command hook blocks an append whose line holds what looks like one, in a string value or a member name (each read on its own, with its JSON escapes resolved; a list's command-line flag such as `-u` or `--password` is read with the string after it), or any value but a placeholder (`<ref>`) under a member named for a credential (`"password": "hunter2"`, `"token": 4111111111111111`) (`F504 CONSTRAINT_VIOLATED:`, §5.18.10); rewrite the line to cite the value by reference or digest, then append again
+- No credential in a record (STANDARD v1.2 §6.7): the skill's PreToolUse command hook blocks an append whose line holds what looks like one, in a string value or a member name (each read on its own, with its JSON escapes resolved; a list's command-line flag such as `-u` or `--password` is read with the string after it), or any value but a placeholder (`<ref>`) under a member named for a credential (`"password": "hunter2"`, `"token": 4111111111111111`) or after an option named for a credential in a list (`["mysql","--password","hunter2pass"]`) (`F504 CONSTRAINT_VIOLATED:`, §5.18.10); rewrite the line to cite the value by reference or digest, then append again
 - A literal record (§5.18.10): the hook reads the record only in step 6's form, one JSON object on one line with no single quote, and refuses (F504) any other command naming the records file that holds `$` (but in `${CLAUDE_PROJECT_DIR:-.}`), a backtick, `\`, `<` or `>`, which could build its text when the command runs. Compute the HMAC, and a moved-aside file's time, in commands of their own, then write them literally
 
 ## Composition Patterns

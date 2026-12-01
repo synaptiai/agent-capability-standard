@@ -113,7 +113,12 @@ two-element list whose first is one (``[["Authorization", "Basic ..."]]``).
 fetch's ``credentials`` option is the exception: a member, pair or tuple
 named ``credentials`` (in any case) whose value is exactly ``include``,
 ``same-origin`` or ``omit`` is not a secret member's value, unless it is
-inside another secret member.
+inside another secret member. In a list (a command's arguments), a string
+that follows an option named for a credential (``--password``,
+``--api-key``, ``--db-token``: the option rules' credential options, in any
+case) is a secret member's value too (``["mysql", "--password",
+"<secret>"]``); the values of the user and cookie options are read by the
+text rules.
 A secret member's value is redacted whole when it is a string of 4 or more
 characters or a number, and when it is a list or an object, each such
 string and number in it is (a header's list of values, a ``{"value": ...}``
@@ -789,6 +794,18 @@ _LIST_FLAG = re.compile(
 _LIST_CREDENTIAL_FLAG = re.compile(_CREDENTIAL_LONG, re.ASCII | re.IGNORECASE)
 
 
+def _option_value(items: Sequence[Any], i: int) -> bool:
+    """Whether a list's item ``i`` is a string that follows an option named
+    for a credential (``["mysql", "--password", "<secret>"]``): a secret
+    member's value, as the item after an option is the option's value."""
+    return (
+        i > 0
+        and isinstance(items[i], str)
+        and isinstance(items[i - 1], str)
+        and bool(_LIST_CREDENTIAL_FLAG.fullmatch(items[i - 1]))
+    )
+
+
 def _list_flag(value: Any) -> bool:
     """Whether a list's item is a flag of the option rules, whole."""
     return isinstance(value, str) and bool(
@@ -947,7 +964,9 @@ def _secret_member_value(value: Any, secret: bool = False) -> bool:
     if isinstance(value, (list, tuple)):
         tuple_ = not secret and _secret_tuple(value)
         return any(
-            _secret_member_value(v, secret or (tuple_ and i == 1))
+            _secret_member_value(
+                v, secret or (tuple_ and i == 1) or _option_value(value, i)
+            )
             for i, v in enumerate(value)
         )
     return False
@@ -1314,7 +1333,7 @@ class Redactor:
             items = []
             for i, v in enumerate(value):
                 here = f"{pointer}/{i}"
-                item_secret = secret or (tuple_ and i == 1)
+                item_secret = secret or (tuple_ and i == 1) or _option_value(value, i)
                 if item_secret and _secret_scalar(v):
                     items.append(MARKER)
                     pointers.append(here)

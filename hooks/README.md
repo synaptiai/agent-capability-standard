@@ -342,8 +342,9 @@ keeps the hook's tool list and read-only list subsets of the mapper's and its
   (or for credentials: `secrets`, `api_keys`, but not `tokens` or `keys`;
   nor `credentials` holding one of fetch's modes, `include`, `same-origin`
   or `omit`), the value of a `{"name": "Authorization", "value": ...}`
-  pair, or the second of a `["Cookie", ...]` tuple. A test keeps the
-  hook's verdict the adapter's on the credential vectors and on data forms.
+  pair, the second of a `["Cookie", ...]` tuple, or a list's string after
+  an option named for a credential (`["mysql", "--password", "..."]`). A
+  test keeps the hook's verdict the adapter's on the credential vectors and on data forms.
   The credentials the plugin holds itself are refused too: `AUDIT_HMAC_KEY`'s
   value, and the project's checkpoint key, read from
   `<git dir>/acs/checkpoints/key` where git names the project's git
@@ -2039,7 +2040,10 @@ other than bare `token` and `key` (`passwords`, `secrets`, `credentials`,
 `api_keys`, `private_keys`; not `tokens`, `max_tokens` or `keys`). A
 member, pair or tuple named `credentials` (in any letter case) whose value
 is exactly `include`, `same-origin` or `omit` (fetch's `credentials`
-option) is not a secret, unless it is inside another secret member. The
+option) is not a secret, unless it is inside another secret member. In a
+list, the string after an option named for a credential (`--password`,
+`--api-key`, `--token`, in any letter case: `acs_credential_flag`) is a
+secret member's value too, as in the SDK. The
 pre-tool-use hook applies it to what a persist tool stores, the audit hook
 to the record an append writes (`{"password":"hunter2"}`, which the text
 scan, needing a long or quoted value, does not see), each refusing with
