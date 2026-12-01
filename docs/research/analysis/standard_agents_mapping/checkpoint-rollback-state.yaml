@@ -58,6 +58,12 @@ changes_in_1_2_0:
   sections: '§6.3, §4.4.1'
   effect: '`retention_policy` applies to the store the records are written to, `audit.retention` is a
     duration, and checkpoint retention is separate from validity.'
+- row: state-18
+  sections: '§2, §5.18.3, §10.4'
+  effect: 'A tool that runs code its arguments supply through `runCode` is a shell-like tool: each call
+    is classified at the tool''s worst case (the `execute` or `mutate` this row gives it) unless the
+    layer''s statement declares an operating-system boundary for the tool and the layer verifies it for
+    the call, and the statement names the tool''s boundary or none.'
 - row: state-19
   sections: '§6.4, §4.4.1'
   effect: 'Audit records are specified, the status `cancelled` is added, and a rollback never restores

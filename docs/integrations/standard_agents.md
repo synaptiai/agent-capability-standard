@@ -9,8 +9,8 @@ have to change for the combination to be complete.
 
 | Standard | Compared here |
 |---|---|
-| Agent Capability Standard (ACS) | [Standard 1.1.0](../../spec/STANDARD-v1.1.0.md), ontology 2.1.0, for the mapping, checked against [Standard 1.2.0](../../spec/STANDARD-v1.2.0.md), ontology 2.2.0, on 27 November 2026. The binding implements Standard 1.2.0, ontology 2.2.0 |
-| Standard Agent Specification (SA) | 0.2.0, [`standardagents/spec`](https://github.com/standardagents/spec) at commit `faccc8b` (12 November 2026), and the published `@standardagents/spec` 0.45.10 types; checked again at commit `f462a67` and 0.45.13 on 27 November 2026, with no change to the text |
+| Agent Capability Standard (ACS) | [Standard 1.1.0](../../spec/STANDARD-v1.1.0.md), ontology 2.1.0, for the mapping, checked against [Standard 1.2.0](../../spec/STANDARD-v1.2.0.md), ontology 2.2.0, at commit `541b076` on 1 December 2026. The binding implements Standard 1.2.0, ontology 2.2.0 |
+| Standard Agent Specification (SA) | 0.2.0, [`standardagents/spec`](https://github.com/standardagents/spec) at commit `faccc8b` (12 November 2026), and the published `@standardagents/spec` 0.45.10 types, for the mapping; checked again at commit `f462a67` and 0.45.13 on 27 November 2026, with no change to the text. The binding compiles against 0.45.13 |
 
 The mapping's rows were made against Standard 1.1.0 and are kept as that
 record; their citations are 1.1.0's. Each concern file of the mapping lists
@@ -224,13 +224,13 @@ with only Standard 1.1.0 links holds under 1.2.0 as it reads.
 | Workflow catalogs and domain profiles | Nothing comparable; configuration is `env` | ACS only | Shipped as data files; nothing in SA reads them |
 | Conformance levels L1 to L4, for validators ([§10](../../spec/STANDARD-v1.1.0.md#10-conformance); 1.2.0: [§10.4](../../spec/STANDARD-v1.2.0.md#104-safety-layer-conformance), [§10.5](../../spec/STANDARD-v1.2.0.md#105-executor-conformance)) | Requirement lists per page and a runtime summary; no public test suite was found | Fits | SA has no conformance class for a grounded agent. ACS 1.2.0 adds class SL for safety layers, which the binding claims, and class EX for executors |
 | Diagnostics: `code`, `name`, `severity`, `message`, `location` ([§9.8](../../spec/STANDARD-v1.1.0.md#98-diagnostic-format); 1.2.0: [§9.8](../../spec/STANDARD-v1.2.0.md#98-diagnostic-format)) | Definition issues: `code`, `severity`, `message`, `path` | Partial | Close enough to convert; SA's codes are listed only in the published types |
-| Semantic versioning, a version declared in each document ([§11](../../spec/STANDARD-v1.1.0.md#11-versioning-and-compatibility)) | Versioned folders: older versions are frozen, the current one (0.2.0) is still edited. The types package is at 0.45.13 for specification 0.2.0; the binding pins 0.45.10 | Partial | A binding pins both: the specification version and the types version |
+| Semantic versioning, a version declared in each document ([§11](../../spec/STANDARD-v1.1.0.md#11-versioning-and-compatibility)) | Versioned folders: older versions are frozen, the current one (0.2.0) is still edited. The types package is at 0.45.13 for specification 0.2.0, and the binding pins it | Partial | A binding pins both: the specification version and the types version |
 | RFCs ([Governance](../../spec/GOVERNANCE.md)) | "A conversation or a pull request is enough to propose a change" | Partial | Proposals to SA go as issues |
 
 ### What needs no mapping
 
-Models, providers, prompts, context assembly, threads, the client API, the
-file system and code execution have no ACS counterpart. A grounded agent uses
+Models, providers, prompts, context assembly, threads, the client API and
+the file system have no ACS counterpart. A grounded agent uses
 them as Standard Agents defines them. There is one point of contact: ACS asks
 a host to attest a delegate's `model_family`
 ([§5.15](../../spec/STANDARD-v1.1.0.md#515-delegation)), and SA reports no
@@ -382,7 +382,7 @@ works it out.
 | REASON | `plan`, `decompose`, `critique`, `explain` | Prompt tools. Every capability in the layer is low risk, so no flag needs enforcing |
 | MODEL | `state`, `transition`, `attribute`, `ground`, `simulate` | The world model is data the agent keeps in thread files or values, one version per change. `ground` is a function tool that resolves the cited records and asks `state.decide()` whether they support the claim |
 | SYNTHESIZE | `generate`, `transform`, `integrate` | A model step that must call one output tool whose arguments mirror the capability's output. The tool checks that each anchor resolves |
-| EXECUTE | `execute`, `mutate`, `send` | Grounded function tools, behind approval and, for `mutate` and `send`, a checkpoint. `execute` can run on `state.runCode` where the runtime has it. A `send` scheduled as an effect can still be cancelled before it goes out |
+| EXECUTE | `execute`, `mutate`, `send` | Grounded function tools, behind approval and, for `mutate` and `send`, a checkpoint. `execute` can run on `state.runCode` where the runtime has it; a tool that runs code its arguments supply is a shell-like tool ([§5.18.3](../../spec/STANDARD-v1.2.0.md#5183-classification)), and since the binding applies no classifier and declares no operating-system boundary, each of its calls is checked at the tool's worst case, the capability it is defined with. A `send` scheduled as an effect can still be cancelled before it goes out |
 | VERIFY | `verify`, `checkpoint`, `rollback`, `constrain`, `audit` | Grounded function tools. A quorum on `constrain` is counted by code, from one child per reviewer. `audit` is a tool, backed by the audit hook |
 | REMEMBER | `persist`, `recall` | Function tools over `setValue` and `getValue`, under a key prefix of their own, with expiry checked on read |
 | COORDINATE | `delegate`, `synchronize`, `invoke`, `inquire` | `delegate` is the injected `subagent_create`, or a grounded tool that creates the child. `synchronize` is code over several children. `invoke` is a nested ACS workflow and stays inside the executor; a prompt tool is classified by what it does. `inquire` is a tool whose questions the model then puts to the person |
@@ -942,7 +942,7 @@ parent the model's text for an action that never ran. Bind a
 | A nested call is covered by its composite's approval and checkpoint only when the composite's own code made it while it ran, with those arguments, in that execution, and only as far as the composite's call held them. A call to a tool the composite does not list, or through its state after it returned, is refused, as is a call it queues to a tool that would not check itself. A nested call of a plain tool runs only under a name `registerTools` registered as that tool, and is checked, its output included, as a grounded tool's call is | Tokens live in the memory of the JavaScript realm that runs the composite. A tool invoked in another realm finds none and is checked as a call of its own, without the rules of the composite's profiles. One invoked in a new execution, or with arguments the runtime changed (a default, a key stripped), takes no token either and asks its own approval and checkpoint, which can refuse a call the composite needed; the destination policies and output rules of the composites with a pending invocation of the tool still apply to it. Other code that calls a listed tool with exactly the pending arguments, at the same moment, can take that invocation's one covered call. `registerTools` is the deployment's statement of the runtime's registry, which the binding cannot read: with no destination policy in force (the layer's, nor one of the profiles given to the composite, to a composite enclosing it, or to the listed tool or a tool it invokes), a tool defined with plain `defineTool` that the runtime runs under a name a composite lists for a grounded tool, and that `registerTools` does not name, runs as a plain tool's call |
 | Two calls never both pass on one checkpoint or one approval: one thread's checks run one at a time in a realm (`serial.ts`), and the runtime runs a thread's tool calls in order | Across realms nothing serialises the checks; the binding relies on the runtime running one execution of a thread at a time, and refuses a call outside an execution that needs a checkpoint or an approval |
 
-The example has been type-checked against `@standardagents/spec` 0.45.10 and
+The example has been type-checked against `@standardagents/spec` 0.45.13 and
 its rules are tested against an in-memory `ThreadState`. It has not been run
 in a Standard Agents runtime.
 
@@ -1250,8 +1250,9 @@ Three things a consumer of such a package cannot yet do:
   Nothing in either standard says what it means for an agent, or a runtime,
   to be grounded.
 - **Rely on a version pair.** The specification is 0.2.0; the types package
-  that an agent compiles against is at 0.45.13, the binding pins 0.45.10, and
-  both declare `SPEC_VERSION = "0.2.0"`. The two version independently, and the types
+  that an agent compiles against is at 0.45.13, which the binding pins. Both
+  0.45.13 and 0.45.10, the version the mapping cites, declare
+  `SPEC_VERSION = "0.2.0"`. The two version independently, and the types
   contain members the 0.2.0 text does not define. A binding has to pin both.
 
 ## Changes proposed to the Standard Agent Specification
@@ -1350,7 +1351,12 @@ workflow valid under 1.1.0 validates and runs as before.
    declared flags, ontology version, the tools a composite invokes) and the
    rules for an unbound tool, a tool that performs several capabilities, a
    tool whose capability depends on its arguments and a tool that only
-   signals the host.
+   signals the host. Under
+   [RFC-0011](../../spec/RFC-0011-shell-like-tools-and-os-boundary.md), a
+   call of a shell-like tool, one that runs a program its arguments supply,
+   is classified below the tool's worst case only under an operating-system
+   boundary the layer declares and verifies for that call
+   ([§5.18.3](../../spec/STANDARD-v1.2.0.md#5183-classification)).
 3. **One evidence anchor item** (RFC-0008). `evidence_anchors` had no item
    schema, and the schemas and the Python SDK used three different
    vocabularies of anchor kinds. Standard 1.2.0 has one evidence anchor
@@ -1425,8 +1431,10 @@ continued instead of restarted.
   and the Python SDK.
 - **Standard 1.2.0.** The rows were not redone for 1.2.0. Its Appendix D,
   which lists every change from 1.1.0 by RFC, was walked against
-  each concern. The concern files list 230 of the 319 rows as changed by a
-  1.2.0 section, each with the section and the effect. The Standard Agents
+  each concern, D.1 to D.10 at commit `541b076` on 1 December 2026. The
+  concern files list 231 of the 319 rows as changed by a 1.2.0 section, each
+  with the section and the effect; an effect that names RFC-0013 is a Draft
+  amendment, which binds once that RFC is Accepted. The Standard Agents
   side was checked again at commit `f462a67`: no file under `content/`
   changed, and the quoted passages of the types are unchanged in 0.45.13.
   The two findings files are kept as the same record: their references cite

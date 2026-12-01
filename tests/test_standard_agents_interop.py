@@ -130,6 +130,20 @@ def test_pinned_acs_versions_are_those_the_binding_implements(
         assert tuple(map(int, made.split("."))) <= tuple(map(int, pinned.split(".")))
 
 
+def test_the_document_names_the_types_the_binding_compiles_against(
+    mapping: dict[str, Any],
+) -> None:
+    """The integration document states the `@standardagents/spec` version the
+    example is type-checked against; it is the version the binding's
+    package.json pins, which can differ from the version the rows cite."""
+    package = json.loads((ROOT / "examples" / "standard_agents" / "package.json").read_text("utf-8"))
+    pinned = package["dependencies"]["@standardagents/spec"]
+    assert re.fullmatch(r"\d+\.\d+\.\d+", pinned), "the binding pins an exact version"
+    text = (ROOT / mapping["meta"]["document"]).read_text("utf-8")
+    stated = re.findall(r"type-checked against `@standardagents/spec`\s+(\d+\.\d+\.\d+)", text)
+    assert stated == [pinned]
+
+
 def test_the_cited_versions_are_accepted(mapping: dict[str, Any]) -> None:
     """Standard v1.2 §11.6: the mapping's cited Standard and ontology pass the
     consumer check against the current ontology (it has no loader outside
