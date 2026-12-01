@@ -2576,7 +2576,10 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   strict validation with and without its profile. Audio quality assessment
   grounds its detected artifacts and disposition in the measured signal and
   keeps the result with its grounded flag. The two generation workflows
-  check the image with `constrain` and release it with a `send` step to a
+  check the prompt against the style guide with `constrain` first; when it
+  fails, nothing is generated, kept or released, and the `audit` step,
+  which always runs, records the check and its violations. They check the
+  image with `constrain` and release it with a `send` step to a
   destination given as a workflow input, after its own checkpoint; under
   the profile a person approves the release, and a `verify` step then
   checks the delivery. The audio profile does not list

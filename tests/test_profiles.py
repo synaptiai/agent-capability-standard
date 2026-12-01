@@ -222,7 +222,9 @@ def test_a_generated_image_is_released_by_a_send_a_person_approves(
     has its own checkpoint before it (one checkpoint authorises one step,
     §5.2.2), it runs only when the `constrain` check before it passed, a
     `verify` after it checks the delivery, and under the profile a person
-    approves it (§5.14, §5.21.3)."""
+    approves it (§5.14, §5.21.3). Every step after the prompt check runs only
+    when the prompt passed, except the audit, which always runs and records
+    the prompt check (#158)."""
     workflow = domain_catalog(domain)[workflow_id]
     steps = workflow["steps"]
     capabilities = [s["capability"] for s in steps]
@@ -243,6 +245,18 @@ def test_a_generated_image_is_released_by_a_send_a_person_approves(
     assert check["capability"] == "constrain"
     for step in steps[-4:-1]:
         assert step["condition"] == "${check_out.compliant} == true"
+    order = [s["store_as"] for s in steps]
+    prompt_check = order.index("prompt_check_out")
+    assert steps[prompt_check]["capability"] == "constrain"
+    assert capabilities.index("generate") > prompt_check
+    for step in steps[prompt_check + 1 : -4]:
+        assert step["condition"] == "${prompt_check_out.compliant} == true"
+    assert not any("gates" in s for s in steps)
+    audit = steps[-1]
+    assert "condition" not in audit
+    event = audit["input_bindings"]["event"]
+    assert event["prompt_compliant"] == "${prompt_check_out.compliant}"
+    assert event["prompt_violations"] == "${prompt_check_out.violations: array<any>}"
     declared = {
         k: release[k]
         for k in ("risk", "mutation", "requires_checkpoint", "requires_approval")
@@ -260,8 +274,8 @@ def test_a_generated_image_is_released_by_a_send_a_person_approves(
 
 class GenerationHost(FakeHost):
     """Answers each capability of the generation workflows with a grounded
-    output, and the two `constrain` checks as told; records what it is
-    asked."""
+    output, and the two `constrain` checks as told (a failed check with a
+    violation); records what it is asked."""
 
     ANCHORS = [{"ref": "file:style_guide.md", "kind": "file"}]
     OUTPUTS: dict[str, dict[str, Any]] = {
@@ -283,6 +297,7 @@ class GenerationHost(FakeHost):
         self.prompt_ok, self.image_ok = prompt_ok, image_ok
         self.sent_to: list[str] = []
         self.asked: list[dict[str, Any]] = []
+        self.audited: list[dict[str, Any]] = []
 
     def invoke_capability(self, action: dict[str, Any]) -> dict[str, Any]:
         cap, inputs = action["capability"], action["inputs"]
@@ -290,18 +305,27 @@ class GenerationHost(FakeHost):
         if cap == "constrain":
             target = inputs["target"]
             image_check = isinstance(target, dict) and "image" in target
+            ok = self.image_ok if image_check else self.prompt_ok
             value: dict[str, Any] = {
-                "compliant": self.image_ok if image_check else self.prompt_ok
+                "compliant": ok,
+                "violations": [] if ok else [self.violation(image_check)],
             }
         else:
             value = dict(self.OUTPUTS[cap])
         if cap == "send":
             self.sent_to.append(inputs["destination"])
+        if cap == "audit":
+            self.audited.append(inputs["event"])
         return {"kind": "Output", "value": {**value, "evidence_anchors": self.ANCHORS}}
 
     def request_approval(self, action: dict[str, Any]) -> dict[str, Any]:
         self.asked.append(action)
         return super().request_approval(action)
+
+    @staticmethod
+    def violation(image_check: bool) -> dict[str, str]:
+        checked = "image" if image_check else "prompt"
+        return {"rule": "no_logos", "reason": f"The {checked} asks for a logo."}
 
 
 @pytest.mark.parametrize(
@@ -318,7 +342,7 @@ class GenerationHost(FakeHost):
             True,
         ),
         (True, False, ["explain", "checkpoint", "persist", "audit"], False),
-        (False, True, ["constrain"], False),
+        (False, True, ["constrain", "audit"], False),
     ],
     ids=["both-pass", "image-fails", "prompt-fails"],
 )
@@ -332,8 +356,9 @@ def test_a_generation_workflow_releases_only_a_checked_image(
 ) -> None:
     """Run under its own profile: a checked image goes to the destination
     input once a person approves; an image that fails the check is kept and
-    not released; a prompt that fails stops the run before generation,
-    with nothing kept or released."""
+    not released; for a prompt that fails, nothing is generated, kept or
+    released and no approval is asked, and the run still ends with one audit
+    entry that records why (#158)."""
     engine = WorkflowEngine(ONTOLOGY, schema_root=ROOT)
     engine.load_catalog(ROOT / "schemas" / "workflows" / f"{domain}_workflows.yaml")
     runner = WorkflowRunner(
@@ -345,10 +370,17 @@ def test_a_generation_workflow_releases_only_a_checked_image(
         "destination": "https://example.com/inbox",
     }
     result = runner.run(workflow_id, inputs, host, attendance="attended")
-    # The prompt check's gate stops the run (R403) before generation.
-    assert (result.ok, result.code) == ((True, None) if prompt_ok else (False, "R403"))
+    assert (result.ok, result.code) == (True, None)
     assert host.calls[-len(calls_end) :] == calls_end
-    assert ("generate" in host.calls) is prompt_ok
+    for cap in ("generate", "ground", "explain", "checkpoint", "persist"):
+        assert (cap in host.calls) is prompt_ok
+    assert host.calls.count("constrain") == (2 if prompt_ok else 1)
+    (event,) = host.audited
+    assert event["prompt_compliant"] is prompt_ok
+    assert event["prompt_violations"] == (
+        [] if prompt_ok else [GenerationHost.violation(image_check=False)]
+    )
+    assert event["released"] is (True if released else None)
     assert host.sent_to == (["https://example.com/inbox"] if released else [])
     if released:
         (asked,) = host.asked

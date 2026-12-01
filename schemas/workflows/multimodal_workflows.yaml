@@ -336,19 +336,23 @@ text_to_image_generation:
   profile: schemas/profiles/multimodal.yaml
   description: |
     Loads the generation constraints and style guide, analyses the prompt
-    for its intent and checks it against the style guide's content rules; a
-    prompt that fails stops the run before anything is generated. It
+    for its intent and checks it against the style guide's content rules.
+    Every later step except the audit runs only when the prompt passed: for
+    a prompt that fails, nothing is generated, kept or released. It
     generates the image, detects where the image and the prompt do not
     align, anchors the image to the prompt and checks it against the
     constraints. It keeps the image with its provenance and review status
     whether or not that check passed. Only an image that passed is released:
     a send step to the destination given as a workflow input, with a
-    checkpoint before it and a person's approval.
+    checkpoint before it and a person's approval. The audit step always
+    runs: it records whether the prompt passed and the prompt check's
+    violations, then the generation, review and release.
   success:
     - Prompt analysed and checked against the style guide before generation
     - Image generated, its alignment with the prompt detected and the image anchored to the prompt
     - Image kept with its alignment, provenance and review status
     - Checked image released only to the given destination, after a person approves
+    - Prompt check recorded in the audit trail, with the reasons when it fails
     - Generation, review and release recorded in the audit trail
   steps:
     - capability: retrieve
@@ -393,10 +397,7 @@ text_to_image_generation:
       risk: low
       mutation: false
       store_as: image_out
-      gates:
-        - when: ${prompt_check_out.compliant} != true
-          action: stop
-          message: The prompt did not pass the style guide check; nothing is generated or released.
+      condition: ${prompt_check_out.compliant} == true
       input_bindings:
         specification: ${request.prompt}
         constraints: "${guide_out.data: object}"
@@ -408,6 +409,7 @@ text_to_image_generation:
       risk: low
       mutation: false
       store_as: alignment_out
+      condition: ${prompt_check_out.compliant} == true
       input_bindings:
         data: "${image_out.content: object}"
         pattern:
@@ -420,6 +422,7 @@ text_to_image_generation:
       risk: low
       mutation: false
       store_as: grounded_out
+      condition: ${prompt_check_out.compliant} == true
       input_bindings:
         claim: "The generated image shows what the prompt of request ${request.request_id} asks for"
         sources:
@@ -434,6 +437,7 @@ text_to_image_generation:
       risk: low
       mutation: false
       store_as: check_out
+      condition: ${prompt_check_out.compliant} == true
       input_bindings:
         target:
           image: "${image_out.content: object}"
@@ -451,6 +455,7 @@ text_to_image_generation:
       risk: low
       mutation: false
       store_as: report_out
+      condition: ${prompt_check_out.compliant} == true
       input_bindings:
         conclusion:
           prompt: ${request.prompt}
@@ -465,6 +470,7 @@ text_to_image_generation:
       risk: low
       mutation: true
       store_as: keep_checkpoint_out
+      condition: ${prompt_check_out.compliant} == true
       input_bindings:
         scope: generation_result
         label: "T2I-${request.request_id}"
@@ -475,6 +481,7 @@ text_to_image_generation:
       mutation: true
       requires_checkpoint: true
       store_as: result_out
+      condition: ${prompt_check_out.compliant} == true
       input_bindings:
         data:
           request_id: ${request.request_id}
@@ -527,7 +534,7 @@ text_to_image_generation:
         strict: true
 
     - capability: audit
-      purpose: Record the generation, the review and the release.
+      purpose: Record the prompt check, and the generation, the review and the release when the prompt passed.
       risk: low
       mutation: true
       store_as: audit_out
@@ -535,6 +542,8 @@ text_to_image_generation:
         event:
           type: text_to_image_generation
           request_id: ${request.request_id}
+          prompt_compliant: ${prompt_check_out.compliant}
+          prompt_violations: "${prompt_check_out.violations: array<any>}"
           misaligned: "${alignment_out.matches: array<object>}"
           grounded: ${grounded_out.grounded}
           compliant: ${check_out.compliant}
