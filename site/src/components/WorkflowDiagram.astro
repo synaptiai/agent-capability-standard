@@ -6,20 +6,42 @@
 // group sit in one box. A key above the rail says what a dashed, indented
 // card (a step with gates or a condition) means, and lists those steps.
 // Each card is closed; a button (shown only with JavaScript) opens or closes
-// them all, and following a link to a step opens its card.
+// them all, and following a link to a step opens its card. A long list is
+// cut into parts (stepBreaks()), each its own <ol>, with a figure (F-W5)
+// between each two.
+//
+// Props:
+// - workflow: Workflow, required.
+// - breaks: StepBreak[], default none. From stepBreaks().
+// - n: number. The number of the first break figure on the page; needed
+//   with breaks.
+// Imported before the components, so this sheet loads before the layout's
+// sheets, which win where a rule here has the same specificity.
+import '../styles/figures-workflow-page.css';
 import type { Workflow } from '../data/workflows';
 import { diagramRuns, diagramSteps } from '../lib/views';
+import type { StepBreak } from '../lib/workflow-figures';
 import PixelGlyph from '../pixel/PixelGlyph.astro';
+import StepListBreak from './fig/StepListBreak.astro';
 import WorkflowStep from './WorkflowStep.astro';
-import '../styles/figures-workflow-page.css';
 
 interface Props {
   workflow: Workflow;
+  breaks?: StepBreak[];
+  n?: number;
 }
 
-const { workflow } = Astro.props;
+const { workflow, breaks = [], n = 0 } = Astro.props;
+if (breaks.length > 0 && n < 1) throw new Error(`WorkflowDiagram ${workflow.id}: breaks need the figure number n`);
 const steps = diagramSteps(workflow);
 const runs = diagramRuns(steps);
+// The runs of each part: a part ends at the step a break follows.
+const ends = [...breaks.map((b) => b.after), Infinity];
+const parts = ends.map((end, i) => {
+  const start = i === 0 ? 0 : ends[i - 1]!;
+  const own = runs.filter((r) => r.steps[0]!.step.index > start && r.steps.at(-1)!.step.index <= end);
+  return { runs: own, first: own[0]!.steps[0]!.step.index, last: own.at(-1)!.steps.at(-1)!.step.index };
+});
 const branches = steps.filter((d) => d.branch).map((d) => d.step.index);
 ---
 <div class="wf-intro">
@@ -31,8 +53,12 @@ const branches = steps.filter((d) => d.branch).map((d) => d.step.index);
   )}
   <p class="wf-toggle"><button type="button" class="btn btn--quiet" data-wf-toggle data-open="false">Open every step</button></p>
 </div>
-<ol class="wf" aria-label={`Steps of ${workflow.id}`} data-workflow={workflow.id}>
-  {runs.map((run) =>
+<div class="wf-parts">
+{parts.map((part, pi) => (
+<>
+{pi > 0 && <StepListBreak wf={workflow} b={breaks[pi - 1]!} n={n + pi - 1} />}
+<ol class="wf" aria-label={parts.length === 1 ? `Steps of ${workflow.id}` : `Steps ${part.first} to ${part.last} of ${workflow.id}`} data-workflow={workflow.id}>
+  {part.runs.map((run) =>
     run.group === null ? (
       run.steps.map((d) => <WorkflowStep workflow={workflow} d={d} open={d === steps[0]} />)
     ) : (
@@ -48,6 +74,9 @@ const branches = steps.filter((d) => d.branch).map((d) => d.step.index);
     ),
   )}
 </ol>
+</>
+))}
+</div>
 
 <script>
   // Open the card of the step a link points at (the step map, the data-flow

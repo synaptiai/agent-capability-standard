@@ -3135,6 +3135,15 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   now 54% and its confabulation rate 40% (#163). `mutation_recovery`
   restores through `CheckpointTracker.restore_checkpoint` with a
   `FileSnapshotStore` and checks the restore it returns (#167).
+- Documentation site: a workflow page whose step list has more than 13
+  steps cuts the list into parts of about equal length and draws a figure
+  between each two parts. The figure shows the steps above it and the
+  steps below it as step strips, and its caption names the steps in each
+  part that save a checkpoint, make the change, check a result or roll
+  back. The page's Markdown copy has the same figure as a list. Of the
+  current catalogs, this applies to `digital_twin_sync_loop` (21 steps):
+  its 21 step cards made a run of 1767px without a figure at 1440px wide,
+  and the two parts now make runs of about 1210px and 600px (#157).
 
 ### Fixed
 - **Plugin hooks on macOS (#134).** CI now also runs the tests on macOS, with `/bin/bash` 3.2 and with Homebrew's bash. Fixed:
