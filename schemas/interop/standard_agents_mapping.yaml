@@ -36,7 +36,7 @@ meta:
   # The versions these conventions were checked against: the Standard and
   # ontology the binding implements. The rows were made against 1.1.0 / 2.1.0
   # and are kept as that record; each concern file lists the rows a 1.2.0
-  # section changes (`changes_in_1_2_0`, checked 2026-11-27; the analysis
+  # section changes (`changes_in_1_2_0`, checked 2026-12-01; the analysis
   # index says so). A new version is checked against the rulings first, then
   # recorded here. For 1.2.0 / 2.2.0: no flag, edge or required field
   # changed, and §5.14 and §5.17 keep their numbers.

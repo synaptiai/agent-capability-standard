@@ -409,6 +409,29 @@
     color: var(--ink);
   }
 
+  /* The key under the strips: each tile the strips use, drawn the same way. */
+  .strip-key {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2) var(--space-4);
+    margin: var(--space-4) 0 0;
+    padding: 0;
+    list-style: none;
+    font-size: 14px;
+    color: var(--ink-2);
+  }
+
+  .strip-key li {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  /* Room round the tile for the ring and, below it, the gate bar. */
+  .strip-key .step-strip {
+    padding: 3px 3px 6px;
+  }
+
   /* ---------- pixel bar ---------- */
 
   .pixel-bar {

@@ -22,8 +22,8 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@standardagents/openrouter": "0.45.10",
-    "@standardagents/spec": "0.45.10",
+    "@standardagents/openrouter": "0.45.13",
+    "@standardagents/spec": "0.45.13",
     "@synaptiai/acs-core": "file:../../packages/acs-core",
     "zod": "^4.0.0"
   },

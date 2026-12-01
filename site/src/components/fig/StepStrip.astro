@@ -21,6 +21,8 @@
 //   strips shows what each workflow does, not only its length. With
 //   `highlight`, the highlighted capability's steps also get an ink ring
 //   (step-strip__step--here), so they stand out from the other symbols.
+// - from, to: numbers, optional. Draw only the steps numbered from `from` to
+//   `to` (a part of a long step list, F-W5); pass `label` with them.
 import type { Workflow } from '../../data/workflows';
 import { loadOntology } from '../../data/ontology';
 import { capabilitySymbol, diagramSteps } from '../../lib/views';
@@ -33,13 +35,15 @@ interface Props {
   href?: string;
   label?: string;
   symbols?: boolean;
+  from?: number;
+  to?: number;
 }
 
-const { wf, size = 10, highlight, href, label, symbols = false } = Astro.props;
+const { wf, size = 10, highlight, href, label, symbols = false, from = 1, to = Infinity } = Astro.props;
 if (size !== 10 && size !== 16 && size !== 20) throw new Error(`StepStrip ${wf.id}: size must be 10, 16 or 20, got ${size}`);
 if (symbols && size === 10) throw new Error(`StepStrip ${wf.id}: symbols needs size 16 or 20`);
 if (highlight && size === 10) throw new Error(`StepStrip ${wf.id}: highlight needs size 16 or 20, where the symbol fits`);
-const steps = diagramSteps(wf);
+const steps = diagramSteps(wf).filter((d) => d.step.index >= from && d.step.index <= to);
 const layerOf = (id: string) => loadOntology().capabilities.find((c) => c.id === id)?.layer;
 const used = highlight ? steps.filter((d) => d.step.capability === highlight).map((d) => d.step.index) : [];
 const checkpoints = steps.filter((d) => d.role === 'checkpoint').map((d) => d.step.index);

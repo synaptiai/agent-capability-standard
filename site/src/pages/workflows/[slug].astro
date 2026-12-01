@@ -2,8 +2,8 @@
 // One page per workflow in the core and domain catalogs: goal, the step map,
 // inputs, the steps (each a closed card with the step's role, purpose,
 // effective safety flags per Standard §5.2.1, branches, failure handling,
-// bindings and other fields), risk, the data flow between steps, and the
-// workflow's other sections. Every heading the page adds has a `ref-` id.
+// bindings and other fields; a long list with a figure partway through),
+// risk, the data flow between steps, and the workflow's other sections. Every heading the page adds has a `ref-` id.
 import ContractTable from '../../components/ContractTable.astro';
 import FlagBadge from '../../components/FlagBadge.astro';
 import RiskBadge from '../../components/RiskBadge.astro';
@@ -35,7 +35,7 @@ import Figure from '../../components/fig/Figure.astro';
 import Port from '../../components/fig/Port.astro';
 import RiskStrip from '../../components/fig/RiskStrip.astro';
 import WorkflowSpine from '../../components/fig/WorkflowSpine.astro';
-import { inputsCaption, riskSummary, stepList } from '../../lib/workflow-figures';
+import { inputsCaption, riskSummary, stepBreaks, stepList } from '../../lib/workflow-figures';
 
 export function getStaticPaths() {
   const { all } = loadWorkflows();
@@ -61,14 +61,15 @@ const checkpoints = wf.steps.filter((s) => s.capability === 'checkpoint').length
 const changing = wf.steps.filter((s) => s.effective.mutation).map((s) => s.index);
 const validateCmd = `python tools/validate_workflows.py --catalog ${wf.source}`;
 const inputRows = schemaRows(wf.inputs);
-// Figures are numbered in page order: the step map, the inputs (when there
-// are any), the risk, then the data flow.
 const riskAgrees = riskSummary(wf).agree;
-// Page order: step map, inputs, steps, data flow, then risk (the order of
-// visual spec 3.3: F-W2 before F-W3). The risk figure is numbered only when
-// the risks differ; otherwise the section is one sentence.
-const flowN = inputRows.length > 0 ? 3 : 2;
-const figN = { spine: 1, inputs: 2, flow: flowN, risk: flowN + 1 };
+const breaks = stepBreaks(wf);
+// Figures are numbered in page order: the step map, the inputs (when there
+// are any), the figures inside a long step list, the data flow, then the
+// risk (the order of visual spec 3.3: F-W2 before F-W3). The risk figure is
+// numbered only when the risks differ; otherwise the section is one sentence.
+const stepsN = inputRows.length > 0 ? 3 : 2;
+const flowN = stepsN + breaks.length;
+const figN = { spine: 1, inputs: 2, steps: stepsN, flow: flowN, risk: flowN + 1 };
 const topInputs = inputRows.filter((r) => r.depth === 0).length;
 ---
 <DocLayout route={route} title={wf.id} description={wf.goal}>
@@ -127,7 +128,7 @@ const topInputs = inputRows.filter((r) => r.depth === 0).length;
 
     <section class="workflow-steps">
       <h2 id={id('Steps')}>Steps</h2>
-      <WorkflowDiagram workflow={wf} />
+      <WorkflowDiagram workflow={wf} breaks={breaks} n={figN.steps} />
     </section>
 
     <section class="workflow-data-flow">
