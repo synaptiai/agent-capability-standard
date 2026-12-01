@@ -57,7 +57,8 @@ changes_in_1_2_0:
 - row: conf-02
   sections: '§10.3, §10.4'
   effect: 'Trigger, grounding, trust, profile, entity id and digest vectors are normative, and binding and
-    call-sequence fixtures are added.'
+    call-sequence fixtures are added. Under RFC-0013 (a Draft), override vectors fix the results of manual
+    overrides.'
 - row: gov-02
   sections: '§11.5'
   effect: 'Versions 1.0, 1.1 and 1.2 are supported, and 1.2.0 is the Candidate Standard.'

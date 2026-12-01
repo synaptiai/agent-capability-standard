@@ -9,8 +9,8 @@ have to change for the combination to be complete.
 
 | Standard | Compared here |
 |---|---|
-| Agent Capability Standard (ACS) | [Standard 1.1.0](../../spec/STANDARD-v1.1.0.md), ontology 2.1.0, for the mapping, checked against [Standard 1.2.0](../../spec/STANDARD-v1.2.0.md), ontology 2.2.0, on 27 November 2026. The binding implements Standard 1.2.0, ontology 2.2.0 |
-| Standard Agent Specification (SA) | 0.2.0, [`standardagents/spec`](https://github.com/standardagents/spec) at commit `faccc8b` (12 November 2026), and the published `@standardagents/spec` 0.45.10 types; checked again at commit `f462a67` and 0.45.13 on 27 November 2026, with no change to the text |
+| Agent Capability Standard (ACS) | [Standard 1.1.0](../../spec/STANDARD-v1.1.0.md), ontology 2.1.0, for the mapping, checked against [Standard 1.2.0](../../spec/STANDARD-v1.2.0.md), ontology 2.2.0, at commit `541b076` on 1 December 2026. The binding implements Standard 1.2.0, ontology 2.2.0 |
+| Standard Agent Specification (SA) | 0.2.0, [`standardagents/spec`](https://github.com/standardagents/spec) at commit `faccc8b` (12 November 2026), and the published `@standardagents/spec` 0.45.10 types, for the mapping; checked again at commit `f462a67` and 0.45.13 on 27 November 2026, with no change to the text. The binding compiles against 0.45.13 |
 
 The mapping's rows were made against Standard 1.1.0 and are kept as that
 record; their citations are 1.1.0's. Each concern file of the mapping lists
@@ -157,7 +157,7 @@ with only Standard 1.1.0 links holds under 1.2.0 as it reads.
 | `rollback`: restore a checkpoint | No restore or undo. The one statement on the subject concerns a handler that throws: "Nothing is rolled back." ([Handlers §5](https://standardagentspec.org/0.2.0/specification/handlers#5-error-semantics)) | ACS only | A grounded `rollback` tool restores what the checkpoint tool saved |
 | A checkpoint record that authorises one later step | A durable, per-thread key-value store ([Runtime, Durable Key-Value Store](https://standardagentspec.org/0.2.0/infrastructure/runtime#14-durable-key-value-store)) | Fits | The record lives in the store; a later call reads it |
 | A wait invalidates earlier checkpoints (W608) | `execution.flowId`, the "Unique execution ID" | Fits | A checkpoint counts only in the execution that took it |
-| `persist`, `recall` | `setValue`, `getValue`; user-scope values in the Draft Users page | Partial | The thread is the `session` memory scope ([§4.5](../../spec/STANDARD-v1.2.0.md#45-memory)); the binding's `memoryTools` store `{v, data, stored_at, expires_at}` envelopes there and refuse any other scope (`unsupported_scope`) and data holding a credential (`secret_in_data`) |
+| `persist`, `recall` | `setValue`, `getValue`; user-scope values in the Draft Users page | Partial | The thread is the `session` memory scope ([§4.5](../../spec/STANDARD-v1.2.0.md#45-memory)); the binding's `memoryTools` store `{v, data, stored_at, expires_at}` envelopes there and refuse any other scope (`unsupported_scope`) and data holding a credential (F504) |
 | World state: `state`, `transition`, the world state schema ([§6.3](../../spec/STANDARD-v1.1.0.md#63-world-state-requirements)) | Nothing comparable: a thread holds messages, files and values | ACS only | A world model is data a grounded agent keeps in the thread |
 | Run snapshot and restore (canonical JSON, SHA-256, optional HMAC) | Messages and tool results persisted before the runtime advances | Fits | Different things: SA persists the conversation, ACS the position in a workflow |
 
@@ -224,13 +224,13 @@ with only Standard 1.1.0 links holds under 1.2.0 as it reads.
 | Workflow catalogs and domain profiles | Nothing comparable; configuration is `env` | ACS only | Shipped as data files; nothing in SA reads them |
 | Conformance levels L1 to L4, for validators ([§10](../../spec/STANDARD-v1.1.0.md#10-conformance); 1.2.0: [§10.4](../../spec/STANDARD-v1.2.0.md#104-safety-layer-conformance), [§10.5](../../spec/STANDARD-v1.2.0.md#105-executor-conformance)) | Requirement lists per page and a runtime summary; no public test suite was found | Fits | SA has no conformance class for a grounded agent. ACS 1.2.0 adds class SL for safety layers, which the binding claims, and class EX for executors |
 | Diagnostics: `code`, `name`, `severity`, `message`, `location` ([§9.8](../../spec/STANDARD-v1.1.0.md#98-diagnostic-format); 1.2.0: [§9.8](../../spec/STANDARD-v1.2.0.md#98-diagnostic-format)) | Definition issues: `code`, `severity`, `message`, `path` | Partial | Close enough to convert; SA's codes are listed only in the published types |
-| Semantic versioning, a version declared in each document ([§11](../../spec/STANDARD-v1.1.0.md#11-versioning-and-compatibility)) | Versioned folders: older versions are frozen, the current one (0.2.0) is still edited. The types package is 0.45.10 for specification 0.2.0 | Partial | A binding pins both: the specification version and the types version |
+| Semantic versioning, a version declared in each document ([§11](../../spec/STANDARD-v1.1.0.md#11-versioning-and-compatibility)) | Versioned folders: older versions are frozen, the current one (0.2.0) is still edited. The types package is at 0.45.13 for specification 0.2.0, and the binding pins it | Partial | A binding pins both: the specification version and the types version |
 | RFCs ([Governance](../../spec/GOVERNANCE.md)) | "A conversation or a pull request is enough to propose a change" | Partial | Proposals to SA go as issues |
 
 ### What needs no mapping
 
-Models, providers, prompts, context assembly, threads, the client API, the
-file system and code execution have no ACS counterpart. A grounded agent uses
+Models, providers, prompts, context assembly, threads, the client API and
+the file system have no ACS counterpart. A grounded agent uses
 them as Standard Agents defines them. There is one point of contact: ACS asks
 a host to attest a delegate's `model_family`
 ([§5.15](../../spec/STANDARD-v1.1.0.md#515-delegation)), and SA reports no
@@ -382,7 +382,7 @@ works it out.
 | REASON | `plan`, `decompose`, `critique`, `explain` | Prompt tools. Every capability in the layer is low risk, so no flag needs enforcing |
 | MODEL | `state`, `transition`, `attribute`, `ground`, `simulate` | The world model is data the agent keeps in thread files or values, one version per change. `ground` is a function tool that resolves the cited records and asks `state.decide()` whether they support the claim |
 | SYNTHESIZE | `generate`, `transform`, `integrate` | A model step that must call one output tool whose arguments mirror the capability's output. The tool checks that each anchor resolves |
-| EXECUTE | `execute`, `mutate`, `send` | Grounded function tools, behind approval and, for `mutate` and `send`, a checkpoint. `execute` can run on `state.runCode` where the runtime has it. A `send` scheduled as an effect can still be cancelled before it goes out |
+| EXECUTE | `execute`, `mutate`, `send` | Grounded function tools, behind approval and, for `mutate` and `send`, a checkpoint. `execute` can run on `state.runCode` where the runtime has it; a tool that runs code its arguments supply is a shell-like tool ([§5.18.3](../../spec/STANDARD-v1.2.0.md#5183-classification)), and since the binding applies no classifier and declares no operating-system boundary, each of its calls is checked at the tool's worst case, the capability it is defined with. The example defines no such tool, so the binding's statement lists none; a deployment that adds one names it in the statement's `shell_tools` with no boundary (`none`). A `send` scheduled as an effect can still be cancelled before it goes out |
 | VERIFY | `verify`, `checkpoint`, `rollback`, `constrain`, `audit` | Grounded function tools. A quorum on `constrain` is counted by code, from one child per reviewer. `audit` is a tool, backed by the audit hook |
 | REMEMBER | `persist`, `recall` | Function tools over `setValue` and `getValue`, under a key prefix of their own, with expiry checked on read |
 | COORDINATE | `delegate`, `synchronize`, `invoke`, `inquire` | `delegate` is the injected `subagent_create`, or a grounded tool that creates the child. `synchronize` is code over several children. `invoke` is a nested ACS workflow and stays inside the executor; a prompt tool is classified by what it does. `inquire` is a tool whose questions the model then puts to the person |
@@ -490,7 +490,7 @@ The rules, and where each comes from:
 | A capability output carried as a string is the I-JSON text of the output object, with every required field ([§5.18.9](../../spec/STANDARD-v1.2.0.md#5189-text-only-results)) | The return type of `execute` is the capability's output contract. At run time the wrapper checks that every required field is present, that `evidence_anchors` is an array, that a required `confidence` is a number from 0 to 1, and that the output is I-JSON; it returns the text, or R402 |
 | A binding cannot weaken a capability's flags (W602) | The `requires_*` flags can only be declared `true`; a weaker `risk` or `mutation` fails the definition |
 | The arguments of a call that requires approval are I-JSON ([§5.18.7](../../spec/STANDARD-v1.2.0.md#5187-approval-for-calls)) | A call that needs approval whose arguments are not I-JSON (a lone surrogate, a number written as an integer beyond ±2^53) is refused with F502 before anything is asked or used: no decision can bind to them. The runtime parses a call's arguments before the tool sees them, so an integer literal beyond 2^53 arrives rounded and is checked, digested and run as rounded (a host gap the statement names) |
-| A layer that cannot complete its checks refuses the call, and every call is recorded with the layer that decided it ([§5.18.8](../../spec/STANDARD-v1.2.0.md#5188-refusals-records-and-failure)) | A store write that fails, the arguments of a call that needs no approval with no canonical JSON, or a tool's `secrets` function that throws, refuse the call with R407 (recorded too: a `refused` entry, redacted with the secrets the layer holds). So does a nested call a composite makes whose checks the layer cannot complete (a read of its records that fails; arguments with no canonical JSON, a cycle among them), recorded with the call that covered it. A call that ran but whose record cannot be completed returns R407 in place of its result. Each entry a grounded or control tool writes, refusals and the layer's own failures included, names the layer (`recorded_by`: the binding's name, the Standard version and a digest of the tool's annotation and checkpoint maximum age); only the audit hook's entry for a call no grounded tool recorded has none |
+| A layer that cannot complete its checks refuses the call, and every call is recorded with the layer that decided it ([§5.18.8](../../spec/STANDARD-v1.2.0.md#5188-refusals-records-and-failure)) | A store write that fails, the arguments of a call that needs no approval with no canonical JSON, or a tool's `secrets` function that throws, refuse the call with R407, recorded too: a `failed` entry naming what the call used, or, when the `secrets` function throws, a `refused` entry redacted with the secrets the layer holds. So does a nested call a composite makes whose checks the layer cannot complete (a read of its records that fails; arguments with no canonical JSON, a cycle among them), recorded with the call that covered it. A call that ran but whose record cannot be completed returns R407 in place of its result. Each entry a grounded or control tool writes, refusals and the layer's own failures included, names the layer (`recorded_by`: the binding's name, the Standard version and a digest of the tool's annotation and checkpoint maximum age); only the audit hook's entry for a call no grounded tool recorded has none |
 
 As [§5.18.5](../../spec/STANDARD-v1.2.0.md#5185-scope-order-and-concurrency) states, `precedes` and
 `conflicts_with` edges are not enforced over calls. `precedes` orders the
@@ -509,7 +509,7 @@ tool applies, as `bindingProfiles` checked them, their
 `allowed_destinations` joining the host's; `profilePolicy`, the core's
 `CoreContext.profilePolicy(profiles)`, adds the destinations alone, and is
 refused when it also sets a minimum confidence or grounding policies, which
-it would not put in force). A call whose destination no policy allows, or is not a string, is
+it would not put in force). A call whose destination is not allowed by every policy in force, or is not a string, is
 refused with F504 before any approval is asked for. The tool's `destination`
 option says where the destination is: an RFC 6901 pointer into the
 arguments (`destination: '/to'`, which the annotation states as the
@@ -630,8 +630,9 @@ flowchart TB
 - **The settings are part of the tool.** The role, the number of approvers
   and the expiry are fixed in the tool's definition. They are not read from
   `state.env()`, which code in the thread can set. `groundedTool` refuses,
-  when the tool is defined, a `min_approvers` that is not an integer of at
-  least 1 and an `expires_ms` that is not a number of milliseconds above zero.
+  when the tool is defined, a `min_approvers` that is not an integer from 1
+  to 1,000 (`MAX_APPROVERS`) and an `expires_ms` that is not a finite number
+  of milliseconds above zero.
 - **Decisions that arrive together.** Nothing serialises two endpoint
   requests, and the key-value store has no conditional write. A decision
   therefore never rewrites the request: a rejection sets one fixed key, and
@@ -647,7 +648,7 @@ flowchart TB
 |---|---|
 | `approver.kind: human` | The authenticated caller of the endpoint, recorded as an approver identity per the identity map (`endpoint_caller`): principal `sa-user:<id>`, `kind: human` as the deployment's assertion, `role` when the caller holds the requested one, `authenticated_by: x-acs.sa-caller`, and `trust_class: owner` when the caller owns the thread. The trace entry's `approval` carries the approvers that counted when the call ran (an approval that had lapsed is not listed): their principals in `approvers` and their `approver_identities` (§5.17 of 1.2) |
 | `approver.role` | `approval.role`, checked against the caller's `roles` |
-| `approver.min_approvers` | `approval.min_approvers`, an integer of at least 1, counting distinct callers whose approval has not expired |
+| `approver.min_approvers` | `approval.min_approvers`, an integer from 1 to 1,000, counting distinct callers whose approval has not expired |
 | `mode` | Decisions arrive through an authenticated endpoint, separate from the conversation: `out_of_band` (§5.14 of 1.2) |
 | `shows`, `binds_to: digest` | The action, capability and arguments; the digest of their canonical JSON, which the endpoint takes in either case and stores in lowercase |
 | `recheck` | Implicit: the digest is recomputed from the arguments at the moment the tool runs |
@@ -941,7 +942,7 @@ parent the model's text for an action that never ran. Bind a
 | A nested call is covered by its composite's approval and checkpoint only when the composite's own code made it while it ran, with those arguments, in that execution, and only as far as the composite's call held them. A call to a tool the composite does not list, or through its state after it returned, is refused, as is a call it queues to a tool that would not check itself. A nested call of a plain tool runs only under a name `registerTools` registered as that tool, and is checked, its output included, as a grounded tool's call is | Tokens live in the memory of the JavaScript realm that runs the composite. A tool invoked in another realm finds none and is checked as a call of its own, without the rules of the composite's profiles. One invoked in a new execution, or with arguments the runtime changed (a default, a key stripped), takes no token either and asks its own approval and checkpoint, which can refuse a call the composite needed; the destination policies and output rules of the composites with a pending invocation of the tool still apply to it. Other code that calls a listed tool with exactly the pending arguments, at the same moment, can take that invocation's one covered call. `registerTools` is the deployment's statement of the runtime's registry, which the binding cannot read: with no destination policy in force (the layer's, nor one of the profiles given to the composite, to a composite enclosing it, or to the listed tool or a tool it invokes), a tool defined with plain `defineTool` that the runtime runs under a name a composite lists for a grounded tool, and that `registerTools` does not name, runs as a plain tool's call |
 | Two calls never both pass on one checkpoint or one approval: one thread's checks run one at a time in a realm (`serial.ts`), and the runtime runs a thread's tool calls in order | Across realms nothing serialises the checks; the binding relies on the runtime running one execution of a thread at a time, and refuses a call outside an execution that needs a checkpoint or an approval |
 
-The example has been type-checked against `@standardagents/spec` 0.45.10 and
+The example has been type-checked against `@standardagents/spec` 0.45.13 and
 its rules are tested against an in-memory `ThreadState`. It has not been run
 in a Standard Agents runtime.
 
@@ -952,15 +953,17 @@ The binding claims the safety-layer conformance class of
 Its statement,
 [`standard_agents_binding.json`](../../tests/conformance/calls/statements/standard_agents_binding.json),
 says what it covers (calls of tools defined with `groundedTool` or
-`controlTool`) and what it cannot see (tools defined with plain `defineTool`,
-provider-executed tools, writes made by effects, hooks, handlers or
+`controlTool`, and a composite's nested calls of a listed plain tool that
+`registerTools` registers) and what it cannot see (other calls of tools
+defined with plain `defineTool`, provider-executed tools, writes made by effects, hooks, handlers or
 endpoints), its scope (one thread) and boundaries (a new execution), that
 it covers no shell-like tool (`shell_tools` is `{}`, §5.18.3), a
 checkpoint's maximum age (ten minutes), how it obtains approval (recorded
 through the endpoint) and how it keeps a check and its use atomic (the
 runtime's order, and `serially` within a realm). It lists its host gaps, the
 rows of the table above that rest on SA behaviour the text does not state,
-and no check of §5.18.10 it does not apply: it applies the destination
+and no check of §5.18.10, nor the rule for shell-like tools, that it does
+not apply: it applies the destination
 policies in force to every `send` tool (`configureLayer`, §4.4.2) and the
 secret checks of `persist` and `audit`, redacts every trace entry it
 writes (§6.7), and checks every grounded tool's output, and a nested plain
@@ -968,7 +971,7 @@ call's, against its capability's output contract (R402, §5.18.10).
 
 It passes the normative fixtures of the class
 ([CONFORMANCE.md](../../spec/CONFORMANCE.md#safety-layer-conformance-class-sl)):
-the 37 binding fixtures in the package's `test/bindings.test.ts`, and the 32
+the 37 binding fixtures in the package's `test/bindings.test.ts`, and the 33
 call-sequence fixtures, played against the in-memory thread, in the binding's
 `test/calls.test.ts`, which also compares the statement with the binding's
 constants (its maximum age, `MAX_APPROVERS`). It skips two: one needs a call
@@ -1021,9 +1024,9 @@ With a handler as host, each executor action has a Standard Agents mechanism:
 | `CreateCheckpoint`, `Rollback` | A grounded `checkpoint` or `rollback` tool |
 | `RequestApproval` | An approval record and an authenticated endpoint, as in the binding. The executor supplies the shown values and the digest. The prompt to the approvers is protocol traffic, not a `send` step, when it carries only the action's values ([STANDARD §5.19.6](../../spec/STANDARD-v1.2.0.md#5196-protocol-traffic)) |
 | `AwaitEvent` | The handler returns. An inbound message, a child's completion, or an authenticated endpoint that queues the event wakes it |
-| `Sleep`, deadlines | `scheduleEffect(name, args, run.wake_at() - now)` with an effect that queues a message: `wake_at` is the earliest time a tick changes the run ([STANDARD §5.19.3](../../spec/STANDARD-v1.2.0.md#5193-time)). SA requires only that an effect is enqueued and its arguments kept, so the handler also calls `run.tick(now)` on every inbound message |
+| `Sleep`, deadlines | `scheduleEffect(name, args, run.wakeAt() - now)` with an effect that queues a message: `wakeAt` is the earliest time a tick changes the run ([STANDARD §5.19.3](../../spec/STANDARD-v1.2.0.md#5193-time)). SA requires only that an effect is enqueued and its arguments kept, so the handler also calls `run.tick(now)` on every inbound message |
 | `Completed`, `Failed` | `state.stopSession({ result })`. SA gives code no way to end a session as failed, so a `Failed` run is a successful stop whose `result` carries the code. Delivering the result is protocol traffic (§5.19.6). The run's record (§5.19.8) and its action records go where the handler keeps its audit records |
-| The run between turns | `run.snapshot()` in the key-value store, restored at the start of the next turn. The runtime runs one execution per thread, which gives the one writer a run needs ([§5.19.4](../../spec/STANDARD-v1.2.0.md#5194-saving-and-continuing-a-run)); the handler saves after every change, before it acts. A client that stops an execution leaves an interrupted turn: the next turn restores the latest state, unless the handler cancels the run. To stay within the store's value-size cap, the handler moves `run.take_trace()` into thread storage and `run.take_records()` into its audit records each turn |
+| The run between turns | `run.snapshot()` in the key-value store, restored at the start of the next turn. The runtime runs one execution per thread, which gives the one writer a run needs ([§5.19.4](../../spec/STANDARD-v1.2.0.md#5194-saving-and-continuing-a-run)); the handler saves after every change, before it acts. A client that stops an execution leaves an interrupted turn: the next turn restores the latest state, unless the handler cancels the run. To stay within the store's value-size cap, the handler moves `run.takeTrace()` into thread storage and `run.takeRecords()` into its audit records each turn |
 
 A run the handler starts has no trigger, so the host gives its attendance
 ([§5.10.2](../../spec/STANDARD-v1.2.0.md#5102-evaluating-triggers)). Start it
@@ -1248,7 +1251,8 @@ Three things a consumer of such a package cannot yet do:
   Nothing in either standard says what it means for an agent, or a runtime,
   to be grounded.
 - **Rely on a version pair.** The specification is 0.2.0; the types package
-  that an agent compiles against is 0.45.10 and declares
+  that an agent compiles against is at 0.45.13, which the binding pins. Both
+  0.45.13 and 0.45.10, the version the mapping cites, declare
   `SPEC_VERSION = "0.2.0"`. The two version independently, and the types
   contain members the 0.2.0 text does not define. A binding has to pin both.
 
@@ -1293,7 +1297,7 @@ gaps of its own: 64 findings, listed with their evidence and their status in
 [`findings_agent_capability_standard.yaml`](../research/analysis/standard_agents_mapping/findings_agent_capability_standard.yaml).
 All 64 are fixed. Those that needed no new normative text were fixed in this
 repository first. The rest are in [Standard 1.2.0](../../spec/STANDARD-v1.2.0.md),
-a Candidate Standard whose changes
+a Candidate Standard, through changes that
 [RFC-0005](../../spec/RFC-0005-tool-calling-hosts.md) to
 [RFC-0010](../../spec/RFC-0010-profiles-trust-versioning-and-dialect.md)
 record and the maintainers accepted, as [GOVERNANCE](../../spec/GOVERNANCE.md)
@@ -1348,7 +1352,12 @@ workflow valid under 1.1.0 validates and runs as before.
    declared flags, ontology version, the tools a composite invokes) and the
    rules for an unbound tool, a tool that performs several capabilities, a
    tool whose capability depends on its arguments and a tool that only
-   signals the host.
+   signals the host. Under
+   [RFC-0011](../../spec/RFC-0011-shell-like-tools-and-os-boundary.md), a
+   call of a shell-like tool, one that runs a program its arguments supply,
+   is classified below the tool's worst case only under an operating-system
+   boundary the layer declares and verifies for that call
+   ([§5.18.3](../../spec/STANDARD-v1.2.0.md#5183-classification)).
 3. **One evidence anchor item** (RFC-0008). `evidence_anchors` had no item
    schema, and the schemas and the Python SDK used three different
    vocabularies of anchor kinds. Standard 1.2.0 has one evidence anchor
@@ -1422,9 +1431,11 @@ continued instead of restarted.
   repository: Standard 1.1.0, the ontology, the RFCs, the reference executor
   and the Python SDK.
 - **Standard 1.2.0.** The rows were not redone for 1.2.0. Its Appendix D,
-  which lists every change from 1.1.0 by accepting RFC, was walked against
-  each concern. The concern files list 230 of the 319 rows as changed by a
-  1.2.0 section, each with the section and the effect. The Standard Agents
+  which lists every change from 1.1.0 by RFC, was walked against
+  each concern, D.1 to D.10 at commit `541b076` on 1 December 2026. The
+  concern files list 231 of the 319 rows as changed by a 1.2.0 section, each
+  with the section and the effect; an effect that names RFC-0013 is a Draft
+  amendment, which binds once that RFC is Accepted. The Standard Agents
   side was checked again at commit `f462a67`: no file under `content/`
   changed, and the quoted passages of the types are unchanged in 0.45.13.
   The two findings files are kept as the same record: their references cite

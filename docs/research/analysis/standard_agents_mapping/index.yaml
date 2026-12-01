@@ -16,18 +16,20 @@ meta:
     commit: faccc8be0ba5921a8af86db2fe52283773cd1583
     types_package: '@standardagents/spec 0.45.10'
   checked_against:
-    date: '2026-11-27'
     agent_capability_standard:
+      date: '2026-12-01'
       standard: 1.2.0
       ontology: 2.2.0
-      commit: 8ec818c
+      commit: 541b076
     standard_agent_specification:
+      date: '2026-11-27'
       commit: f462a673297faed1f849ef1741ddda1e06b6c817
       types_package: '@standardagents/spec 0.45.13'
     what: 'The rows stay a record of the analysis at the versions and commits above. Each concern file lists
       under `changes_in_1_2_0` the rows a section of Standard 1.2.0 changes, found by walking Appendix
-      D.1 to D.7 of that Standard; a row not listed is unchanged by 1.2.0. On the Standard Agent Specification
-      side, no file under content/ changed between the commit above and this one, and the passages the rows
+      D.1 to D.10 of that Standard; a row not listed is unchanged by 1.2.0. An effect that names RFC-0013
+      is one of the Draft amendments the Standard carries, which bind once that RFC is Accepted. On the
+      Standard Agent Specification side, no file under content/ changed between the commit above and this one, and the passages the rows
       quote from the published types are unchanged in 0.45.13. Outside content/, AGENTS.md, package.json,
       public/_redirects and tests/ changed in ways no row relies on; their line numbers in the rows refer
       to the commit above. The two findings files are kept as the same record: their refs cite the versions

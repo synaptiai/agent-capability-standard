@@ -784,15 +784,15 @@ The Python SDK adapter (the statement's `host_gaps` and `calls_without_output`):
 | Another hook's `updatedInput` on a call Claude Code's own rules allow | Tracked: host feature request (PreToolUse hooks see the final input, or a rewritten call goes through `can_use_tool`) | Keep rewritten tools out of `allowed_tools` and allow rules, and run no hook that rewrites Bash calls in `bypassPermissions`. Accepted until then |
 | Claude Code's own tools return results the output rules cannot check | Tracked: host feature request (structured results at `PostToolUse`) | No output check applies to those calls, and the adapter logs a warning where a policy would need one. Accepted until then |
 
-The Standard Agents binding (the statement's `host_gaps`). The proposals named are drafted for the Standard Agent Specification and not yet filed ([#139](https://github.com/synaptiai/agent-capability-standard/issues/139)):
+The Standard Agents binding (the statement's `host_gaps`). The proposals named were filed in the Standard Agent Specification on 30 November 2026:
 
 | Gap | Decision | Reason or next step |
 |---|---|---|
-| A call `state.invokeTool()` runs in another JavaScript realm | Tracked: upstream proposal on what may run alongside an execution | Accepted until the runtime orders such calls |
-| A runtime that changes a nested call's arguments, or runs it in a new execution | Tracked: upstream proposal for a hook before a tool executes | Fails toward the stricter case: the call asks its own approval and checkpoint, and the composites' destination policies and output rules still apply |
-| Other code that calls a listed tool with a pending invocation's exact arguments at the same moment | Tracked: upstream proposal that a tool knows which call it serves | Accepted until a tool can tell its call |
-| The thread's key-value store is writable by any code in the thread | Tracked: upstream proposal on what may run alongside an execution | Accepted until the runtime limits what runs beside an execution |
-| The layer cannot read the runtime's tool registry | Tracked: upstream proposal for a hook before a tool executes | `registerTools` is the deployment's statement; under a destination policy an unregistered name is refused (F504) |
+| A call `state.invokeTool()` runs in another JavaScript realm | Tracked: upstream proposal on what may run alongside an execution ([standardagents/spec#61](https://github.com/standardagents/spec/issues/61)) | Accepted until the runtime orders such calls |
+| A runtime that changes a nested call's arguments, or runs it in a new execution | Tracked: upstream proposal for a hook before a tool executes ([standardagents/spec#59](https://github.com/standardagents/spec/issues/59)) | Fails toward the stricter case: the call asks its own approval and checkpoint, and the composites' destination policies and output rules still apply |
+| Other code that calls a listed tool with a pending invocation's exact arguments at the same moment | Tracked: upstream proposal that a tool knows which call it serves ([standardagents/spec#63](https://github.com/standardagents/spec/issues/63)) | Accepted until a tool can tell its call |
+| The thread's key-value store is writable by any code in the thread | Tracked: upstream proposal on what may run alongside an execution ([standardagents/spec#61](https://github.com/standardagents/spec/issues/61)) | Accepted until the runtime limits what runs beside an execution |
+| The layer cannot read the runtime's tool registry | Tracked: upstream proposal for a hook before a tool executes ([standardagents/spec#59](https://github.com/standardagents/spec/issues/59)) | `registerTools` is the deployment's statement; under a destination policy an unregistered name is refused (F504) |
 | `JSON.parse` rounds integers past 2^53 | Accepted | The binding checks and digests the rounded value, which is the value the tool runs with, so the decision and the call agree |
 
 ---

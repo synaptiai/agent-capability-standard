@@ -28,10 +28,13 @@ changes_in_1_2_0:
   effect: 'The host protocol is normative: actions, responses, run operations, time, saving and continuing
     a run, and cancellation.'
 - row: cls-10
-  sections: '§5.18.3'
-  effect: 'A classifier may read one call as several actions (a shell line of several commands), and the
-    call takes the strictest flags of all of them, so classification by call arguments has a rule in the
-    Standard.'
+  sections: '§2, §5.18.3, §10.4'
+  effect: 'Classification by call arguments has a rule in the Standard: a classifier gives the tool''s
+    worst case to input it does not recognise, and a call it reads as several actions takes the strictest
+    flags of all of them. A code runner is a shell-like tool: each call gets its worst case unless the
+    layer''s statement declares an operating-system boundary for the tool and the layer verifies it for
+    that call, so the per-call classifier this row proposes cannot relax a code runner''s calls without
+    one.'
 - row: cls-13
   sections: '§5.1.1'
   effect: 'Catalog manifests, catalog sets and qualified workflow ids name the targets of `invoke` across

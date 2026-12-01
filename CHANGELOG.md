@@ -2699,8 +2699,9 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   record made against Standard 1.1.0; each concern file lists, under
   `changes_in_1_2_0`, the rows a Standard 1.2.0 section changes, and
   `index.yaml` records the check (`checked_against`: Standard 1.2.0,
-  ontology 2.2.0, 27 November 2026, and the Standard Agent Specification at
-  `f462a67`, types 0.45.13). Each question about the Standard Agent
+  ontology 2.2.0, at `541b076` on 1 December 2026, Appendix D.1 to D.10, and
+  the Standard Agent Specification at `f462a67`, types 0.45.13, on
+  27 November 2026). Each question about the Standard Agent
   Specification records the drafted text that asks it (`outcome`). The
   integration document's mapping tables link the Standard 1.2.0 section
   beside each row that 1.2.0 changes.
@@ -3071,6 +3072,11 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   invalid.
 - `schemas/interop/standard_agents_mapping.yaml` cites Standard 1.2.0 and
   ontology 2.2.0.
+- The Standard Agents binding (`examples/standard_agents/`) depends on
+  `@standardagents/spec` 0.45.13 and `@standardagents/openrouter` 0.45.13,
+  whose peer dependency is that `@standardagents/spec`. `@standardagents/spec`
+  0.45.13 declares `SPEC_VERSION` 0.2.0, as 0.45.10 does; the mapping's rows
+  cite 0.45.10.
 - The `send`, `rollback`, `checkpoint`, `persist` and `transform` skills'
   prompt hooks no longer judge what code decides (approval, a checkpoint,
   rate limits, expiry); what they still judge is labelled a model-judged
