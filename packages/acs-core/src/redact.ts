@@ -73,13 +73,24 @@
  * secret in base64 or another encoding than these, unless it is registered
  * in that form too. In a JSON value, a member
  * whose name ends in a credential name (in any case, after any prefix:
- * `accessToken`, `dbPassword`, `x-api-key`) or in `authorization`, `cookie`
+ * `accessToken`, `dbPassword`, `x-api-key`), in the plural of one other
+ * than bare `token` and `key` (`secrets`, `credentials`, `api_keys`; not
+ * `tokens`, `max_tokens` or `keys`), or in `authorization`, `cookie`
  * or `cookies` (the structured `Authorization`, `Proxy-Authorization`,
  * `Cookie` and `Set-Cookie` headers, a HAR's cookies) is a secret member,
  * and so is a header given as a pair: the `value` member of an object whose
  * `name`, `key` or `header` member (in any case) is a secret member's name
  * (HAR, Postman, Kubernetes `env`), and the second element of a two-element
- * array whose first is one (`[["Authorization", "Basic ..."]]`). A secret
+ * array whose first is one (`[["Authorization", "Basic ..."]]`). fetch's
+ * `credentials` option is the exception: a member, pair or tuple named
+ * `credentials` (in any case) whose value is exactly `include`,
+ * `same-origin` or `omit` is not a secret member's value, unless it is
+ * inside another secret member. In an array (a command's arguments), a
+ * string that follows an option named for a credential (`--password`,
+ * `--api-key`, `--db-token`: the option rules' credential options, in any
+ * case) is a secret member's value too (`["mysql", "--password",
+ * "<secret>"]`); the values of the user and cookie options are read by the
+ * text rules. A secret
  * member's value is redacted whole when it is a string of four characters or
  * more or a number, and when it is an array or an object, each such string
  * and number in it is. Booleans and null are kept. Not read as a pair: one
@@ -124,9 +135,17 @@
  * `token: rotate monthly` passes. It reads a text with the JSON escapes
  * other encoders write for the characters it reads decoded
  * ({@link ESCAPED}). `tests/conformance/secrets/credentials.json`
- * pins the rule for the three. In JSON data, which is not prose, it also
- * recognises what redaction replaces in a secret member, unless the string
- * is a placeholder: data holding a secret the host recognises is refused.
+ * pins the rule for the three. JSON data is read string by string: each
+ * string value and each member name on its own, never its JSON text, so no
+ * rule reads a match across two members; and, in an array, each item that is
+ * one of the command-line flags the option rules read (`-u`, `-U`, `--user`,
+ * `--proxy-user`, `-b`, `--cookie`, and an option named for a credential,
+ * whole) is read with the string after it as one text (`["curl", "-u",
+ * "alice:<secret>"]` reads `-u alice:<secret>`), as the command's text is.
+ * In JSON data, which is not prose,
+ * it also recognises what redaction replaces in a secret member, unless the
+ * string is a placeholder: data holding a secret the host recognises is
+ * refused.
  */
 import type { Json } from './canonical.js';
 
@@ -272,6 +291,20 @@ const PAIR_TEXT = `${PAIR_HEAD}${QUOTE}${VALUE_SCHEME}`;
 const OPTION_SEPARATOR = `(?:${WS}+(?:${QUOTE})?|=(?:${QUOTE})?|(?:${QUOTE})?${WS}*,${WS}*${QUOTE})`;
 
 /**
+ * The command-line flags the option rules below read, short and long, as
+ * written (no other letter case): a command's user option (curl's `-u`,
+ * `-U`, `--user`, `--proxy-user`), curl's cookie option (`-b`, `--cookie`)
+ * and an option named for a credential (`--password`, `--api-key`,
+ * `--db-token`, in any letter case). {@link LIST_FLAG} reads the same flags
+ * as a list's items.
+ */
+const USER_SHORT = '-[uU]';
+const USER_LONG = '--(?:proxy-)?user';
+const COOKIE_SHORT = '-b';
+const COOKIE_LONG = '--cookie';
+const CREDENTIAL_LONG = `--(?:[A-Za-z0-9]+[_-])*(?:${NAMES})`;
+
+/**
  * A command's user option, up to the user's password: curl's `-u
  * user:<secret>` (also `-uuser:...`), `--user`, `--proxy-user` and `-U`.
  * The user's name is read for at most 256 characters: an attempt starts at
@@ -280,12 +313,12 @@ const OPTION_SEPARATOR = `(?:${WS}+(?:${QUOTE})?|=(?:${QUOTE})?|(?:${QUOTE})?${W
  * was read again from each to the run's end.
  */
 const USER_OPTION =
-  `${after('A-Za-z0-9_-')}(?:-[uU]${OPTION_SEPARATOR}?|--(?:proxy-)?user${OPTION_SEPARATOR})` +
+  `${after('A-Za-z0-9_-')}(?:${USER_SHORT}${OPTION_SEPARATOR}?|${USER_LONG}${OPTION_SEPARATOR})` +
   `[^${NOT_WS}:"'\\\\]{0,256}:`;
 /** ... and the same option up to the quote its value opens with. */
 const USER_OPTION_QUOTE_SEPARATOR = `(?:${WS}+|=|(?:${QUOTE})?${WS}*,${WS}*)`;
 const USER_OPTION_NAME =
-  `${after('A-Za-z0-9_-')}(?:-[uU]${USER_OPTION_QUOTE_SEPARATOR}?|--(?:proxy-)?user` +
+  `${after('A-Za-z0-9_-')}(?:${USER_SHORT}${USER_OPTION_QUOTE_SEPARATOR}?|${USER_LONG}` +
   `${USER_OPTION_QUOTE_SEPARATOR})`;
 
 /**
@@ -293,7 +326,7 @@ const USER_OPTION_NAME =
  * `--db-token`), and what separates it from a value given after blanks or
  * as a list's next item; `--password=...` is an assignment.
  */
-const CREDENTIAL_OPTION_NAME = `${after('A-Za-z0-9_-')}--(?:[A-Za-z0-9]+[_-])*(?:${NAMES})`;
+const CREDENTIAL_OPTION_NAME = `${after('A-Za-z0-9_-')}${CREDENTIAL_LONG}`;
 const CREDENTIAL_OPTION_SEPARATOR = `(?:${WS}+|(?:${QUOTE})?${WS}*,${WS}*)`;
 /** ... up to its value, which is not another option. */
 const CREDENTIAL_OPTION = `${CREDENTIAL_OPTION_NAME}(?:${WS}+(?:${QUOTE})?|(?:${QUOTE})?${WS}*,${WS}*${QUOTE})(?!-)`;
@@ -306,8 +339,8 @@ const ASSIGN = `(?:${NAMES})(?:${QUOTE})?${WS}*${SEP}${WS}*`;
  * with, and up to its value, quoted or not, as the user option's.
  */
 const COOKIE_OPTION_NAME =
-  `${after('A-Za-z0-9_-')}(?:-b${USER_OPTION_QUOTE_SEPARATOR}?|--cookie${USER_OPTION_QUOTE_SEPARATOR})`;
-const COOKIE_OPTION = `${after('A-Za-z0-9_-')}(?:-b${OPTION_SEPARATOR}?|--cookie${OPTION_SEPARATOR})`;
+  `${after('A-Za-z0-9_-')}(?:${COOKIE_SHORT}${USER_OPTION_QUOTE_SEPARATOR}?|${COOKIE_LONG}${USER_OPTION_QUOTE_SEPARATOR})`;
+const COOKIE_OPTION = `${after('A-Za-z0-9_-')}(?:${COOKIE_SHORT}${OPTION_SEPARATOR}?|${COOKIE_LONG}${OPTION_SEPARATOR})`;
 
 /**
  * A .netrc entry's password (`machine <host> login <user> password
@@ -465,25 +498,82 @@ export const DEFAULT_PATTERNS: readonly RegExp[] = [
   ),
 ];
 
+/**
+ * The names a secret member's name may end in: the credential names, and the
+ * plurals of all but bare `token` and `key` (`secrets`, `api_keys`; `tokens`
+ * and `max_tokens` are not secret members).
+ */
+const MEMBER_NAMES =
+  `${NAMES}|(?:password|passwd|passphrase|secret|credential` +
+  '|(?:secret|api|access|private|account|signing|encryption|hmac|master)[_-]?key)s';
+
 /** A member name that ends in a credential name, or names a header that carries one (or a HAR's cookies). */
-const SECRET_MEMBER = new RegExp(`^[\\s\\S]*(?:${NAMES}|authorization|cookies?)$`, 'i');
+const SECRET_MEMBER = new RegExp(`^[\\s\\S]*(?:${MEMBER_NAMES}|authorization|cookies?)$`, 'i');
 
 /** The member of a name/value pair that holds its name (HAR `name`, Postman `key`), and the one that holds its value. */
 const PAIR_NAME = /^(?:name|key|header)$/i;
 const PAIR_VALUE = /^value$/i;
 
 /**
- * Whether an object is a header or credential given as a name/value pair:
- * a `name`, `key` or `header` member holds a secret member's name, so its
- * `value` member is a secret member.
+ * fetch's `credentials` option (the name in any letter case) and its modes,
+ * exactly as written: a member, a pair or a tuple so named that holds one
+ * is not a secret.
  */
-function secretPair(value: { readonly [key: string]: Json }): boolean {
-  return Object.entries(value).some(([k, v]) => PAIR_NAME.test(k) && typeof v === 'string' && SECRET_MEMBER.test(v));
+const FETCH_CREDENTIALS = /^credentials$/i;
+const FETCH_MODES: ReadonlySet<string> = new Set(['include', 'same-origin', 'omit']);
+
+/** Whether `value` under the name `name` is fetch's `credentials` option holding one of its modes. */
+function fetchMode(name: string, value: Json | undefined): boolean {
+  return typeof value === 'string' && FETCH_MODES.has(value) && FETCH_CREDENTIALS.test(name);
 }
 
-/** Whether an array is a `[name, value]` tuple whose name is a secret member's: its second element is secret. */
+/**
+ * The secret members' names an object's `name`, `key` or `header` members
+ * hold: when there is one, the object is a header or credential given as a
+ * name/value pair, and its `value` member is a secret member.
+ */
+function pairNames(value: { readonly [key: string]: Json }): string[] {
+  const names: string[] = [];
+  for (const [k, v] of Object.entries(value)) {
+    if (PAIR_NAME.test(k) && typeof v === 'string' && SECRET_MEMBER.test(v)) names.push(v);
+  }
+  return names;
+}
+
+/**
+ * Whether an array's item `i` is a string that follows an option named for a
+ * credential (`["mysql", "--password", "<secret>"]`): a secret member's
+ * value, as the item after an option is the option's value.
+ */
+function optionValue(items: readonly Json[], i: number): boolean {
+  const option = items[i - 1];
+  return i > 0 && typeof items[i] === 'string' && typeof option === 'string' && LIST_CREDENTIAL_FLAG.test(option);
+}
+
+/**
+ * Whether an array is a `[name, value]` tuple whose name is a secret
+ * member's: its second element is secret, unless it is one of fetch's
+ * modes under `credentials`.
+ */
 function secretTuple(value: readonly Json[]): boolean {
-  return value.length === 2 && typeof value[0] === 'string' && SECRET_MEMBER.test(value[0]);
+  return (
+    value.length === 2 &&
+    typeof value[0] === 'string' &&
+    SECRET_MEMBER.test(value[0]) &&
+    !fetchMode(value[0], value[1])
+  );
+}
+
+/**
+ * Whether the member named `key`, holding `value`, is a secret member:
+ * within one; a credential's or header's name; or the value of a pair whose
+ * names are `pair`. fetch's `credentials` option holding one of its modes is
+ * not one, as a member or as a pair's value.
+ */
+function memberSecret(key: string, value: Json, secret: boolean, pair: readonly string[]): boolean {
+  if (secret) return true;
+  if (SECRET_MEMBER.test(key)) return !fetchMode(key, value);
+  return pair.length > 0 && PAIR_VALUE.test(key) && !pair.every((n) => fetchMode(n, value));
 }
 
 /**
@@ -718,7 +808,7 @@ export function redactJson(value: Json, secrets: readonly string[] = []): { valu
       const tuple = !secret && secretTuple(v);
       return v.map((item, i) => {
         const here = `${pointer}/${i}`;
-        const itemSecret = secret || (tuple && i === 1);
+        const itemSecret = secret || (tuple && i === 1) || optionValue(v, i);
         if (itemSecret && secretScalar(item)) {
           pointers.push(here);
           return MARKER;
@@ -728,7 +818,7 @@ export function redactJson(value: Json, secrets: readonly string[] = []): { valu
     }
     if (v !== null && typeof v === 'object') {
       // A name/value pair whose name is a secret member's.
-      const pair = !secret && secretPair(v);
+      const pair = secret ? [] : pairNames(v);
       const out: { [key: string]: Json } = {};
       for (const [k, item] of Object.entries(v)) {
         let name = redactWith(k, values, DEFAULT_PATTERNS);
@@ -743,12 +833,12 @@ export function redactJson(value: Json, secrets: readonly string[] = []): { valu
         }
         const here = `${pointer}/${pointerToken(name)}`;
         if (renamed) pointers.push(here);
-        const memberSecret = secret || SECRET_MEMBER.test(k) || (pair && PAIR_VALUE.test(k));
-        if (memberSecret && secretScalar(item)) {
+        const itemSecret = memberSecret(k, item, secret, pair);
+        if (itemSecret && secretScalar(item)) {
           out[name] = MARKER;
           if (!renamed) pointers.push(here);
         } else {
-          out[name] = walk(item, here, memberSecret);
+          out[name] = walk(item, here, itemSecret);
         }
       }
       return out;
@@ -980,15 +1070,45 @@ function secretMemberValue(value: Json, secret: boolean): boolean {
   if (secret && secretScalar(value)) return !(typeof value === 'string' && PLACEHOLDER.test(value));
   if (Array.isArray(value)) {
     const tuple = !secret && secretTuple(value);
-    return value.some((v, i) => secretMemberValue(v, secret || (tuple && i === 1)));
+    return value.some((v, i) => secretMemberValue(v, secret || (tuple && i === 1) || optionValue(value, i)));
   }
   if (value !== null && typeof value === 'object') {
-    const pair = !secret && secretPair(value);
-    return Object.entries(value).some(([k, v]) =>
-      secretMemberValue(v, secret || SECRET_MEMBER.test(k) || (pair && PAIR_VALUE.test(k))),
-    );
+    const pair = secret ? [] : pairNames(value);
+    return Object.entries(value).some(([k, v]) => secretMemberValue(v, memberSecret(k, v, secret, pair)));
   }
   return false;
+}
+
+/**
+ * A list's item that is one of the option rules' flags, whole: the user and
+ * cookie options as written, an option named for a credential in any letter
+ * case. In a list (a command's arguments), such an item is read with the
+ * item after it, as one text (`-u alice:<secret>`).
+ */
+const LIST_FLAG = new RegExp(`^(?:${USER_SHORT}|${USER_LONG}|${COOKIE_SHORT}|${COOKIE_LONG})$`);
+const LIST_CREDENTIAL_FLAG = new RegExp(`^${CREDENTIAL_LONG}$`, 'i');
+
+/** Whether a list's item is a flag of the option rules, whole. */
+function listFlag(value: Json): boolean {
+  return typeof value === 'string' && (LIST_FLAG.test(value) || LIST_CREDENTIAL_FLAG.test(value));
+}
+
+/**
+ * Each flag of a list in JSON data ({@link listFlag}) that a string
+ * follows, read with that string as one text: `<flag> <next>`, as a
+ * command's text gives them (`["curl", "-u", "alice:<secret>"]` reads
+ * `-u alice:<secret>`). Two other items are never read together.
+ */
+function flagTexts(value: Json, out: string[]): void {
+  if (Array.isArray(value)) {
+    value.forEach((v, i) => {
+      const next = value[i + 1];
+      if (typeof next === 'string' && listFlag(v)) out.push(`${v as string} ${next}`);
+      flagTexts(v, out);
+    });
+  } else if (value !== null && typeof value === 'object') {
+    for (const v of Object.values(value)) flagTexts(v, out);
+  }
 }
 
 /**
@@ -1010,10 +1130,11 @@ function stringsIn(value: Json, out: string[], numbers?: string[]): void {
 /**
  * Whether `value` holds a registered secret or a credential-shaped value:
  * the rule for refusing `persist` data and `audit` records (§6.7,
- * §5.18.10). A JSON value is read string by string and as its JSON text,
- * so `{"api_key": "..."}` is an assignment, and a registered value is
- * looked for in its strings, its member names and the JSON text of its
- * numbers (`{"card": 4111111111111111}`).
+ * §5.18.10). A JSON value is read string by string, each string value and
+ * each member name on its own, so no rule reads a match across two members;
+ * a value in a secret member (`{"api_key": "..."}`) counts as redaction
+ * would replace it. A registered value is looked for in its strings, its
+ * member names and the JSON text of its numbers (`{"card": 4111111111111111}`).
  */
 export function holdsCredential(value: Json, secrets: readonly string[] = []): boolean {
   const strings: string[] = [];
@@ -1023,7 +1144,10 @@ export function holdsCredential(value: Json, secrets: readonly string[] = []): b
   if ([...strings, ...numbers].some((s) => holdsRegistered(s, values))) return true;
   if (strings.some(credentialText)) return true;
   if (typeof value === 'string') return false;
+  // A list's flag read with the item after it (`-u alice:<secret>`).
+  const flagged: string[] = [];
+  flagTexts(value, flagged);
+  if (flagged.some(credentialText)) return true;
   // Data, not prose: what redaction replaces in a secret member.
-  if (secretMemberValue(value, false)) return true;
-  return credentialText(JSON.stringify(value));
+  return secretMemberValue(value, false);
 }

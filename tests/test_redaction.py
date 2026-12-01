@@ -7,6 +7,8 @@ from __future__ import annotations
 import copy
 import json
 import re
+import shutil
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -18,6 +20,7 @@ from grounded_agency.state.redaction import (
     DEFAULT_REDACTOR,
     MARKER,
     Redactor,
+    holds_credential,
     holds_secret,
     redact,
     redact_text,
@@ -825,6 +828,110 @@ def test_holds_credential_vector(vector: dict[str, Any]) -> None:
         assert redactor.holds_credential(wrapped) is expected
 
 
+# A list's flags (a command's arguments): the flags the option rules read in
+# a command's text, each a whole item, and items that are not one. The
+# value after each kind of flag holds a credential only read with the flag.
+_FLAG_VALUES = {
+    "user": "alice:" + "Sup3rS3cretPw",
+    "cookie": "sid=" + "9f8e7d6c5b4a3f2e1d0c",
+    "option": "S3cretPa" + "ssw0rdX",
+}
+LIST_FLAGS = {
+    "-u": "user",
+    "-U": "user",
+    "--user": "user",
+    "--proxy-user": "user",
+    "-b": "cookie",
+    "--cookie": "cookie",
+    "--password": "option",
+    "--PASSWORD": "option",
+    "--db-password": "option",
+    "--db_token": "option",
+    "--api-key": "option",
+    "--apikey": "option",
+    "--my-api_key": "option",
+    "--client-secret": "option",
+    "--credential": "option",
+    "--a1-b2-secret": "option",
+}
+NOT_LIST_FLAGS = [
+    "-p",
+    "-H",
+    "--header",
+    "--users",
+    "--USER",
+    "--Cookie",
+    "-B",
+    "-uu",
+    "-u ",
+    " -u",
+    "--dbpassword",
+    "---password",
+    "--db--password",
+    "--_password",
+    "--db-password-",
+    "x--password",
+    "--tokens",
+    "--credentials",
+    "--passſword",
+    "-",
+    "--",
+]
+
+
+@pytest.mark.parametrize("flag", list(LIST_FLAGS))
+def test_a_list_flag_is_read_with_the_item_after_it(flag: str) -> None:
+    value = _FLAG_VALUES[LIST_FLAGS[flag]]
+    assert not holds_credential({"argv": ["x", value]})
+    assert holds_credential({"argv": ["x", flag, value]})
+    # Nested, and in a tuple of the redactor's own (a Python caller's data).
+    assert holds_credential({"a": [{"b": ("x", flag, value)}]})
+    # Not when the value comes first or another item stands between.
+    assert not holds_credential({"argv": [value, flag]})
+    assert not holds_credential({"argv": [flag, "y", value]})
+
+
+@pytest.mark.parametrize("flag", list(LIST_FLAGS))
+def test_the_value_of_a_credential_option_is_secret(flag: str) -> None:
+    """The string after an option named for a credential is a secret
+    member's value (4 or more characters); a user or cookie option's is
+    read by the text rules only."""
+    option = LIST_FLAGS[flag] == "option"
+    assert holds_credential({"argv": ["x", flag, "abcd"]}) is option
+    assert not holds_credential({"argv": ["x", flag, "abc"]})
+    out, pointers = redact({"argv": ["x", flag, "abcd", "abc"]})
+    assert out["argv"][2] == ("[REDACTED]" if option else "abcd")
+    assert pointers == (["/argv/2"] if option else [])
+
+
+@pytest.mark.parametrize("item", NOT_LIST_FLAGS)
+def test_other_items_are_not_read_with_the_item_after_them(item: str) -> None:
+    for value in _FLAG_VALUES.values():
+        assert not holds_credential({"argv": ["x", item, value]}), value
+
+
+@pytest.mark.skipif(shutil.which("jq") is None, reason="needs jq")
+def test_the_hooks_read_the_same_list_flags() -> None:
+    """hooks/secret_member.jq (acs_flag, which the persist and audit hooks
+    use) takes the same items for flags as the Python and TypeScript
+    rules, and the same for options named for a credential
+    (acs_credential_flag), whose next item is a secret member's value."""
+    rule = (
+        Path(__file__).resolve().parents[1] / "hooks" / "secret_member.jq"
+    ).read_text(encoding="utf-8")
+    items = [*LIST_FLAGS, *NOT_LIST_FLAGS]
+    out = subprocess.run(
+        ["jq", "-c", rule + "\n[.[] | [acs_flag, acs_credential_flag]]"],
+        input=json.dumps(items),
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    assert dict(zip(items, json.loads(out), strict=True)) == {
+        i: [i in LIST_FLAGS, LIST_FLAGS.get(i) == "option"] for i in items
+    }
+
+
 @pytest.mark.parametrize("text", BLOCKED)
 def test_holds_credential_blocks(text: str) -> None:
     from grounded_agency.state.redaction import holds_credential
@@ -839,6 +946,24 @@ def test_holds_credential_lets_prose_pass(text: str) -> None:
 
     assert not holds_credential(text)
     assert not holds_credential({"todos": [{"content": text}]})
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        {"file": Path("ghp_" + "a" * 36)},
+        {"password": Path("abc12345xyz9")},
+        {"items": [b"password = 'hunter22xabc'"]},
+    ],
+    ids=["token_path", "path_under_password", "bytes"],
+)
+def test_holds_credential_reads_a_value_json_cannot_write(data: dict[str, Any]) -> None:
+    """A value JSON has no form for (a path, bytes) is read as its str, as
+    json.dumps(..., default=str) writes it: data is read one value at a
+    time, and such a value is one."""
+    from grounded_agency.state.redaction import holds_credential
+
+    assert holds_credential(data)
 
 
 # The forms the refusal rule reads and redaction does not: a long-prefix

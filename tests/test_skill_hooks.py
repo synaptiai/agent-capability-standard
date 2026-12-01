@@ -2089,6 +2089,33 @@ class TestAuditCommandHook:
         assert time.perf_counter() - started < 5
         assert_blocked(result, "cite it by reference or digest", F504)
 
+    def test_a_record_of_many_flags_is_decided_in_time(
+        self, tmp_path: Path, shell: str
+    ) -> None:
+        """A list of 60,000 user options, each read with the item after it
+        (acs_flag_pairs, with string functions), then one whose password
+        only that reading finds. Under 5 s where grep
+        is GNU grep; elsewhere the time grows linearly."""
+        hook = command_hook("audit", "PreToolUse", "Bash")
+
+        def seconds_at(n: int) -> float:
+            record = json.dumps(
+                {"argv": ["-U"] * n + ["-u", "alice:" + "Sup3rS3cretPw"]},
+                separators=(",", ":"),
+            )
+            command = f"printf '%s\\n' '{record}' >> .claude/audit/records.jsonl"
+            assert len(command) <= 1_000_000
+            started = time.perf_counter()
+            result = run_command(hook, bash_call(command), tmp_path, shell)
+            elapsed = time.perf_counter() - started
+            assert_blocked(result, "cite it by reference or digest", F504)
+            return elapsed
+
+        if GNU_GREP:
+            assert seconds_at(60_000) < 5
+        else:
+            assert_linear(seconds_at, 5_000, 10_000)
+
     @pytest.mark.parametrize(
         "note",
         ["ci key {key}", "AUDIT_HMAC_KEY={key}", "{key}"],
