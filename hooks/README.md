@@ -334,10 +334,14 @@ keeps the hook's tool list and read-only list subsets of the mapper's and its
   refuses it: the shared scan (`secret_scan.sh`, copied into the hook) over
   every string value and member name of the input, each on its own (never
   the input's JSON text as a whole, so no rule reads a match across two
-  members), and the SDK redactor's rule for data (`secret_member.jq`,
-  copied too), a value of 4 or more characters (or a number) that is not a
-  placeholder under a member named for a credential (or for credentials:
-  `secrets`, `api_keys`, but not `tokens` or `keys`), the value of a `{"name": "Authorization", "value": ...}`
+  members), and each list item that is a command-line flag the scan reads
+  (`-u`, `-b`, `--password`, ...) with the string after it (`-u
+  alice:<secret>`), and the SDK redactor's rule for data
+  (`secret_member.jq`, copied too), a value of 4 or more characters (or a
+  number) that is not a placeholder under a member named for a credential
+  (or for credentials: `secrets`, `api_keys`, but not `tokens` or `keys`;
+  nor `credentials` holding one of fetch's modes, `include`, `same-origin`
+  or `omit`), the value of a `{"name": "Authorization", "value": ...}`
   pair, or the second of a `["Cookie", ...]` tuple. A test keeps the
   hook's verdict the adapter's on the credential vectors and on data forms.
   The credentials the plugin holds itself are refused too: `AUDIT_HMAC_KEY`'s
@@ -2032,13 +2036,22 @@ for a credential, the value of a `{"name": "Authorization", "value": ...}`
 pair, or the second of a `["Cookie", ...]` tuple. A member is named for a
 credential when its name ends in a credential name or in the plural of one
 other than bare `token` and `key` (`passwords`, `secrets`, `credentials`,
-`api_keys`, `private_keys`; not `tokens`, `max_tokens` or `keys`). The
+`api_keys`, `private_keys`; not `tokens`, `max_tokens` or `keys`). A
+member, pair or tuple named `credentials` (in any letter case) whose value
+is exactly `include`, `same-origin` or `omit` (fetch's `credentials`
+option) is not a secret, unless it is inside another secret member. The
 pre-tool-use hook applies it to what a persist tool stores, the audit hook
 to the record an append writes (`{"password":"hunter2"}`, which the text
 scan, needing a long or quoted value, does not see), each refusing with
 `F504 CONSTRAINT_VIOLATED:`. Both hooks give the text scan the data's
 string values and member names one at a time, never its JSON text as a
-whole, so no rule reads a match across two members. It compares names in ASCII lower case, as the SDK
+whole, so no rule reads a match across two members. The file's
+`acs_flag_pairs` gives the scan one more text for each list item that is a
+flag the scan's option rules read (`-u`, `-U`, `--user`, `--proxy-user`,
+`-b` and `--cookie` as written, and an option named for a credential such
+as `--password` or `--db-token` in any letter case) and that a string
+follows: the flag and that string, joined by a blank, as the SDK reads
+them. It compares names in ASCII lower case, as the SDK
 does, with string functions rather than regular expressions, which jq
 compiles at each test (1 MB of members took 22 s that way, 2 s now); a
 name outside ASCII is also tested with Unicode case folding, so the hooks

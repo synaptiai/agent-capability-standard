@@ -207,14 +207,24 @@ The reference implementations enforce this by code:
   name on its own, never the data's JSON text as a whole, so no rule reads
   a match across two members (`{"note": "see https://user", "x":
   "abc@example.com"}` holds no URL password), in the refusal rule, in
-  redaction and in the plugin's hooks. A member name is a credential's
-  when it ends in a credential name, or in the plural of one other than
-  bare `token` and `key`: `passwords`, `passphrases`, `secrets`,
-  `credentials`, `api_keys`, `private_keys`, `signing_keys` and the other
-  key names are secret members, and `tokens`, `max_tokens`,
-  `input_tokens` and `keys` are not. A fetch options object's
-  `credentials` member is redacted too. The plurals are member names only:
-  the rules that read text read the singular names.
+  redaction and in the plugin's hooks. One exception: in a list, an item
+  that is one of the command-line flags the text rules read (`-u`, `-U`,
+  `--user`, `--proxy-user`, `-b`, `--cookie`, and an option named for a
+  credential such as `--password` or `--api-key`) is read by the refusal
+  rule together with the string after it, as one text (`["curl", "-u",
+  "alice:<secret>"]` reads `-u alice:<secret>`), as the command's text
+  would be read; no other two items are read together. A member name is a
+  credential's when it ends in a credential name, or in the plural of one
+  other than bare `token` and `key`: `passwords`, `passphrases`,
+  `secrets`, `credentials`, `api_keys`, `private_keys`, `signing_keys`
+  and the other key names are secret members, and `tokens`, `max_tokens`,
+  `input_tokens` and `keys` are not. A member named `credentials` (in any
+  letter case) whose value is exactly `include`, `same-origin` or `omit`
+  (fetch's `credentials` option) is neither redacted nor refused, and
+  neither is such a name/value pair's value or such a `[name, value]`
+  tuple's; any other value is a secret, and so is that value inside
+  another secret member. The plurals are member names only: the rules
+  that read text read the singular names.
 - The redactors, the refusal rule and the plugin's scan read a credential
   in the forms text carries it in: quotes escaped as JSON text inside a
   JSON string or a shell's double quotes escapes them

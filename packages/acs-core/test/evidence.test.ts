@@ -225,4 +225,68 @@ describe('credentials a refusal recognises (§6.7)', () => {
     expect(holdsCredential({ api_key: 'abc123def456ghi' })).toBe(true);
     expect(holdsCredential({ note: 'deploy with s3cr3t-value' }, ['s3cr3t-value'])).toBe(true);
   });
+
+  // A list's flags (a command's arguments): the flags the option rules read
+  // in a command's text, each a whole item, and items that are not one;
+  // tests/test_redaction.py holds the same lists. The value after each kind
+  // of flag holds a credential only read with the flag.
+  const flagValues = {
+    user: 'alice:' + 'Sup3rS3cretPw',
+    cookie: 'sid=' + '9f8e7d6c5b4a3f2e1d0c',
+    option: 'S3cretPa' + 'ssw0rdX',
+  } as const;
+  const flags: [string, keyof typeof flagValues][] = [
+    ['-u', 'user'],
+    ['-U', 'user'],
+    ['--user', 'user'],
+    ['--proxy-user', 'user'],
+    ['-b', 'cookie'],
+    ['--cookie', 'cookie'],
+    ['--password', 'option'],
+    ['--PASSWORD', 'option'],
+    ['--db-password', 'option'],
+    ['--db_token', 'option'],
+    ['--api-key', 'option'],
+    ['--apikey', 'option'],
+    ['--my-api_key', 'option'],
+    ['--client-secret', 'option'],
+    ['--credential', 'option'],
+    ['--a1-b2-secret', 'option'],
+  ];
+  const notFlags = [
+    '-p',
+    '-H',
+    '--header',
+    '--users',
+    '--USER',
+    '--Cookie',
+    '-B',
+    '-uu',
+    '-u ',
+    ' -u',
+    '--dbpassword',
+    '---password',
+    '--db--password',
+    '--_password',
+    '--db-password-',
+    'x--password',
+    '--tokens',
+    '--credentials',
+    '--passſword',
+    '-',
+    '--',
+  ];
+  it.each(flags)('reads the list flag %s with the item after it', (flag, kind) => {
+    const value = flagValues[kind];
+    expect(holdsCredential({ argv: ['x', value] })).toBe(false);
+    expect(holdsCredential({ argv: ['x', flag, value] })).toBe(true);
+    expect(holdsCredential({ a: [{ b: ['x', flag, value] }] })).toBe(true);
+    expect(holdsCredential({ argv: [value, flag] })).toBe(false);
+    expect(holdsCredential({ argv: [flag, 'y', value] })).toBe(false);
+  });
+  it.each(notFlags)('does not read %j with the item after it', (item) => {
+    for (const value of Object.values(flagValues)) {
+      expect(holdsCredential({ argv: ['x', item, value] })).toBe(false);
+    }
+  });
 });

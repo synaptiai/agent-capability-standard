@@ -695,25 +695,36 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   characters mixing letters and digits (the plugin's `persist` and `audit`
   hooks too; a list of names is not a tuple).
 - <a id="upgrade-data-per-value"></a>Python SDK, TypeScript package and plugin, credentials in JSON
-  data (Changed; Standard 1.2.0 §6.7): less data is refused, and more is
-  redacted.
+  data (Changed; Standard 1.2.0 §6.7): some data is no longer refused, and
+  more is redacted.
   - The refusal rule (`holds_credential`, `holdsCredential`, and the
     plugin's scan of a persist tool's data and of an audit record) reads
     each string value and each member name on its own, never the data's
     JSON text as a whole, so no rule reads a match across two members.
     `{"note": "see https://user", "x": "abc@example.com"}` is no longer
-    refused. A command's user or cookie option given as an array of
-    arguments (`["curl", "-u", "user:<secret>"]`, `["-b", "sid=<value>"]`)
-    is no longer refused either; redaction never replaced it.
+    refused.
+  - In a list, an item that is one of the command-line flags the text rules
+    read (`-u`, `-U`, `--user`, `--proxy-user`, `-b`, `--cookie`, and an
+    option named for a credential such as `--password` or `--api-key`) is
+    read together with the string after it, as one text, so a command
+    given as an array of arguments is refused as its text is:
+    `["curl", "-u", "alice:<secret>"]` and `["curl", "-b",
+    "sid=<value>"]` are refused. Redaction does not replace those values.
+    A credential option's value read this way is unquoted, so it is
+    refused when it has 12 or more characters mixing letters and digits:
+    `["mysql", "--password", "hunter2pass"]` is not refused, as the
+    command `mysql --password hunter2pass` is not.
   - A member named for credentials in the plural is a secret member:
     `passwords`, `passwds`, `passphrases`, `secrets`, `credentials` and the
     key names (`api_keys`, `secret_keys`, `access_keys`, `private_keys`,
     `account_keys`, `signing_keys`, `encryption_keys`, `hmac_keys`,
     `master_keys`) are redacted and refused as their singular names are.
     Bare `token` and `key` take no plural: `tokens`, `max_tokens`,
-    `input_tokens` and `keys` are not secret members. A fetch options
-    object's `credentials` member (`"include"`) is now redacted, and a
-    `persist` or `audit` call that stores one is refused. The plurals are
+    `input_tokens` and `keys` are not secret members. A member named
+    `credentials` (in any letter case) whose value is exactly `include`,
+    `same-origin` or `omit` (fetch's `credentials` option) is neither
+    redacted nor refused, nor is such a name/value pair or `[name, value]`
+    tuple; any other value of a `credentials` member is. The plurals are
     member names only; text is read with the singular names.
 - Python SDK, TypeScript package and plugin, credential forms (Standard
   1.2.0 §6.7): the redactors, the refusal rule (`holds_credential`,
@@ -3145,9 +3156,12 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   restores through `CheckpointTracker.restore_checkpoint` with a
   `FileSnapshotStore` and checks the restore it returns (#167).
 - Redactors, refusal rule and plugin hooks: JSON data is read one string
-  value or member name at a time, never as its JSON text, and a member
-  named in the plural for credentials (`secrets`, `credentials`,
-  `passwords`, `api_keys`; not `tokens` or `keys`) is a secret member
+  value or member name at a time, never as its JSON text, except that a
+  list's command-line flag (`-u`, `-b`, `--password`, ...) is read with the
+  string after it; a member named in the plural for credentials
+  (`secrets`, `credentials`, `passwords`, `api_keys`; not `tokens` or
+  `keys`) is a secret member, but `credentials` holding one of fetch's
+  modes (`include`, `same-origin`, `omit`) is not
   ([upgrading](#upgrade-data-per-value)).
 
 ### Fixed

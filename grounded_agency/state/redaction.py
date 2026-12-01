@@ -110,6 +110,10 @@ and so is a header given as a pair: the ``value`` member of an object whose
 ``name``, ``key`` or ``header`` member (in any case) is a secret member's
 name (HAR, Postman, Kubernetes ``env``), and the second element of a
 two-element list whose first is one (``[["Authorization", "Basic ..."]]``).
+fetch's ``credentials`` option is the exception: a member, pair or tuple
+named ``credentials`` (in any case) whose value is exactly ``include``,
+``same-origin`` or ``omit`` is not a secret member's value, unless it is
+inside another secret member.
 A secret member's value is redacted whole when it is a string of 4 or more
 characters or a number, and when it is a list or an object, each such
 string and number in it is (a header's list of values, a ``{"value": ...}``
@@ -157,7 +161,12 @@ The plugin's ``hooks/secret_scan.sh`` applies the same rule to text, and
 ``tests/conformance/secrets/credentials.json`` pins it for the three. JSON
 data is read string by string: each string value and each member name on
 its own, never the data's JSON text, so no rule reads a match across two
-members. In JSON data, which is not prose, it also recognises what
+members; and, in a list, each item that is one of the command-line flags
+the option rules above read (``-u``, ``-U``, ``--user``, ``--proxy-user``,
+``-b``, ``--cookie``, and an option named for a credential, whole) is read
+with the string after it as one text (``["curl", "-u",
+"alice:<secret>"]`` reads ``-u alice:<secret>``), as the command's text
+is. In JSON data, which is not prose, it also recognises what
 redaction does in a
 secret member (above), unless the string is a placeholder: data holding a
 secret the host recognises is refused (§6.7), so ``{"password": "correct
@@ -320,6 +329,17 @@ _PAIR_TEXT = rf"{_PAIR_HEAD}{_QUOTE}{_VALUE_SCHEME}"
 _OPTION_SEPARATOR = (
     rf"(?:{_WS}+(?:{_QUOTE})?|=(?:{_QUOTE})?|(?:{_QUOTE})?{_WS}*,{_WS}*{_QUOTE})"
 )
+# The command-line flags the option rules below read, short and long, as
+# written (no other letter case): a command's user option (curl's `-u`,
+# `-U`, `--user`, `--proxy-user`), curl's cookie option (`-b`, `--cookie`)
+# and an option named for a credential (`--password`, `--api-key`,
+# `--db-token`, in any letter case). _LIST_FLAG reads the same flags as a
+# list's items.
+_USER_SHORT = r"-[uU]"
+_USER_LONG = r"--(?:proxy-)?user"
+_COOKIE_SHORT = r"-b"
+_COOKIE_LONG = r"--cookie"
+_CREDENTIAL_LONG = rf"--(?:[A-Za-z0-9]+[_-])*(?:{_NAMES})"
 # A command's user option, up to the user's password: curl's `-u
 # user:<secret>` (also `-uuser:...`), `--user`, `--proxy-user` and `-U`.
 # The user's name is read for at most 256 characters: an attempt starts at
@@ -327,19 +347,19 @@ _OPTION_SEPARATOR = (
 # `.-u.-u.-u...` holds one at each of its positions, so an unbounded name
 # was read again from each to the run's end.
 _USER_OPTION = (
-    rf"{_after('A-Za-z0-9_-')}(?:-[uU]{_OPTION_SEPARATOR}?|--(?:proxy-)?user"
+    rf"{_after('A-Za-z0-9_-')}(?:{_USER_SHORT}{_OPTION_SEPARATOR}?|{_USER_LONG}"
     rf"{_OPTION_SEPARATOR})[^{_NOT_WS}:\"'\\]{{0,256}}:"
 )
 # ... and the same option up to the quote its value opens with.
 _USER_OPTION_QUOTE_SEPARATOR = rf"(?:{_WS}+|=|(?:{_QUOTE})?{_WS}*,{_WS}*)"
 _USER_OPTION_NAME = (
-    rf"{_after('A-Za-z0-9_-')}(?:-[uU]{_USER_OPTION_QUOTE_SEPARATOR}?|--(?:proxy-)?user"
+    rf"{_after('A-Za-z0-9_-')}(?:{_USER_SHORT}{_USER_OPTION_QUOTE_SEPARATOR}?|{_USER_LONG}"
     rf"{_USER_OPTION_QUOTE_SEPARATOR})"
 )
 # A command's option named for a credential (`--password`, `--api-key`,
 # `--db-token`), and what separates it from a value given after blanks or as
 # a list's next item; `--password=...` is an assignment.
-_CREDENTIAL_OPTION_NAME = rf"{_after('A-Za-z0-9_-')}--(?:[A-Za-z0-9]+[_-])*(?:{_NAMES})"
+_CREDENTIAL_OPTION_NAME = rf"{_after('A-Za-z0-9_-')}{_CREDENTIAL_LONG}"
 _CREDENTIAL_OPTION_SEPARATOR = rf"(?:{_WS}+|(?:{_QUOTE})?{_WS}*,{_WS}*)"
 # ... up to its value, which is not another option.
 _CREDENTIAL_OPTION = (
@@ -351,11 +371,12 @@ _ASSIGN = rf"(?:{_NAMES})(?:{_QUOTE})?{_WS}*{_SEP}{_WS}*"
 # curl's cookie option (`-b`, `--cookie`), up to the quote its value opens
 # with, and up to its value, quoted or not, as the user option's.
 _COOKIE_OPTION_NAME = (
-    rf"{_after('A-Za-z0-9_-')}(?:-b{_USER_OPTION_QUOTE_SEPARATOR}?"
-    rf"|--cookie{_USER_OPTION_QUOTE_SEPARATOR})"
+    rf"{_after('A-Za-z0-9_-')}(?:{_COOKIE_SHORT}{_USER_OPTION_QUOTE_SEPARATOR}?"
+    rf"|{_COOKIE_LONG}{_USER_OPTION_QUOTE_SEPARATOR})"
 )
 _COOKIE_OPTION = (
-    rf"{_after('A-Za-z0-9_-')}(?:-b{_OPTION_SEPARATOR}?|--cookie{_OPTION_SEPARATOR})"
+    rf"{_after('A-Za-z0-9_-')}(?:{_COOKIE_SHORT}{_OPTION_SEPARATOR}?"
+    rf"|{_COOKIE_LONG}{_OPTION_SEPARATOR})"
 )
 # A .netrc entry's password (`machine <host> login <user> password
 # <secret>`, `default password <secret>`), up to its value: a netrc keyword,
@@ -758,6 +779,38 @@ def _letters_and_digits(value: str) -> bool:
     return bool(re.search(r"[0-9]", value) and re.search(r"[A-Za-z]", value))
 
 
+# A list's item that is one of the option rules' flags (above), whole: the
+# user and cookie options as written, an option named for a credential in
+# any letter case. In a list (a command's arguments), such an item is read
+# with the item after it, as one text (`-u alice:<secret>`).
+_LIST_FLAG = re.compile(
+    rf"{_USER_SHORT}|{_USER_LONG}|{_COOKIE_SHORT}|{_COOKIE_LONG}", re.ASCII
+)
+_LIST_CREDENTIAL_FLAG = re.compile(_CREDENTIAL_LONG, re.ASCII | re.IGNORECASE)
+
+
+def _list_flag(value: Any) -> bool:
+    """Whether a list's item is a flag of the option rules, whole."""
+    return isinstance(value, str) and bool(
+        _LIST_FLAG.fullmatch(value) or _LIST_CREDENTIAL_FLAG.fullmatch(value)
+    )
+
+
+def _flag_texts(value: Any, out: list[str]) -> None:
+    """Each flag of a list in JSON data (:func:`_list_flag`) that a string
+    follows, read with that string as one text: ``<flag> <next>``, as a
+    command's text gives them (``["curl", "-u", "alice:<secret>"]`` reads
+    ``-u alice:<secret>``). Two other items are never read together."""
+    if isinstance(value, Mapping):
+        for v in value.values():
+            _flag_texts(v, out)
+    elif isinstance(value, (list, tuple)):
+        for i, v in enumerate(value):
+            if i + 1 < len(value) and isinstance(value[i + 1], str) and _list_flag(v):
+                out.append(f"{v} {value[i + 1]}")
+            _flag_texts(v, out)
+
+
 def _credential_text(text: str) -> bool:
     """Whether ``text`` holds a credential-shaped value, read with the JSON
     escapes of :data:`_ESCAPED` decoded."""
@@ -811,38 +864,63 @@ _SECRET_MEMBER = re.compile(
 # `key`), and the one that holds its value.
 _PAIR_NAME = re.compile(r"name|key|header", re.ASCII | re.IGNORECASE)
 _PAIR_VALUE = re.compile(r"value", re.ASCII | re.IGNORECASE)
+# fetch's `credentials` option (the name in any letter case) and its modes,
+# exactly as written: a member, a pair or a tuple so named that holds one is
+# not a secret.
+_FETCH_CREDENTIALS = re.compile(r"credentials", re.ASCII | re.IGNORECASE)
+_FETCH_MODES = frozenset({"include", "same-origin", "omit"})
 
 
-def _secret_pair(value: Mapping[Any, Any]) -> bool:
-    """Whether an object is a header or credential given as a name/value
-    pair: a ``name``, ``key`` or ``header`` member holds a secret member's
-    name, so its ``value`` member is a secret member."""
-    return any(
-        _PAIR_NAME.fullmatch(str(k))
+def _fetch_mode(name: Any, value: Any) -> bool:
+    """Whether ``value`` under the name ``name`` is fetch's ``credentials``
+    option holding one of its modes (``{"credentials": "include"}``)."""
+    return (
+        isinstance(value, str)
+        and value in _FETCH_MODES
+        and bool(_FETCH_CREDENTIALS.fullmatch(str(name)))
+    )
+
+
+def _pair_names(value: Mapping[Any, Any]) -> list[str]:
+    """The secret members' names an object's ``name``, ``key`` or
+    ``header`` members hold: when there is one, the object is a header or
+    credential given as a name/value pair, and its ``value`` member is a
+    secret member."""
+    return [
+        v
+        for k, v in value.items()
+        if _PAIR_NAME.fullmatch(str(k))
         and isinstance(v, str)
         and _SECRET_MEMBER.fullmatch(v)
-        for k, v in value.items()
-    )
+    ]
 
 
 def _secret_tuple(value: Sequence[Any]) -> bool:
     """Whether a list is a ``[name, value]`` tuple whose name is a secret
-    member's: its second element is secret."""
+    member's: its second element is secret, unless it is one of fetch's
+    modes under ``credentials``."""
     return (
         len(value) == 2
         and isinstance(value[0], str)
         and bool(_SECRET_MEMBER.fullmatch(value[0]))
+        and not _fetch_mode(value[0], value[1])
     )
 
 
-def _member_secret(key: Any, secret: bool, pair: bool) -> bool:
-    """Whether the member named ``key`` is a secret member: within one, a
-    credential's or header's name, or the value of a pair (``pair``)."""
+def _member_secret(key: Any, value: Any, secret: bool, pair: list[str]) -> bool:
+    """Whether the member named ``key``, holding ``value``, is a secret
+    member: within one; a credential's or header's name; or the value of a
+    pair whose names are ``pair``. fetch's ``credentials`` option holding
+    one of its modes is not one, as a member or as a pair's value."""
+    if secret:
+        return True
     name = str(key)
+    if _SECRET_MEMBER.fullmatch(name):
+        return not _fetch_mode(name, value)
     return (
-        secret
-        or bool(_SECRET_MEMBER.fullmatch(name))
-        or (pair and bool(_PAIR_VALUE.fullmatch(name)))
+        bool(pair)
+        and bool(_PAIR_VALUE.fullmatch(name))
+        and not all(_fetch_mode(n, value) for n in pair)
     )
 
 
@@ -861,9 +939,9 @@ def _secret_member_value(value: Any, secret: bool = False) -> bool:
     if secret and _secret_scalar(value):
         return not (isinstance(value, str) and _PLACEHOLDER.fullmatch(value))
     if isinstance(value, dict):
-        pair = not secret and _secret_pair(value)
+        pair = [] if secret else _pair_names(value)
         return any(
-            _secret_member_value(v, _member_secret(k, secret, pair))
+            _secret_member_value(v, _member_secret(k, v, secret, pair))
             for k, v in value.items()
         )
     if isinstance(value, (list, tuple)):
@@ -1140,6 +1218,11 @@ class Redactor:
             return True
         if isinstance(value, str):
             return False
+        # A list's flag read with the item after it (`-u alice:<secret>`).
+        flagged: list[str] = []
+        _flag_texts(value, flagged)
+        if any(_credential_text(s) for s in flagged):
+            return True
         # Data, not prose: what redaction replaces in a secret member.
         return _secret_member_value(value)
 
@@ -1203,7 +1286,7 @@ class Redactor:
             return text
         if isinstance(value, dict):
             # A name/value pair whose name is a secret member's.
-            pair = not secret and _secret_pair(value)
+            pair = [] if secret else _pair_names(value)
             out: dict[str, Any] = {}
             for k, v in value.items():
                 name, renamed = self.redact_text(str(k))
@@ -1217,7 +1300,7 @@ class Redactor:
                 here = f"{pointer}/{_pointer_token(name)}"
                 if renamed:
                     pointers.append(here)
-                member_secret = _member_secret(k, secret, pair)
+                member_secret = _member_secret(k, v, secret, pair)
                 if member_secret and _secret_scalar(v):
                     out[name] = MARKER
                     if not renamed:
