@@ -324,7 +324,7 @@ findings file and the PVC review, checked against the tree.
      asks them (#140).
    - Done: the twelve texts were filed in `standardagents/spec` on
      2026-11-30 as #58 to #69, after a re-check against upstream `f462a67`
-     that day; their links into this repository point at `407ff39`, and the
+     that day; their links into this repository point at `907314f`, and the
      folder's README and the integration guide link each issue.
    - Decided (2026-11-30): SA-Q05, Q08, Q15, Q17, Q18, Q19, Q23, Q27, Q28
      and Q30 are asked together in one clarifications issue, grouped by

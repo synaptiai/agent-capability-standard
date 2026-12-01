@@ -128,12 +128,12 @@ under each combination of the two flags.
 
 The [Agent Capability Standard](https://github.com/synaptiai/agent-capability-standard)
 is one consumer. Its
-[reference binding for Standard Agents](https://github.com/synaptiai/agent-capability-standard/tree/407ff39db374b1ad9846e4fa954ecd4e52f40e2f/examples/standard_agents)
+[reference binding for Standard Agents](https://github.com/synaptiai/agent-capability-standard/tree/907314f9cc8754e6c96c7d3fc78dbbddb201fba7/examples/standard_agents)
 keeps a restore point in a thread file, so a rollback rests on persistence
 the text describes and does not require; a workflow run hosted in a thread
 has to end a wait at its timeout, and a scheduled effect is the only timer;
 and a tool that declines a call explains why in its result, so whether the
 model sees that result on its next step decides whether the agent can
 proceed. The
-[integration notes](https://github.com/synaptiai/agent-capability-standard/blob/407ff39db374b1ad9846e4fa954ecd4e52f40e2f/docs/integrations/standard_agents.md)
+[integration notes](https://github.com/synaptiai/agent-capability-standard/blob/907314f9cc8754e6c96c7d3fc78dbbddb201fba7/docs/integrations/standard_agents.md)
 have the detail.
