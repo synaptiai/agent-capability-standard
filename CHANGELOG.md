@@ -3074,8 +3074,9 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   ontology 2.2.0.
 - The Standard Agents binding (`examples/standard_agents/`) depends on
   `@standardagents/spec` 0.45.13 and `@standardagents/openrouter` 0.45.13,
-  whose peer dependency is that `@standardagents/spec`; both type packages
-  declare `SPEC_VERSION` 0.2.0. The mapping's rows still cite 0.45.10.
+  whose peer dependency is that `@standardagents/spec`. `@standardagents/spec`
+  0.45.13 declares `SPEC_VERSION` 0.2.0, as 0.45.10 does; the mapping's rows
+  cite 0.45.10.
 - The `send`, `rollback`, `checkpoint`, `persist` and `transform` skills'
   prompt hooks no longer judge what code decides (approval, a checkpoint,
   rate limits, expiry); what they still judge is labelled a model-judged

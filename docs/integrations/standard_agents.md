@@ -382,7 +382,7 @@ works it out.
 | REASON | `plan`, `decompose`, `critique`, `explain` | Prompt tools. Every capability in the layer is low risk, so no flag needs enforcing |
 | MODEL | `state`, `transition`, `attribute`, `ground`, `simulate` | The world model is data the agent keeps in thread files or values, one version per change. `ground` is a function tool that resolves the cited records and asks `state.decide()` whether they support the claim |
 | SYNTHESIZE | `generate`, `transform`, `integrate` | A model step that must call one output tool whose arguments mirror the capability's output. The tool checks that each anchor resolves |
-| EXECUTE | `execute`, `mutate`, `send` | Grounded function tools, behind approval and, for `mutate` and `send`, a checkpoint. `execute` can run on `state.runCode` where the runtime has it; a tool that runs code its arguments supply is a shell-like tool ([§5.18.3](../../spec/STANDARD-v1.2.0.md#5183-classification)), and since the binding applies no classifier and declares no operating-system boundary, each of its calls is checked at the tool's worst case, the capability it is defined with. A `send` scheduled as an effect can still be cancelled before it goes out |
+| EXECUTE | `execute`, `mutate`, `send` | Grounded function tools, behind approval and, for `mutate` and `send`, a checkpoint. `execute` can run on `state.runCode` where the runtime has it; a tool that runs code its arguments supply is a shell-like tool ([§5.18.3](../../spec/STANDARD-v1.2.0.md#5183-classification)), and since the binding applies no classifier and declares no operating-system boundary, each of its calls is checked at the tool's worst case, the capability it is defined with. The example defines no such tool, so the binding's statement lists none; a deployment that adds one names it in the statement's `shell_tools` with no boundary (`none`). A `send` scheduled as an effect can still be cancelled before it goes out |
 | VERIFY | `verify`, `checkpoint`, `rollback`, `constrain`, `audit` | Grounded function tools. A quorum on `constrain` is counted by code, from one child per reviewer. `audit` is a tool, backed by the audit hook |
 | REMEMBER | `persist`, `recall` | Function tools over `setValue` and `getValue`, under a key prefix of their own, with expiry checked on read |
 | COORDINATE | `delegate`, `synchronize`, `invoke`, `inquire` | `delegate` is the injected `subagent_create`, or a grounded tool that creates the child. `synchronize` is code over several children. `invoke` is a nested ACS workflow and stays inside the executor; a prompt tool is classified by what it does. `inquire` is a tool whose questions the model then puts to the person |
@@ -962,7 +962,8 @@ checkpoint's maximum age (ten minutes), how it obtains approval (recorded
 through the endpoint) and how it keeps a check and its use atomic (the
 runtime's order, and `serially` within a realm). It lists its host gaps, the
 rows of the table above that rest on SA behaviour the text does not state,
-and no check of §5.18.10 it does not apply: it applies the destination
+and no check of §5.18.10, nor the rule for shell-like tools, that it does
+not apply: it applies the destination
 policies in force to every `send` tool (`configureLayer`, §4.4.2) and the
 secret checks of `persist` and `audit`, redacts every trace entry it
 writes (§6.7), and checks every grounded tool's output, and a nested plain
