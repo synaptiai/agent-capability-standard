@@ -103,8 +103,9 @@ domain_sources:
     default_trust: 0.90
 
 # Each workflow below is defined in schemas/workflows/audio_workflows.yaml.
-# The guide's speaker_verification is not listed: disclosing an identity is a
-# send step, and who approves it and where it goes are not decided.
+# The guide's speaker_verification is not listed: disclosing a verified
+# identity is biometric identification, which the EU AI Act treats as
+# high-risk; issue #231 decides how it may disclose one, or drops it.
 workflows:
   - speech_recognition_pipeline
   - audio_classification_pipeline

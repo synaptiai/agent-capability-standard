@@ -101,10 +101,10 @@ the text of its `SPEC_VERSION`, or carries the tag.
 
 The [Agent Capability Standard](https://github.com/synaptiai/agent-capability-standard)
 is one consumer. Its
-[reference binding for Standard Agents](https://github.com/synaptiai/agent-capability-standard/tree/407ff39db374b1ad9846e4fa954ecd4e52f40e2f/examples/standard_agents)
+[reference binding for Standard Agents](https://github.com/synaptiai/agent-capability-standard/tree/907314f9cc8754e6c96c7d3fc78dbbddb201fba7/examples/standard_agents)
 treats every types-only member as not portable: it pins the text version,
 the upstream commit and the types version together, and repeats a refusal
 code in a tool result's `error` text because it cannot rely on a field the
 text does not define. The
-[integration notes](https://github.com/synaptiai/agent-capability-standard/blob/407ff39db374b1ad9846e4fa954ecd4e52f40e2f/docs/integrations/standard_agents.md)
+[integration notes](https://github.com/synaptiai/agent-capability-standard/blob/907314f9cc8754e6c96c7d3fc78dbbddb201fba7/docs/integrations/standard_agents.md)
 have the detail.

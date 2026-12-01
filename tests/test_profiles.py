@@ -171,6 +171,249 @@ def test_every_domain_catalog_validates_strictly_under_its_own_profile(
         assert report["diagnostics"] == [], (path.name, report["diagnostics"])
 
 
+# A domain guide's workflow that is in no catalog, with the issue that keeps
+# it out: disclosing a verified identity is biometric identification (#231).
+NOT_IN_A_CATALOG = {"audio": {"speaker_verification"}}
+MODALITY_DOMAINS = ("vision", "audio", "multimodal")
+
+
+def guide_workflow_ids(domain: str) -> set[str]:
+    """The ids of the "Available Workflows" headings of a domain guide,
+    formed as the site forms them (`headingWorkflowId`)."""
+    import re
+
+    text = (ROOT / "docs" / "domains" / domain / "README.md").read_text("utf-8")
+    section = text.split("## Available Workflows", 1)[1].split("\n## ", 1)[0]
+    return {
+        re.sub(r"[^a-z0-9]+", "_", title.lower()).strip("_")
+        for title in re.findall(r"^### \d+\. (.+)$", section, re.MULTILINE)
+    }
+
+
+def domain_catalog(domain: str) -> dict[str, Any]:
+    path = ROOT / "schemas" / "workflows" / f"{domain}_workflows.yaml"
+    return dict(_core.load_yaml(str(path)))
+
+
+@pytest.mark.parametrize("domain", MODALITY_DOMAINS)
+def test_the_catalog_defines_every_guide_workflow_the_profile_lists(
+    domain: str,
+) -> None:
+    """Every workflow of a modality domain's guide is in its catalog and its
+    profile's `workflows` list, except one kept out by a maintainer decision
+    (#158)."""
+    profile = _core.load_yaml(str(ROOT / "schemas" / "profiles" / f"{domain}.yaml"))
+    defined = set(domain_catalog(domain))
+    kept_out = NOT_IN_A_CATALOG.get(domain, set())
+    assert guide_workflow_ids(domain) - kept_out == defined
+    assert set(profile["workflows"]) == defined
+    assert not kept_out & defined
+
+
+@pytest.mark.parametrize(
+    ("domain", "workflow_id"),
+    [("vision", "image_generation_review"), ("multimodal", "text_to_image_generation")],
+)
+def test_a_generated_image_is_released_by_a_send_a_person_approves(
+    validator: _core.Validator, domain: str, workflow_id: str
+) -> None:
+    """The generation workflows keep the image after a checkpoint, then
+    release it with a `send` step: its destination is a workflow input, it
+    has its own checkpoint before it (one checkpoint authorises one step,
+    §5.2.2), it runs only when the `constrain` check before it passed, a
+    `verify` after it checks the delivery, and under the profile a person
+    approves it (§5.14, §5.21.3). Every step after the prompt check runs only
+    when the prompt passed, except the audit, which always runs and records
+    the prompt check (#158)."""
+    workflow = domain_catalog(domain)[workflow_id]
+    steps = workflow["steps"]
+    capabilities = [s["capability"] for s in steps]
+    assert capabilities[-6:] == [
+        "checkpoint",
+        "persist",
+        "checkpoint",
+        "send",
+        "verify",
+        "audit",
+    ]
+    assert "verify" not in capabilities[:-2]
+    keep, release = steps[-5], steps[-3]
+    assert keep["requires_checkpoint"] is True
+    assert release["input_bindings"]["destination"] == "${destination}"
+    assert workflow["inputs"]["destination"]["required"] is True
+    check = next(s for s in steps if s["store_as"] == "check_out")
+    assert check["capability"] == "constrain"
+    for step in steps[-4:-1]:
+        assert step["condition"] == "${check_out.compliant} == true"
+    order = [s["store_as"] for s in steps]
+    prompt_check = order.index("prompt_check_out")
+    assert steps[prompt_check]["capability"] == "constrain"
+    assert capabilities.index("generate") > prompt_check
+    for step in steps[prompt_check + 1 : -4]:
+        assert step["condition"] == "${prompt_check_out.compliant} == true"
+    assert not any("gates" in s for s in steps)
+    audit = steps[-1]
+    assert "condition" not in audit
+    event = audit["input_bindings"]["event"]
+    assert event["prompt_compliant"] == "${prompt_check_out.compliant}"
+    assert event["prompt_violations"] == "${prompt_check_out.violations: array<any>}"
+    declared = {
+        k: release[k]
+        for k in ("risk", "mutation", "requires_checkpoint", "requires_approval")
+    }
+    assert declared == {
+        "risk": "high",
+        "mutation": True,
+        "requires_checkpoint": True,
+        "requires_approval": True,
+    }
+    profile = _core.load_yaml(str(ROOT / workflow["profile"]))
+    flags = validator.profile_flags([profile], "send", declared)
+    assert flags["requires_approval"] is True and flags["person"] is True
+
+
+class GenerationHost(FakeHost):
+    """Answers each capability of the generation workflows with a grounded
+    output, and the two `constrain` checks as told (a failed check with a
+    violation); records what it is asked."""
+
+    ANCHORS = [{"ref": "file:style_guide.md", "kind": "file"}]
+    OUTPUTS: dict[str, dict[str, Any]] = {
+        "retrieve": {"data": {"palette": "mono"}, "confidence": 1.0},
+        "observe": {"observation": {"intent": "diagram"}, "confidence": 0.95},
+        "generate": {"content": {"image": "png"}, "confidence": 0.9},
+        "detect": {"detected": False, "matches": [], "confidence": 0.9},
+        "ground": {"grounded": True, "evidence": [], "confidence": 0.9},
+        "explain": {"explanation": "provenance", "confidence": 0.9},
+        "checkpoint": {"checkpoint_id": "cp"},
+        "persist": {"stored": True},
+        "send": {"sent": True, "response": {"status": 200}},
+        "verify": {"passed": True, "confidence": 0.9},
+        "audit": {"recorded": True},
+    }
+
+    def __init__(self, prompt_ok: bool, image_ok: bool) -> None:
+        super().__init__(Clock())
+        self.prompt_ok, self.image_ok = prompt_ok, image_ok
+        self.sent_to: list[str] = []
+        self.asked: list[dict[str, Any]] = []
+        self.audited: list[dict[str, Any]] = []
+
+    def invoke_capability(self, action: dict[str, Any]) -> dict[str, Any]:
+        cap, inputs = action["capability"], action["inputs"]
+        self.calls.append(cap)
+        if cap == "constrain":
+            target = inputs["target"]
+            image_check = isinstance(target, dict) and "image" in target
+            ok = self.image_ok if image_check else self.prompt_ok
+            value: dict[str, Any] = {
+                "compliant": ok,
+                "violations": [] if ok else [self.violation(image_check)],
+            }
+        else:
+            value = dict(self.OUTPUTS[cap])
+        if cap == "send":
+            self.sent_to.append(inputs["destination"])
+        if cap == "audit":
+            self.audited.append(inputs["event"])
+        return {"kind": "Output", "value": {**value, "evidence_anchors": self.ANCHORS}}
+
+    def request_approval(self, action: dict[str, Any]) -> dict[str, Any]:
+        self.asked.append(action)
+        return super().request_approval(action)
+
+    @staticmethod
+    def violation(image_check: bool) -> dict[str, str]:
+        checked = "image" if image_check else "prompt"
+        return {"rule": "no_logos", "reason": f"The {checked} asks for a logo."}
+
+
+@pytest.mark.parametrize(
+    ("domain", "workflow_id"),
+    [("vision", "image_generation_review"), ("multimodal", "text_to_image_generation")],
+)
+@pytest.mark.parametrize(
+    ("prompt_ok", "image_ok", "calls_end", "released"),
+    [
+        (
+            True,
+            True,
+            ["checkpoint", "persist", "checkpoint", "send", "verify", "audit"],
+            True,
+        ),
+        (True, False, ["explain", "checkpoint", "persist", "audit"], False),
+        (False, True, ["constrain", "audit"], False),
+    ],
+    ids=["both-pass", "image-fails", "prompt-fails"],
+)
+def test_a_generation_workflow_releases_only_a_checked_image(
+    domain: str,
+    workflow_id: str,
+    prompt_ok: bool,
+    image_ok: bool,
+    calls_end: list[str],
+    released: bool,
+) -> None:
+    """Run under its own profile: a checked image goes to the destination
+    input once a person approves; an image that fails the check is kept and
+    not released; for a prompt that fails, nothing is generated, kept or
+    released and no approval is asked, and the run still ends with one audit
+    entry that records why (#158)."""
+    engine = WorkflowEngine(ONTOLOGY, schema_root=ROOT)
+    engine.load_catalog(ROOT / "schemas" / "workflows" / f"{domain}_workflows.yaml")
+    runner = WorkflowRunner(
+        engine, profiles=[ROOT / "schemas" / "profiles" / f"{domain}.yaml"]
+    )
+    host = GenerationHost(prompt_ok, image_ok)
+    inputs = {
+        "request": {"request_id": "r1", "prompt": "a diagram", "style_guide": "sg"},
+        "destination": "https://example.com/inbox",
+    }
+    result = runner.run(workflow_id, inputs, host, attendance="attended")
+    assert (result.ok, result.code) == (True, None)
+    assert host.calls[-len(calls_end) :] == calls_end
+    for cap in ("generate", "ground", "explain", "checkpoint", "persist"):
+        assert (cap in host.calls) is prompt_ok
+    assert host.calls.count("constrain") == (2 if prompt_ok else 1)
+    (event,) = host.audited
+    assert event["prompt_compliant"] is prompt_ok
+    assert event["prompt_violations"] == (
+        [] if prompt_ok else [GenerationHost.violation(image_check=False)]
+    )
+    assert event["released"] is (True if released else None)
+    assert host.sent_to == (["https://example.com/inbox"] if released else [])
+    if released:
+        (asked,) = host.asked
+        assert asked["approver"]["kind"] == "human"
+        assert asked["approver"].get("always_ask") is True
+    else:
+        assert host.asked == []
+
+
+def test_audio_quality_assessment_grounds_its_disposition_and_keeps_it_either_way() -> (
+    None
+):
+    """As visual_quality_inspection does: a `ground` step ties the detected
+    artifacts and the disposition to the measured signal, and the result is
+    kept whether or not it is grounded, with the grounded flag (#158)."""
+    steps = domain_catalog("audio")["audio_quality_assessment"]["steps"]
+    by_output = {s["store_as"]: s for s in steps}
+    ground = by_output["grounded_out"]
+    assert ground["capability"] == "ground"
+    order = [s["store_as"] for s in steps]
+    assert order.index("disposition_out") < order.index("grounded_out")
+    assert order.index("grounded_out") < order.index("report_out")
+    assert {
+        "${signal_out}",
+        "${snr_out}",
+        "${artifacts_out}",
+        "${disposition_out}",
+    } <= set(ground["input_bindings"]["sources"])
+    keep = by_output["result_out"]
+    assert keep["input_bindings"]["data"]["grounded"] == "${grounded_out.grounded}"
+    assert "condition" not in keep and "condition" not in by_output["checkpoint_out"]
+
+
 @pytest.mark.asyncio
 async def test_the_adapter_asks_a_person_for_every_call_under_healthcare(
     ontology_path: str, tmp_path: Path

@@ -57,3 +57,57 @@ def test_every_shipped_step_domain_is_a_domain_id() -> None:
     assert seen and all(is_domain_id(d) for d in seen), sorted(
         d for d in seen if not is_domain_id(d)
     )
+
+
+MODALITIES = ("image", "audio", "text", "video", "multimodal")
+
+
+def catalog_step_values() -> tuple[set[tuple[str, str]], set[tuple[str, str]]]:
+    """The (capability, domain) pairs and the transform (source, target)
+    format pairs of the domain catalogs' steps."""
+    import yaml
+
+    domains: set[tuple[str, str]] = set()
+    formats: set[tuple[str, str]] = set()
+    for path in sorted((ROOT / "schemas" / "workflows").glob("*.yaml")):
+        for wf in (yaml.safe_load(path.read_text()) or {}).values():
+            for step in wf.get("steps") or [] if isinstance(wf, dict) else []:
+                if isinstance(step.get("domain"), str):
+                    domains.add((step["capability"], step["domain"]))
+                bindings = step.get("input_bindings") or {}
+                if step["capability"] == "transform" and "source_format" in bindings:
+                    formats.add(
+                        (str(bindings["source_format"]), str(bindings["target_format"]))
+                    )
+    return domains, formats
+
+
+@pytest.mark.parametrize("domain", ["vision", "audio", "multimodal"])
+def test_a_modality_guide_uses_the_catalogs_domain_values(domain: str) -> None:
+    """The capability examples of the vision, audio and multimodal guides name
+    a step's domain as `<modality>.<specialization>` (or a bare modality), and
+    a specialized value is one a domain catalog uses for that capability; a
+    transform names its formats as a catalog's transform does (#158)."""
+    import re
+
+    import yaml
+
+    text = (ROOT / "docs" / "domains" / domain / "README.md").read_text("utf-8")
+    usage = text.split("## Capability Usage", 1)[1].split("\n## ", 1)[0]
+    domains, formats = catalog_step_values()
+    seen = 0
+    for block in re.findall(r"```yaml\n(.*?)```", usage, re.DOTALL):
+        for capability, example in yaml.safe_load(block).items():
+            value = example.get("domain")
+            if value is not None:
+                assert value.split(".")[0] in MODALITIES, (capability, value)
+                if "." in value:
+                    assert (capability, value) in domains, (capability, value)
+            pair = (
+                (example.get("input") or {}).get("source_format"),
+                (example.get("input") or {}).get("target_format"),
+            )
+            if capability == "transform" and "." in str(pair[0]):
+                assert pair in formats, pair
+            seen += 1
+    assert seen >= 4

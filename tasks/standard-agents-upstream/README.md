@@ -42,9 +42,10 @@ addition proposed here would apply from that version.
 
 Texts 01 and 07 to 12 link the reference binding or the integration
 document at one commit of this repository, so that each issue keeps showing
-what its text describes. They are pinned to `407ff39`, the head of `main` on
-30 November 2026. On the day of filing, set them to the head of `main`
-first:
+what its text describes. They are pinned to `907314f`, the head of `main` on
+1 December 2026, where the integration document was brought up to date; the
+filed issues link the same commit. To file a text again, set them to the
+head of `main` first:
 
 ```bash
 git fetch origin main

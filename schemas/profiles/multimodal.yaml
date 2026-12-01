@@ -110,9 +110,8 @@ domain_sources:
     default_trust: 0.90
 
 # Each workflow below is defined in schemas/workflows/multimodal_workflows.yaml.
-# The guide's text_to_image_generation is not listed: releasing a generated image is a
-# send step, and who approves it and where it goes are not decided.
 workflows:
   - image_captioning_pipeline
   - visual_question_answering
+  - text_to_image_generation
   - cross_modal_search
