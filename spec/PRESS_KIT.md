@@ -14,7 +14,7 @@ A publishable open standard for **composable agent capabilities** with a **type-
 |--------|-------|
 | Atomic capabilities | 36 |
 | Cognitive layers | 9 |
-| Reference workflows | 12, plus 25 domain workflows |
+| Reference workflows | 12, plus 27 domain workflows |
 | Domain profiles | 7 (healthcare, manufacturing, data analysis, personal assistant, vision, audio, multimodal) |
 | Compliance frameworks | 3 (EU AI Act, NIST AI RMF, ISO 42001) |
 | Conformance levels | 4 (L1–L4) |

@@ -87,7 +87,7 @@ an `acs:` ref names a value the step was given, such as the text to speak
 
 ```yaml
 detect:
-  domain: sound_event
+  domain: audio.event
   input:
     audio_ref: "mic://room-3/stream-2024-01-15T10:32:00Z"
     model: "audio-event-detector-v2"
@@ -105,7 +105,7 @@ detect:
 
 ```yaml
 classify:
-  domain: audio_genre
+  domain: audio.category
   input:
     audio_ref: "s3://corpus/sample_042.wav"
     taxonomy: ["speech", "music", "noise", "silence"]
@@ -123,11 +123,10 @@ classify:
 
 ```yaml
 transform:
-  domain: transcription
   input:
     source: "recording://meeting-2024-01-15.wav"
-    source_format: audio
-    target_format: text
+    source_format: audio.speech
+    target_format: text.transcript
     language: "en-US"
   output:
     transcript: "The quarterly results show..."
@@ -203,7 +202,7 @@ generate:
 
 **Goal:** Verify speaker identity with privacy-aware checkpoints.
 
-**Not in a catalog.** Disclosing the verified identity outside the run is a `send` step, which needs a checkpoint before it and a person's approval. The workflow is defined once it is decided who approves a disclosure and where the identity goes.
+**Not in a catalog.** Disclosing a verified identity is biometric identification, which the EU AI Act treats as high-risk. How the workflow may disclose one, or whether it is dropped, is decided in [issue #231](https://github.com/synaptiai/agent-capability-standard/issues/231).
 
 **Capabilities used:**
 - `retrieve` -- Load reference voiceprints
@@ -231,9 +230,10 @@ generate:
 - `detect` -- Identify noise, clipping, and artifacts
 - `compare` -- Compare against quality thresholds
 - `classify` -- Recommend quality disposition
+- `ground` -- Anchor the detected artifacts and the disposition to the measured signal
 - `explain` -- Generate quality assessment report
 - `checkpoint` -- Checkpoint before the assessment is kept
-- `persist` -- Keep the assessment and its recommendations
+- `persist` -- Keep the assessment and its recommendations, with whether they are grounded
 - `audit` -- Record assessment results
 
 **Trigger:** Audio ingestion or quality check request
