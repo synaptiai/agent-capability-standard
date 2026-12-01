@@ -313,10 +313,10 @@ Other agent frameworks have each added this point, under different names:
 
 The [Agent Capability Standard](https://github.com/synaptiai/agent-capability-standard)
 is one consumer. Its
-[reference binding for Standard Agents](https://github.com/synaptiai/agent-capability-standard/tree/407ff39db374b1ad9846e4fa954ecd4e52f40e2f/examples/standard_agents)
+[reference binding for Standard Agents](https://github.com/synaptiai/agent-capability-standard/tree/907314f9cc8754e6c96c7d3fc78dbbddb201fba7/examples/standard_agents)
 requires a restore point and a recorded approval before a change, and enforces
 that by wrapping each tool's `execute`, because no hook can do it. That works, and it shows
 the limit described above: the rule holds only for tools written with the
 wrapper. The
-[integration notes](https://github.com/synaptiai/agent-capability-standard/blob/407ff39db374b1ad9846e4fa954ecd4e52f40e2f/docs/integrations/standard_agents.md)
+[integration notes](https://github.com/synaptiai/agent-capability-standard/blob/907314f9cc8754e6c96c7d3fc78dbbddb201fba7/docs/integrations/standard_agents.md)
 have the detail.
