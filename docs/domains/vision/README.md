@@ -230,7 +230,7 @@ transform:
 - `verify` -- Confirm the image reached that destination only
 - `audit` -- Record the prompt check, and the generation, review and release when the prompt passed
 
-The destination is a workflow input; nothing the prompt or the image says can change it. Every step after the prompt check except `audit` runs only when the prompt passes: for a prompt that fails the style guide check, nothing is generated, kept or released, and no approval is asked. The run still ends with `audit`, which records whether the prompt passed and the prompt check's violations. A generated image is kept whether or not it passes the check before release, and only an image that passes is released. The check before release is a `constrain` step because the ontology orders `verify` after `send`.
+The destination is a workflow input; nothing the prompt or the image says can change it. Every step after the prompt check except `audit` runs only when the prompt passes: for a prompt that fails the style guide check, nothing is generated, kept or released, and no approval is asked. `audit` still runs and records whether the prompt passed and the prompt check's violations; then the run stops with R403, so the run reports the refusal as well as the audit entry. A generated image is kept whether or not it passes the check before release, and only an image that passes is released. The check before release is a `constrain` step because the ontology orders `verify` after `send`.
 
 **Trigger:** Generation request
 

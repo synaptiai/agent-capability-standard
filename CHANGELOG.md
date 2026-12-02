@@ -2611,8 +2611,9 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   grounds its detected artifacts and disposition in the measured signal and
   keeps the result with its grounded flag. The two generation workflows
   check the prompt against the style guide with `constrain` first; when it
-  fails, nothing is generated, kept or released, and the `audit` step,
-  which always runs, records the check and its violations. They check the
+  fails, nothing is generated, kept or released, the `audit` step, which
+  always runs, records the check and its violations, and the run then
+  stops with R403 (an after-gate on `audit`). They check the
   image with `constrain` and release it with a `send` step to a
   destination given as a workflow input, after its own checkpoint; under
   the profile a person approves the release, and a `verify` step then
