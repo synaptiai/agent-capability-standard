@@ -486,7 +486,8 @@ image_generation_review:
     image that passed is released: a send step to the destination given as
     a workflow input, with a checkpoint before it and a person's approval.
     The audit step always runs: it records whether the prompt passed and the
-    prompt check's violations, then the generation, review and release.
+    prompt check's violations, then the generation, review and release. When
+    the prompt failed, the run stops with R403 once the audit is recorded.
   success:
     - Prompt checked against the style guide before anything is generated
     - Image generated from the prompt within the generation constraints
@@ -648,6 +649,11 @@ image_generation_review:
       risk: low
       mutation: true
       store_as: audit_out
+      gates:
+        - when: ${prompt_check_out.compliant} == false
+          phase: after
+          action: stop
+          message: The prompt failed the style guide check; nothing was generated.
       input_bindings:
         event:
           type: image_generation_review

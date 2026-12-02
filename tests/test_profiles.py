@@ -224,7 +224,8 @@ def test_a_generated_image_is_released_by_a_send_a_person_approves(
     `verify` after it checks the delivery, and under the profile a person
     approves it (§5.14, §5.21.3). Every step after the prompt check runs only
     when the prompt passed, except the audit, which always runs and records
-    the prompt check (#158)."""
+    the prompt check; an after-gate on the audit then stops a run whose
+    prompt failed (#158)."""
     workflow = domain_catalog(domain)[workflow_id]
     steps = workflow["steps"]
     capabilities = [s["capability"] for s in steps]
@@ -251,9 +252,17 @@ def test_a_generated_image_is_released_by_a_send_a_person_approves(
     assert capabilities.index("generate") > prompt_check
     for step in steps[prompt_check + 1 : -4]:
         assert step["condition"] == "${prompt_check_out.compliant} == true"
-    assert not any("gates" in s for s in steps)
     audit = steps[-1]
+    assert not any("gates" in s for s in steps[:-1])
     assert "condition" not in audit
+    assert audit["gates"] == [
+        {
+            "when": "${prompt_check_out.compliant} == false",
+            "phase": "after",
+            "action": "stop",
+            "message": "The prompt failed the style guide check; nothing was generated.",
+        }
+    ]
     event = audit["input_bindings"]["event"]
     assert event["prompt_compliant"] == "${prompt_check_out.compliant}"
     assert event["prompt_violations"] == "${prompt_check_out.violations: array<any>}"
@@ -357,8 +366,9 @@ def test_a_generation_workflow_releases_only_a_checked_image(
     """Run under its own profile: a checked image goes to the destination
     input once a person approves; an image that fails the check is kept and
     not released; for a prompt that fails, nothing is generated, kept or
-    released and no approval is asked, and the run still ends with one audit
-    entry that records why (#158)."""
+    released and no approval is asked, and the run writes one audit entry
+    that records why, then stops with R403, so the run itself reports the
+    refusal (#158)."""
     engine = WorkflowEngine(ONTOLOGY, schema_root=ROOT)
     engine.load_catalog(ROOT / "schemas" / "workflows" / f"{domain}_workflows.yaml")
     runner = WorkflowRunner(
@@ -370,7 +380,7 @@ def test_a_generation_workflow_releases_only_a_checked_image(
         "destination": "https://example.com/inbox",
     }
     result = runner.run(workflow_id, inputs, host, attendance="attended")
-    assert (result.ok, result.code) == (True, None)
+    assert (result.ok, result.code) == ((True, None) if prompt_ok else (False, "R403"))
     assert host.calls[-len(calls_end) :] == calls_end
     for cap in ("generate", "ground", "explain", "checkpoint", "persist"):
         assert (cap in host.calls) is prompt_ok
