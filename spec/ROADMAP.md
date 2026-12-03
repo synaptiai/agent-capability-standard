@@ -134,21 +134,22 @@ The open items are listed below.
   `acs.evidence_recorded` notification (STANDARD-v1.2.0 §6.6), which the
   Python evidence stores and the Standard Agents binding send
 - [Trust calibration tooling](https://github.com/synaptiai/agent-capability-standard/issues/78)
-- [Domain profile marketplace](https://github.com/synaptiai/agent-capability-standard/issues/79):
-  catalog manifests, catalog sets and qualified workflow ids landed in the
-  Standard 1.2.0 Candidate (STANDARD-v1.2.0 §5.1.1); dependency declarations
-  between catalogs remain open (RFC-0007, open question 1)
+- [Dependencies between catalogs and domain profiles](https://github.com/synaptiai/agent-capability-standard/issues/79):
+  catalogs and domain profiles declare the catalogs and profiles they
+  depend on, with version ranges, and a host resolves them (RFC-0007,
+  open question 1). Catalog manifests, catalog sets and qualified workflow
+  ids are in the Standard 1.2.0 Candidate (STANDARD-v1.2.0 §5.1.1)
 - [Automated compliance reporting](https://github.com/synaptiai/agent-capability-standard/issues/80)
-- [Plugin SDK for third-party extensions](https://github.com/synaptiai/agent-capability-standard/issues/81)
 
 ### Standards and scale
 
 - [Industry standard adoption (ISO/IEC candidate)](https://github.com/synaptiai/agent-capability-standard/issues/82)
 - [Multi-language SDKs (TypeScript, Rust, Go, Java)](https://github.com/synaptiai/agent-capability-standard/issues/83): TypeScript delivered as [`@synaptiai/acs-core`](../packages/acs-core/README.md), the ontology table, flags and digests in TypeScript and the Rust core through WebAssembly; Go and Java open
 - [Certification program for AI agents](https://github.com/synaptiai/agent-capability-standard/issues/84)
-- [Federated trust networks](https://github.com/synaptiai/agent-capability-standard/issues/85)
-- [Formal verification of workflow compositions](https://github.com/synaptiai/agent-capability-standard/issues/86)
-- [Pluggable safety backends](https://github.com/synaptiai/agent-capability-standard/issues/88)
+- [Proofs of termination and liveness for workflows](https://github.com/synaptiai/agent-capability-standard/issues/86):
+  binding types, checkpoint coverage and conflicts within a parallel group
+  are already static checks of the validator; proofs of termination and
+  liveness, and proofs with a model checker, are open
 
 ## Under consideration
 
