@@ -89,8 +89,11 @@ and ``packages/acs-core/src/redact.ts`` holds the same ones) recognise:
 
 Wherever these read a quote, it may also be written as the JSON escape of
 its code point (``\\u0022``, ``\\u0027``: .NET writes JSON text inside a
-JSON string so), and a token or a name that starts a word may start right
-after one.
+JSON string so). A token or a name that starts a word may start right after
+the JSON escape of any character that is not an ASCII letter or digit
+(``\\u0022``, ``\\u003d``, ``\\u0026``), or after an escaped line break or
+tab (``\\r\\n``: a recorded request's header in JSON text), as after the
+character itself.
 
 Not read: a password given to a short option with no name attached
 (``mysql -p<secret>``, ``sshpass -p <secret>``: ``-p`` means too many other
@@ -117,8 +120,10 @@ inside another secret member. In a list (a command's arguments), a string
 that follows an option named for a credential (``--password``,
 ``--api-key``, ``--db-token``: the option rules' credential options, in any
 case) is a secret member's value too (``["mysql", "--password",
-"<secret>"]``); the values of the user and cookie options are read by the
-text rules.
+"<secret>"]``); the value of a user or cookie option (``-u``, ``--user``,
+``--proxy-user``, ``-b``, ``--cookie``) is read by the text rules together
+with the option, as ``<option> <value>`` (``["curl", "-u",
+"alice:<secret>"]`` keeps ``alice:[REDACTED]``).
 A secret member's value is redacted whole when it is a string of 4 or more
 characters or a number, and when it is a list or an object, each such
 string and number in it is (a header's list of values, a ``{"value": ...}``
@@ -144,7 +149,9 @@ or more characters; the longer prefixes anywhere, glued after a letter or
 digit too, and ``sk-`` only where a token starts, since its two letters end
 words such as ``task`` and ``risk``), a signed URL's signature as above,
 the password of a URL's userinfo unless it is a
-placeholder (``password``, ``<password>``, ``${DB_PASSWORD}``, ``****``),
+placeholder, read as a whole shape (``${NAME}``, ``$NAME`` in upper case
+letters, digits and underscores, ``<...>``, a template in double braces, a
+run of ``*``, ``[REDACTED]``, or a word such as ``password``),
 an ``Authorization`` or ``Proxy-Authorization`` header's value of 8 or more
 token characters mixing letters and digits, with no scheme or after any
 scheme (``ApiKey``, ``SSWS``, ...; in a header line, or given as a pair or
@@ -160,8 +167,8 @@ whitespace and 8 or more characters, or unquoted, 12 or more characters,
 mixing letters and digits (the quotes escaped or not, as above). It reads
 a text with the JSON escapes other encoders write for the characters it
 reads decoded (:data:`_ESCAPED`: a quote's, ``&``'s, ``<``'s, ``>``'s,
-``=``'s and ``+``'s ``\\u00XX``, and ``\\/``), so its rules read that text
-as they read Python's JSON.
+``=``'s and ``+``'s ``\\u00XX``, and ``\\/``; ``\\n``, ``\\r`` and ``\\t`` as
+a blank), so its rules read that text as they read Python's JSON.
 The plugin's ``hooks/secret_scan.sh`` applies the same rule to text, and
 ``tests/conformance/secrets/credentials.json`` pins it for the three. JSON
 data is read string by string: each string value and each member name on
@@ -230,11 +237,34 @@ _WS = r"[ \t\n\r\f\v]"
 _NOT_WS = r" \t\n\r\f\v"
 
 
+def _escape_codes(chars: str) -> str:
+    """The JSON escapes (``\\u00XX``, hexadecimal in either case) of the
+    ASCII characters outside ``chars`` (a character class's contents), as
+    one alternation of their last two characters."""
+    inside = re.compile(rf"[{chars}]", re.ASCII)
+    codes = []
+    for code in range(0x80):
+        if inside.fullmatch(chr(code)) is None:
+            codes.append(
+                "".join(
+                    f"[{c}{c.upper()}]" if c.isalpha() else c for c in f"{code:02x}"
+                )
+            )
+    return "|".join(codes)
+
+
 def _after(chars: str) -> str:
     """Where a word may start: after a character outside ``chars`` (a
-    character class's contents), or after a quote's JSON escape
-    (``\\u0022sk-...``), whose last character is a digit."""
-    return rf"(?:(?<![{chars}])|(?<=\\u00(?:22|27)))"
+    character class's contents), or after the JSON escape of one, whose last
+    character is a letter or a digit: ``\\u0022`` (a quote), ``\\u003d``
+    (``=``, as Gson writes it), ``\\u0026`` (``&``), or a two-character escape
+    (``\\n``, ``\\r``, ``\\t``, ``\\b``, ``\\f``: a header after an escaped
+    line break). The escape of a letter or a digit starts no word, as the
+    letter or digit itself does not."""
+    return (
+        rf"(?:(?<![{chars}])|(?<=\\u00(?:{_escape_codes(chars)}))"
+        r"|(?<=\\[nrtbf]))"
+    )
 
 
 # A URL's scheme: a run of scheme characters that holds a letter, read from
@@ -661,10 +691,19 @@ _URL_PASSWORD = re.compile(
     rf"{_SCHEME}:(?:\\*/){{2}}[^{_NOT_WS}/:@]*:(?P<value>[^{_NOT_WS}/@]+)@",
     re.ASCII,
 )
-# ... unless it is a placeholder (``password``, ``<password>``, ``${PW}``,
-# ``****``).
+# ... unless it is a placeholder, read as a whole shape (the maintainer's
+# decision of 3 December 2026): ``${NAME}``, ``$NAME`` with NAME in upper
+# case letters, digits and underscores (``$DB_PASSWORD``), ``<...>``,
+# ``{{...}}``, a run of ``*``, ``[REDACTED]``, or one of the words
+# ``password``, ``passwd``, ``pwd``, ``pass``, ``secret``, ``token`` (any
+# letter case). A value that only starts like one (``$Kd93...``,
+# ``$lower_case``, ``*Kd93...``) is not one. hooks/secret_member.jq
+# (acs_placeholder), hooks/secret_scan.sh and redact.ts read the same.
 _PLACEHOLDER = re.compile(
-    r"[$<{*\[].*|password|passwd|pwd|pass|secret|token", re.ASCII | re.IGNORECASE
+    r"\$\{[A-Za-z_][A-Za-z0-9_]*\}|\$[A-Z_][A-Z0-9_]*|<[^<>\r\n]+>"
+    r"|\{\{[^\r\n]*\}\}|\*+|\[REDACTED\]"
+    r"|(?i:password|passwd|pwd|pass|secret|token)",
+    re.ASCII,
 )
 # An Authorization or Proxy-Authorization header's value, with no scheme or
 # after one of the five: 8 or more token characters with letters and
@@ -740,7 +779,7 @@ _COOKIE_TOKEN = re.compile(r"[A-Za-z0-9._~+/=%-]{8,}", re.ASCII)
 # (`&`, `<`, `>`, `=`, `+` and the quotes as `\\u00XX`), and PHP's `\\/`.
 # The refusal rule reads a text with them decoded, a quote as an escaped
 # quote (it stays a quote inside a JSON string).
-_ESCAPED = re.compile(r"\\u00(?:22|27|26|2[bB]|3[cCdDeE])|\\/", re.ASCII)
+_ESCAPED = re.compile(r"\\u00(?:22|27|26|2[bB]|3[cCdDeE])|\\[/nrt]", re.ASCII)
 _UNESCAPED = {
     "22": '\\"',
     "27": "\\'",
@@ -754,11 +793,19 @@ _UNESCAPED = {
 
 def _decoded(text: str) -> str:
     """``text`` with the JSON escapes of :data:`_ESCAPED` decoded, in one
-    pass (hooks/secret_scan.sh decodes the same ones)."""
+    pass (hooks/secret_scan.sh decodes the same ones): ``\\/`` as ``/``,
+    and an escaped line break or tab (``\\n``, ``\\r``, ``\\t``) as a blank,
+    as a line break is read."""
     if "\\" not in text:
         return text
     return _ESCAPED.sub(
-        lambda m: "/" if m.group(0) == "\\/" else _UNESCAPED[m.group(0)[4:].lower()],
+        lambda m: (
+            "/"
+            if m.group(0) == "\\/"
+            else " "
+            if len(m.group(0)) == 2
+            else _UNESCAPED[m.group(0)[4:].lower()]
+        ),
         text,
     )
 
@@ -1293,6 +1340,23 @@ class Redactor:
             out["metadata"] = kept
         return out, pointers
 
+    def _flag_value(
+        self, flag: str, value: str, pointer: str, pointers: list[str]
+    ) -> str:
+        """A list's string after a flag of the option rules (:func:`_list_flag`:
+        ``-u``, ``-b``, ``--password``, ...), redacted as the text
+        ``<flag> <value>`` is, as the refusal rule reads it
+        (``["curl", "-u", "alice:<secret>"]`` keeps ``alice:[REDACTED]``;
+        the maintainer's decision of 3 December 2026), and then on its
+        own."""
+        prefix = f"{flag} "
+        joined, _ = self.redact_text(prefix + value)
+        text = joined[len(prefix) :] if joined.startswith(prefix) else value
+        text, _ = self.redact_text(text)
+        if text != value:
+            pointers.append(pointer)
+        return text
+
     def _walk(
         self, value: Any, pointer: str, pointers: list[str], secret: bool = False
     ) -> Any:
@@ -1337,6 +1401,8 @@ class Redactor:
                 if item_secret and _secret_scalar(v):
                     items.append(MARKER)
                     pointers.append(here)
+                elif isinstance(v, str) and i > 0 and _list_flag(value[i - 1]):
+                    items.append(self._flag_value(value[i - 1], v, here, pointers))
                 else:
                     items.append(self._walk(v, here, pointers, item_secret))
             return items

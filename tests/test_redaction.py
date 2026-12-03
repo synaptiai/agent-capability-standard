@@ -1169,3 +1169,50 @@ def test_include_takes_another_redactors_values_and_patterns() -> None:
     # Nothing flows back, and the shared default learns nothing.
     assert runner.redact_text("password=hunter2hunter2")[1] is False
     assert DEFAULT_REDACTOR.redact_text("reg-9f8e7d6c5b4a3210")[1] is False
+
+
+# A value holding a lone surrogate (a code point no UTF-16 pair holds) is read
+# whole (security round 9 #9). Python reads one as a code point; the
+# TypeScript redactor read it as no character and stopped at it. These cases
+# are not in redact.json: a JSON loader that turns the file into a module
+# (Vite's) refuses a lone surrogate's escape. packages/acs-core/test/
+# redact.test.ts holds the same cases.
+LONE_SURROGATES = [
+    ('{"password": "Zq8\ud800xW3vK9pL2"}', '{"password": "[REDACTED]"}'),
+    ('"password": "correct horse\ud800 battery staple"', '"password": "[REDACTED]"'),
+    ("curl -u alice:Zq8\ud800xW3vK9pL2", "curl -u alice:[REDACTED]"),
+    ("Cookie: sid=Zq8x\ud800W3vK9pL2", "Cookie: [REDACTED]"),
+    ("Authorization: Bearer Zq8\udc00xW3vK9pL2", "Authorization: Bearer [REDACTED]"),
+    (
+        "machine h login a password Zq8\udc00xW3vK9pL2",
+        "machine h login a password [REDACTED]",
+    ),
+    ("--api-key Zq8\udc00xW3vK9pL2", "--api-key [REDACTED]"),
+]
+
+
+@pytest.mark.parametrize(("text", "expected"), LONE_SURROGATES)
+def test_a_value_holding_a_lone_surrogate_is_redacted_whole(
+    text: str, expected: str
+) -> None:
+    assert redact_text(text) == (expected, True)
+    assert DEFAULT_REDACTOR.redact({"text": text})[0] == {"text": expected}
+
+
+def test_the_lone_surrogate_cases_are_the_typescript_tests() -> None:
+    """Both redactors are held to the same cases."""
+    root = Path(__file__).resolve().parents[1]
+    ts = (root / "packages" / "acs-core" / "test" / "redact.test.ts").read_text(
+        encoding="utf-8"
+    )
+    block = ts[
+        ts.index("const LONE_SURROGATES") : ts.index(
+            "];", ts.index("const LONE_SURROGATES")
+        )
+    ]
+    pairs = re.findall(r"\['((?:[^'\\]|\\.)*)', '((?:[^'\\]|\\.)*)'\]", block)
+    decoded = [
+        tuple(json.loads('"' + s.replace('"', '\\"') + '"') for s in pair)
+        for pair in pairs
+    ]
+    assert decoded == LONE_SURROGATES

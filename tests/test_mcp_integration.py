@@ -931,6 +931,69 @@ class TestGroundedServerGuard:
             assert refusal is None
             assert list(adapter.diagnostics) == []
 
+    @pytest.mark.parametrize(
+        ("output", "reason"),
+        [
+            # Security round 9 #8: an output that fails the contract
+            # elsewhere (no evidence_anchors, no data) still has its
+            # confidence read, and a confidence that is not a number from
+            # 0 to 1 is refused.
+            ({"data": "x", "confidence": 0.1}, "below_minimum_confidence"),
+            ({"confidence": 0.1, "evidence_anchors": []}, "below_minimum_confidence"),
+            ({"data": "x", "confidence": "high"}, "invalid_confidence"),
+            ({"data": "x", "confidence": 5}, "invalid_confidence"),
+            (
+                {"data": "x", "confidence": "high", "evidence_anchors": []},
+                "invalid_confidence",
+            ),
+            (
+                {"data": "x", "confidence": None, "evidence_anchors": []},
+                "invalid_confidence",
+            ),
+            # Controls.
+            (
+                {"data": "x", "confidence": 0.1, "evidence_anchors": []},
+                "below_minimum_confidence",
+            ),
+            ({"data": "x", "confidence": 0.95}, None),
+            ({"data": "x"}, None),
+            ("not json", None),
+        ],
+    )
+    def test_check_outputs_off_still_applies_the_minimum_confidence(
+        self,
+        ontology_path: str,
+        tmp_path: Path,
+        output: object,
+        reason: str | None,
+    ) -> None:
+        """With ``check_outputs=False`` a profile's minimum confidence reads
+        the output the one text item carries, as read, not only an output
+        that meets the whole contract (section 5.21.3)."""
+        adapter = GroundedAgentAdapter(
+            GroundedAgentConfig(
+                ontology_path=ontology_path,
+                checkpoint_dir=str(tmp_path / ".checkpoints"),
+                check_outputs=False,
+                profiles=[
+                    {
+                        "domain": "d",
+                        "version": "1.0.0",
+                        "evidence_policy": {"minimum_confidence": 0.9},
+                    }
+                ],
+            )
+        )
+        adapter.mapper.register_mcp_tool("mcp__srv__get", capability_id="retrieve")
+        text = output if isinstance(output, str) else json.dumps(output)
+        result = {"content": [{"type": "text", "text": text}]}
+        refusal = adapter.check_call_result("mcp__srv__get", {}, result, "c1")
+        if reason is None:
+            assert refusal is None
+        else:
+            assert refusal is not None and refusal.startswith("F504 "), refusal
+            assert adapter.call_records[-1]["reason"] == reason
+
     @staticmethod
     def _run_tool(
         adapter: GroundedAgentAdapter,

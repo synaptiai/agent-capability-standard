@@ -345,7 +345,7 @@ class TestSdkMapper:
         so a destination policy refuses it (it was `mutate` alone)."""
         project, _ = delivered(tmp_path, CONFIGS["merge driver"])
         classify = ToolCapabilityMapper()
-        classify.is_checkpoint_commit = lambda commit: True
+        classify.is_checkpoint_commit = lambda commit, git_dir: True
         commit = "0123456789abcdef0123456789abcdef01234567"
         mapping = classify.map_tool(
             "Bash", {"command": f"git stash apply {commit}"}, str(project)
@@ -625,7 +625,7 @@ class TestFiltersInAnyScope:
         configure_globally(tmp_path, configure)
         project = base_repository(tmp_path / "proj")
         classify = ToolCapabilityMapper()
-        classify.is_checkpoint_commit = {COMMIT}.__contains__
+        classify.is_checkpoint_commit = lambda c, _g: c == COMMIT
         mapping = classify.map_tool(
             "Bash", {"command": f"git stash apply {COMMIT}"}, str(project)
         )
@@ -658,7 +658,7 @@ class TestFiltersInAnyScope:
         git(tmp_path, "config", "--global", "filter.c.clean", "cat")
         project = base_repository(tmp_path / "proj")
         classify = ToolCapabilityMapper()
-        classify.is_checkpoint_commit = {COMMIT}.__contains__
+        classify.is_checkpoint_commit = lambda c, _g: c == COMMIT
         assert not mapper_module.git_filter_may_run(str(project))
         for command, capabilities in [
             (f"git stash apply {COMMIT}", ("rollback",)),
@@ -689,7 +689,7 @@ class TestFiltersInAnyScope:
         git(tmp_path, "config", "--global", "--unset-all", "filter.lfs.smudge")
         git(tmp_path, "config", "--global", "--unset-all", "filter.lfs.process")
         classify = ToolCapabilityMapper()
-        classify.is_checkpoint_commit = {COMMIT}.__contains__
+        classify.is_checkpoint_commit = lambda c, _g: c == COMMIT
 
         def broken(cwd: str | None) -> bool:
             raise RuntimeError("no")
@@ -765,7 +765,7 @@ class TestFiltersInAnyScope:
             project,
         )
         classify = ToolCapabilityMapper()
-        classify.is_checkpoint_commit = {COMMIT}.__contains__
+        classify.is_checkpoint_commit = lambda c, _g: c == COMMIT
         mapping = classify.map_tool(
             "Bash", {"command": f"git stash apply {COMMIT}"}, str(project)
         )

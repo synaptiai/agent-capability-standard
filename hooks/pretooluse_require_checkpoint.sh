@@ -488,18 +488,19 @@ secret_held() (
 )
 # secret_decoded TEXT: TEXT with the JSON escapes some encoders write for characters the rules read decoded, \u0022 and
 # \u0027 as an escaped quote (\" and \'), \u0026, \u002b, \u003c, \u003d and \u003e (Go's, Gson's and .NET's HTML-safe
-# escapes, in either case) as the character, and \/ (PHP's) as /; the SDK's and the TypeScript rules decode the same
+# escapes, in either case) as the character, \/ (PHP's) as /, and an escaped line break or tab (\n, \r, \t) as a blank,
+# as a line break is read; the SDK's and the TypeScript rules decode the same
 secret_decoded() (
   LC_ALL=C
   export LC_ALL
   printf '%s' "$1" | sed -e 's/\\u0022/\\"/g' -e "s/\\\\u0027/\\\\'/g" -e 's/\\u0026/\&/g' -e 's/\\u002[bB]/+/g' \
-    -e 's/\\u003[cC]/</g' -e 's/\\u003[dD]/=/g' -e 's/\\u003[eE]/>/g' -e 's#\\/#/#g'
+    -e 's/\\u003[cC]/</g' -e 's/\\u003[dD]/=/g' -e 's/\\u003[eE]/>/g' -e 's#\\/#/#g' -e 's/\\[nrt]/ /g'
 )
 secret_values() (
   LC_ALL=C
   export LC_ALL
   case "$1" in
-    *'\u00'* | *'\/'*)
+    *'\u00'* | *'\/'* | *'\n'* | *'\r'* | *'\t'*)
       SECRET_TEXT="$(secret_decoded "$1")" || { echo '(unread)'; return 0; }
       set -- "$SECRET_TEXT"
       ;;
@@ -554,14 +555,16 @@ secret_lines() (
   secret_held "$1" && return 0
   SECRET_TEXT="$1"
   case "$1" in
-    *'\u00'* | *'\/'*) SECRET_TEXT="$(secret_decoded "$1")" || return 0 ;;
+    *'\u00'* | *'\/'* | *'\n'* | *'\r'* | *'\t'*) SECRET_TEXT="$(secret_decoded "$1")" || return 0 ;;
   esac
   printf '%s' "$SECRET_TEXT" | grep -Eq -- "$SECRET_ERE" && return 0
   printf '%s' "$SECRET_TEXT" | grep -Eiq -- "$SECRET_SIGNED" && return 0
-  # The password of a URL's userinfo, unless it is a placeholder (its scheme read from the start of its run, once; its
-  # slashes escaped or not)
+  # The password of a URL's userinfo, unless it is a placeholder, read as a whole shape: ${NAME}, $NAME in upper case
+  # letters, digits and underscores, <...>, a template in double braces, a run of *, [REDACTED], or one of the words in any letter case (its
+  # scheme read from the start of its run, once; its slashes escaped or not)
   printf '%s' "$SECRET_TEXT" | grep -Eo -- '(^|[^A-Za-z0-9+.-])[0-9+.-]*[A-Za-z][A-Za-z0-9+.-]*:(\\*/){2}[^[:space:]/:@]*:[^[:space:]/@]+@' |
-    sed -E 's#^.*/[^:]*:##; s#@$##' | grep -Eivq -- '^([$<{*[].*|password|passwd|pwd|pass|secret|token)$' && return 0
+    sed -E 's#^.*/[^:]*:##; s#@$##' | grep -Ev -- '^(\$\{[A-Za-z_][A-Za-z0-9_]*\}|\$[A-Z_][A-Z0-9_]*|<[^<>]+>|\{\{.*\}\}|\*+|\[REDACTED\])$' |
+    grep -Eivq -- '^(password|passwd|pwd|pass|secret|token)$' && return 0
   # The rules that read a quoted value, or a value out of a match
   secret_values "$1" | grep -q .
 )
@@ -903,6 +906,165 @@ git_dir_is_content() {
   esac
 }
 # END call-place
+
+# BEGIN refused-repository (the same in the pre-tool-use hook and the log hook; tests/test_hook_lists_match_mapper.py keeps them so)
+# Whether a repository is at the directory $1 although git exited 128 there
+# (git exits 128 when there is none, and when it refuses the one it finds: a
+# bad configuration line, a repositoryformatversion it does not know, an
+# invalid HEAD or commondir), into REFUSED_GIT_DIR and REFUSED_KIND: a
+# GIT_DIR that is set (env), a .git in $1 or a directory above it (dotgit),
+# or a directory that is itself a git directory there (gitdir: a bare
+# repository, or a directory a repository ships holding HEAD, objects/ and
+# refs/), up to where git's discovery stops (a directory
+# GIT_CEILING_DIRECTORIES names, or a filesystem boundary unless
+# GIT_DISCOVERY_ACROSS_FILESYSTEM is true). _check_no_repository in
+# grounded_agency/layer_records.py reads it the same way. Status 0: one is
+# there; 1: none.
+refused_repository() {
+  local dir rest c ceilings across v int dev parent parent_dev gd head re oid common up objects
+  REFUSED_GIT_DIR=""
+  REFUSED_KIND=""
+  if [ -n "${GIT_DIR:-}" ]; then
+    REFUSED_GIT_DIR="$GIT_DIR"
+    REFUSED_KIND=env
+    return 0
+  fi
+  dir=$(cd -P -- "$1" 2>/dev/null && pwd -P) || dir="$1"
+  ceilings=$'\n'
+  rest="${GIT_CEILING_DIRECTORIES:-}"
+  while [ -n "$rest" ]; do
+    c="${rest%%:*}"
+    if [ "$c" = "$rest" ]; then
+      rest=""
+    else
+      rest="${rest#*:}"
+    fi
+    case "$c" in
+      /*)
+        c=$(cd -P -- "$c" 2>/dev/null && pwd -P) || true
+        if [ -n "$c" ]; then
+          ceilings="${ceilings}${c}"$'\n'
+        fi
+        ;;
+    esac
+  done
+  # As git reads it (git_env_bool): true, yes, on in any letter case or a
+  # nonzero integer (2, 0x1, 1k) is true; unset, empty, false, no, off or
+  # zero is false. git refuses to run with any other value, and so refuses
+  # every repository: read as true, so the walk finds it.
+  across=1
+  v="${GIT_DISCOVERY_ACROSS_FILESYSTEM:-}"
+  # strtoimax's white space is these six bytes, whatever the locale.
+  int=$'^[ \t\n\v\f\r]*[+-]?(0[xX][[:xdigit:]]+|0[0-7]*|[1-9][0-9]*)[kKmMgG]?$'
+  case "$v" in
+    '' | [Ff][Aa][Ll][Ss][Ee] | [Nn][Oo] | [Oo][Ff][Ff]) across=0 ;;
+    [Tt][Rr][Uu][Ee] | [Yy][Ee][Ss] | [Oo][Nn]) ;;
+    *)
+      if [[ "$v" =~ $int ]]; then
+        v="${BASH_REMATCH[1]}"
+        case "$v" in
+          0[xX]*) v="${v:2}" ;;
+        esac
+        case "$v" in
+          *[1-9a-fA-F]*) ;;
+          *) across=0 ;;
+        esac
+      fi
+      ;;
+  esac
+  dev=$(stat -c '%d' -- "$dir" 2>/dev/null || stat -f '%d' -- "$dir" 2>/dev/null) || dev=""
+  while :; do
+    if [ -e "$dir/.git" ] || [ -L "$dir/.git" ]; then
+      REFUSED_GIT_DIR="${dir%/}/.git"
+      REFUSED_KIND=dotgit
+      return 0
+    fi
+    # A directory that is itself a git directory ends git's discovery there,
+    # as _is_git_directory in grounded_agency/layer_records.py reads git's
+    # is_git_directory: a valid HEAD (a link into refs/, "ref:" and git's
+    # white space (space, tab, newline, carriage return) before refs/, or an
+    # object id), then objects and refs that can be entered in the common
+    # directory (GIT_COMMON_DIR, else the one a commondir file names, else
+    # this one; GIT_OBJECT_DIRECTORY in place of objects); git stops with
+    # exit 128 at a commondir it cannot read, an empty one, or one naming a
+    # directory whose parent does not exist.
+    gd=""
+    if [ -L "$dir/HEAD" ]; then
+      head=$(readlink -- "$dir/HEAD" 2>/dev/null) || head=""
+      case "$head" in
+        refs/*) gd=valid ;;
+      esac
+    elif [ -f "$dir/HEAD" ]; then
+      # git reads the file as a C string (a NUL ends it), byte by byte
+      # (LC_ALL=C: a byte outside the locale's encoding stops no match).
+      head=$(head -c 255 -- "$dir/HEAD" 2>/dev/null | LC_ALL=C tr '\000' x) || head=""
+      re=$'^ref:[ \t\n\r]*refs/'
+      oid='^[[:xdigit:]]{40}'
+      if (LC_ALL=C; [[ "$head" =~ $re || "$head" =~ $oid ]]); then
+        gd=valid
+      fi
+    fi
+    if [ -n "$gd" ]; then
+      gd=""
+      common="$dir"
+      if [ -n "${GIT_COMMON_DIR+set}" ]; then
+        common="$GIT_COMMON_DIR"
+      elif [ -e "$dir/commondir" ]; then
+        if [ -f "$dir/commondir" ] && [ -r "$dir/commondir" ] && [ -s "$dir/commondir" ]; then
+          # git ends the name at a NUL, else strips the line breaks that
+          # end the file.
+          common=""
+          if ! LC_ALL=C IFS= read -r -d '' common < "$dir/commondir" 2>/dev/null; then
+            while :; do
+              case "$common" in
+                *$'\n' | *$'\r') common="${common%?}" ;;
+                *) break ;;
+              esac
+            done
+          fi
+          case "$common" in
+            /*) ;;
+            *) common="$dir/$common" ;;
+          esac
+          up="${common%/*}"
+          [ -d "${up:-/}" ] || gd=yes
+        else
+          gd=yes
+        fi
+      fi
+      if [ -z "$gd" ]; then
+        objects="$common/objects"
+        if [ -n "${GIT_OBJECT_DIRECTORY+set}" ]; then
+          objects="$GIT_OBJECT_DIRECTORY"
+        fi
+        if [ -x "$objects" ] && [ -x "$common/refs" ]; then
+          gd=yes
+        fi
+      fi
+    fi
+    if [ "$gd" = yes ]; then
+      REFUSED_GIT_DIR="$dir"
+      REFUSED_KIND=gitdir
+      return 0
+    fi
+    case "$dir" in
+      / | '') return 1 ;;
+    esac
+    parent="${dir%/*}"
+    [ -n "$parent" ] || parent=/
+    case "$ceilings" in
+      *$'\n'"$parent"$'\n'*) return 1 ;;
+    esac
+    if (( ! across )) && [ -n "$dev" ]; then
+      parent_dev=$(stat -c '%d' -- "$parent" 2>/dev/null || stat -f '%d' -- "$parent" 2>/dev/null) || parent_dev=""
+      if [ -n "$parent_dev" ] && [ "$parent_dev" != "$dev" ]; then
+        return 1
+      fi
+    fi
+    dir="$parent"
+  done
+}
+# END refused-repository
 
 # The configuration keys that name a program git runs: core.fsmonitor (to
 # refresh the index: git status, git diff, git stash; true and false name
@@ -1844,7 +2006,7 @@ def acs_name: (ascii_downcase as $n | any(acs_names[]; . as $s | $n | endswith($
 def acs_is($words): (ascii_downcase | IN($words[])) or (utf8bytelength != length and test("\\A(" + ($words | join("|")) + ")\\z"; "i"));
 def acs_scalar: (type == "string" and length >= 4 and . != "[REDACTED]") or type == "number";
 def acs_placeholder: type == "string"
-  and (((.[0:1] | IN("$", "<", "{", "*", "[")) and (contains("\n") | not))
+  and (test("\\A(\\$\\{[A-Za-z_][A-Za-z0-9_]*\\}|\\$[A-Z_][A-Z0-9_]*|<[^<>\\r\\n]+>|\\{\\{[^\\r\\n]*\\}\\}|\\*+|\\[REDACTED\\])\\z")
        or (ascii_downcase | IN("password", "passwd", "pwd", "pass", "secret", "token")));
 def acs_option_prefix: explode | length == 0
   or ((.[0] | IN(45, 95) | not) and (.[-1] | IN(45, 95))
@@ -3116,13 +3278,20 @@ fi
 # as a git directory of its own (HEAD, objects/, refs/), whose index would
 # answer for the marker and whose config names programs git runs (hgit runs
 # none). git answers yes (0) or no (1); any other answer authorises nothing
-# either.
+# either. Where git finds no repository (exit 128), the marker is untracked
+# only when no repository is there at all (refused_repository): git exits
+# 128 as well for one it refuses (a bad configuration line, a
+# repositoryformatversion it does not know), which a repository can ship as
+# .claude itself, and then cannot say whether it tracks the marker.
 found=0
 if command -v git > /dev/null 2>&1; then git_dir_at "$claude_dir" || found=$?; else found=1; fi
 case "$found" in
   0 | 1) ;;
   *) f501 "git did not say in time which git directory holds the checkpoint marker (one whose configuration includes a FIFO or a terminal holds git): it authorises nothing." ;;
 esac
+if [ "$found" = 1 ] && command -v git > /dev/null 2>&1 && refused_repository "$claude_dir"; then
+  f501 "git refuses the repository at $REFUSED_GIT_DIR (exit 128: a bad configuration line, a repository format it does not know), so it cannot say whether the checkpoint marker is tracked: it authorises nothing. Repair or remove that repository and take a checkpoint (git stash create)."
+fi
 if [ "$found" = 0 ]; then
   marker_git="$GIT_DIR_FOUND"
   if ! git_dir_is_made "$marker_git"; then

@@ -267,6 +267,22 @@ def test_both_checkpoint_hooks_read_where_a_call_ran_alike() -> None:
     assert checks < take.index("git_dir_is_content && exit 0") < take.index("printed=")
 
 
+def test_both_hooks_tell_a_refused_repository_alike() -> None:
+    """The pre-tool-use hook's marker check and the log hook's anchor read
+    an exit 128 of git with the same walk (security round 9 #1), the one
+    ``layer_records.refused_repository`` makes."""
+    log = (HOOK.parent / "posttooluse_log_tool.sh").read_text(encoding="utf-8")
+    pattern = re.compile(
+        r"^# BEGIN refused-repository.*?^# END refused-repository$", re.M | re.S
+    )
+    pre_block, log_block = pattern.search(TEXT), pattern.search(log)
+    assert pre_block and log_block
+    assert pre_block.group(0) == log_block.group(0)
+    assert "\nrefused_repository() {\n" in pre_block.group(0)
+    assert 'refused_repository "$claude_dir"' in TEXT
+    assert 'refused_repository "$project_dir"' in log
+
+
 def test_the_tools_that_load_unseen_commands_are_gated_in_both() -> None:
     """Skill, Agent and Task: the hook gates them (they are not on
     UNGATED_TOOLS and its case names them), the mapper gives them the worst

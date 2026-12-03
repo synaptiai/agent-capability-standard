@@ -60,7 +60,10 @@
  * ..."`, `('Cookie', 'sid=...')`); quotes around a name and a value may be
  * escaped (`{\"password\": \"...\"}`, JSON text inside a JSON string), or
  * written as their code point's JSON escape (`\u0022`, as .NET writes JSON
- * text inside a JSON string), and a token may start right after one.
+ * text inside a JSON string). A token may start right after the JSON escape
+ * of any character that is not an ASCII letter or digit (`\u0022`,
+ * `\u003d`, `\u0026`), or after an escaped line break or tab (`\r\n`), as
+ * after the character itself.
  * A quoted value (of an assignment, an option, a user option's password, a
  * pair or a tuple) is read to its closing quote on its line, whitespace and
  * all (`"passphrase": "correct horse battery staple"`, a `Cookie` header's
@@ -89,8 +92,10 @@
  * string that follows an option named for a credential (`--password`,
  * `--api-key`, `--db-token`: the option rules' credential options, in any
  * case) is a secret member's value too (`["mysql", "--password",
- * "<secret>"]`); the values of the user and cookie options are read by the
- * text rules. A secret
+ * "<secret>"]`); the value of a user or cookie option (`-u`, `--user`,
+ * `--proxy-user`, `-b`, `--cookie`) is read by the text rules together with
+ * the option, as `<option> <value>` (`["curl", "-u", "alice:<secret>"]`
+ * keeps `alice:[REDACTED]`). A secret
  * member's value is redacted whole when it is a string of four characters or
  * more or a number, and when it is an array or an object, each such string
  * and number in it is. Booleans and null are kept. Not read as a pair: one
@@ -117,7 +122,8 @@
  * longer prefixes anywhere, glued after a letter or digit too, and `sk-`
  * only where a token starts, since its two letters end words such as `task`
  * and `risk`), a signed URL's signature as above, the
- * password of a URL's userinfo unless it is a placeholder, an
+ * password of a URL's userinfo unless it is a placeholder (read as a whole
+ * shape, {@link PLACEHOLDER_SHAPE}), an
  * `Authorization` or `Proxy-Authorization` header's value of 8 or more token
  * characters mixing letters and digits, with no scheme or after any scheme
  * (`ApiKey`, `SSWS`, ...), a command's user option's password
@@ -160,15 +166,42 @@ const NAMES =
   '|account[_-]?key|signing[_-]?key|encryption[_-]?key|hmac[_-]?key|master[_-]?key|credential';
 const WS = '[ \\t\\n\\r\\f\\v]';
 const NOT_WS = ' \\t\\n\\r\\f\\v';
-/** One character (code point) of a class: a unit that is not a surrogate, or a surrogate pair. */
-const char = (excluded: string): string => `(?:[^${excluded}\\uD800-\\uDFFF]|[\\uD800-\\uDBFF][\\uDC00-\\uDFFF])`;
+/**
+ * One character (code point) of a class: a unit that is not a surrogate, a
+ * surrogate pair, or a lone surrogate (a unit no pair holds, so a pair is
+ * never read as two), which Python reads as one code point too, so a value
+ * holding one is read whole.
+ */
+const char = (excluded: string): string =>
+  `(?:[^${excluded}\\uD800-\\uDFFF]|[\\uD800-\\uDBFF][\\uDC00-\\uDFFF]` +
+  `|[\\uD800-\\uDBFF](?![\\uDC00-\\uDFFF])|(?<![\\uD800-\\uDBFF])[\\uDC00-\\uDFFF])`;
+
+/**
+ * The JSON escapes (`\u00XX`, hexadecimal in either case) of the ASCII
+ * characters outside `chars` (a character class's contents), as one
+ * alternation of their last two characters.
+ */
+const escapeCodes = (chars: string): string => {
+  const inside = new RegExp(`^[${chars}]$`);
+  const codes: string[] = [];
+  for (let code = 0; code < 0x80; code++) {
+    if (inside.test(String.fromCharCode(code))) continue;
+    const hex = code.toString(16).padStart(2, '0');
+    codes.push([...hex].map((c) => (/[a-f]/.test(c) ? `[${c}${c.toUpperCase()}]` : c)).join(''));
+  }
+  return codes.join('|');
+};
 
 /**
  * Where a word may start: after a character outside `chars` (a character
- * class's contents), or after a quote's JSON escape (`\u0022sk-...`), whose
- * last character is a digit.
+ * class's contents), or after the JSON escape of one, whose last character
+ * is a letter or a digit: `\u0022` (a quote), `\u003d` (`=`, as Gson writes
+ * it), `\u0026` (`&`), or a two-character escape (`\n`, `\r`, `\t`, `\b`,
+ * `\f`: a header after an escaped line break). The escape of a letter or a
+ * digit starts no word, as the letter or digit itself does not.
  */
-const after = (chars: string): string => `(?:(?<![${chars}])|(?<=\\\\u00(?:22|27)))`;
+const after = (chars: string): string =>
+  `(?:(?<![${chars}])|(?<=\\\\u00(?:${escapeCodes(chars)}))|(?<=\\\\[nrtbf]))`;
 
 /**
  * A URL's scheme: a run of scheme characters that holds a letter, read from
@@ -813,6 +846,19 @@ export function redactJson(value: Json, secrets: readonly string[] = []): { valu
           pointers.push(here);
           return MARKER;
         }
+        if (typeof item === 'string' && i > 0 && listFlag(v[i - 1]!)) {
+          // A string after a flag of the option rules (`-u`, `-b`,
+          // `--password`, ...), redacted as the text `<flag> <value>` is, as
+          // the refusal rule reads it (`["curl", "-u", "alice:<secret>"]`
+          // keeps `alice:[REDACTED]`; the maintainer's decision of 3
+          // December 2026), and then on its own.
+          const prefix = `${v[i - 1] as string} `;
+          const joined = redactWith(prefix + item, values, DEFAULT_PATTERNS);
+          const tail = joined.startsWith(prefix) ? joined.slice(prefix.length) : item;
+          const text = redactWith(tail, values, DEFAULT_PATTERNS);
+          if (text !== item) pointers.push(here);
+          return text;
+        }
         return walk(item, here, itemSecret);
       });
     }
@@ -931,7 +977,15 @@ const USER_OPTION_VALUE = new RegExp(`${USER_OPTION}(?<value>[^${NOT_WS}"'\\\\]{
 // name empty or not), unless it is a placeholder (`password`, `<password>`,
 // `${DB_PASSWORD}`, `****`).
 const URL_PASSWORD = new RegExp(`${SCHEME}:(?:\\\\*/){2}[^${NOT_WS}/:@]*:(?<value>[^${NOT_WS}/@]+)@`, 'g');
-const PLACEHOLDER = /^(?:[$<{*[].*|password|passwd|pwd|pass|secret|token)$/i;
+// A placeholder is read as a whole shape (the maintainer's decision of 3
+// December 2026): `${NAME}`, `$NAME` with NAME in upper case letters, digits
+// and underscores (`$DB_PASSWORD`), `<...>`, `{{...}}`, a run of `*`,
+// `[REDACTED]`, or one of the listed words in any letter case. A value that
+// only starts like one (`$Kd93...`, `$lower_case`) is not one. Python's
+// `_PLACEHOLDER` and the hooks read the same.
+const PLACEHOLDER_SHAPE = /^(?:\$\{[A-Za-z_][A-Za-z0-9_]*\}|\$[A-Z_][A-Z0-9_]*|<[^<>\r\n]+>|\{\{[^\r\n]*\}\}|\*+|\[REDACTED\])$/;
+const PLACEHOLDER_WORD = /^(?:password|passwd|pwd|pass|secret|token)$/i;
+const PLACEHOLDER = { test: (v: string): boolean => PLACEHOLDER_SHAPE.test(v) || PLACEHOLDER_WORD.test(v) };
 // An Authorization or Proxy-Authorization header's value, with no scheme or
 // after one of the five: 8 or more token characters with letters and digits
 // ...
@@ -993,7 +1047,7 @@ const COOKIE_TOKEN = /^[A-Za-z0-9._~+/=%-]{8,}$/;
 // (`&`, `<`, `>`, `=`, `+` and the quotes as `\u00XX`), and PHP's `\/`. The
 // refusal rule reads a text with them decoded, a quote as an escaped quote
 // (it stays a quote inside a JSON string).
-const ESCAPED = /\\u00(?:22|27|26|2[bB]|3[cCdDeE])|\\\//g;
+const ESCAPED = /\\u00(?:22|27|26|2[bB]|3[cCdDeE])|\\[/nrt]/g;
 const UNESCAPED: { readonly [code: string]: string } = {
   '22': '\\"',
   '27': "\\'",
@@ -1004,10 +1058,16 @@ const UNESCAPED: { readonly [code: string]: string } = {
   '3e': '>',
 };
 
-/** `text` with the JSON escapes of {@link ESCAPED} decoded, in one pass (hooks/secret_scan.sh decodes the same ones). */
+/**
+ * `text` with the JSON escapes of {@link ESCAPED} decoded, in one pass
+ * (hooks/secret_scan.sh decodes the same ones): `\/` as `/`, and an escaped
+ * line break or tab (`\n`, `\r`, `\t`) as a blank, as a line break is read.
+ */
 function decoded(text: string): string {
   if (!text.includes('\\')) return text;
-  return text.replace(ESCAPED, (m) => (m === '\\/' ? '/' : (UNESCAPED[m.slice(4).toLowerCase()] ?? m)));
+  return text.replace(ESCAPED, (m) =>
+    m === '\\/' ? '/' : m.length === 2 ? ' ' : (UNESCAPED[m.slice(4).toLowerCase()] ?? m),
+  );
 }
 
 const lettersAndDigits = (v: string): boolean => /[0-9]/.test(v) && /[A-Za-z]/.test(v);

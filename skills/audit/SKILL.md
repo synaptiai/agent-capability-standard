@@ -814,18 +814,19 @@ hooks:
             )
             # secret_decoded TEXT: TEXT with the JSON escapes some encoders write for characters the rules read decoded, \u0022 and
             # \u0027 as an escaped quote (\" and \'), \u0026, \u002b, \u003c, \u003d and \u003e (Go's, Gson's and .NET's HTML-safe
-            # escapes, in either case) as the character, and \/ (PHP's) as /; the SDK's and the TypeScript rules decode the same
+            # escapes, in either case) as the character, \/ (PHP's) as /, and an escaped line break or tab (\n, \r, \t) as a blank,
+            # as a line break is read; the SDK's and the TypeScript rules decode the same
             secret_decoded() (
               LC_ALL=C
               export LC_ALL
               printf '%s' "$1" | sed -e 's/\\u0022/\\"/g' -e "s/\\\\u0027/\\\\'/g" -e 's/\\u0026/\&/g' -e 's/\\u002[bB]/+/g' \
-                -e 's/\\u003[cC]/</g' -e 's/\\u003[dD]/=/g' -e 's/\\u003[eE]/>/g' -e 's#\\/#/#g'
+                -e 's/\\u003[cC]/</g' -e 's/\\u003[dD]/=/g' -e 's/\\u003[eE]/>/g' -e 's#\\/#/#g' -e 's/\\[nrt]/ /g'
             )
             secret_values() (
               LC_ALL=C
               export LC_ALL
               case "$1" in
-                *'\u00'* | *'\/'*)
+                *'\u00'* | *'\/'* | *'\n'* | *'\r'* | *'\t'*)
                   SECRET_TEXT="$(secret_decoded "$1")" || { echo '(unread)'; return 0; }
                   set -- "$SECRET_TEXT"
                   ;;
@@ -880,14 +881,16 @@ hooks:
               secret_held "$1" && return 0
               SECRET_TEXT="$1"
               case "$1" in
-                *'\u00'* | *'\/'*) SECRET_TEXT="$(secret_decoded "$1")" || return 0 ;;
+                *'\u00'* | *'\/'* | *'\n'* | *'\r'* | *'\t'*) SECRET_TEXT="$(secret_decoded "$1")" || return 0 ;;
               esac
               printf '%s' "$SECRET_TEXT" | grep -Eq -- "$SECRET_ERE" && return 0
               printf '%s' "$SECRET_TEXT" | grep -Eiq -- "$SECRET_SIGNED" && return 0
-              # The password of a URL's userinfo, unless it is a placeholder (its scheme read from the start of its run, once; its
-              # slashes escaped or not)
+              # The password of a URL's userinfo, unless it is a placeholder, read as a whole shape: ${NAME}, $NAME in upper case
+              # letters, digits and underscores, <...>, a template in double braces, a run of *, [REDACTED], or one of the words in any letter case (its
+              # scheme read from the start of its run, once; its slashes escaped or not)
               printf '%s' "$SECRET_TEXT" | grep -Eo -- '(^|[^A-Za-z0-9+.-])[0-9+.-]*[A-Za-z][A-Za-z0-9+.-]*:(\\*/){2}[^[:space:]/:@]*:[^[:space:]/@]+@' |
-                sed -E 's#^.*/[^:]*:##; s#@$##' | grep -Eivq -- '^([$<{*[].*|password|passwd|pwd|pass|secret|token)$' && return 0
+                sed -E 's#^.*/[^:]*:##; s#@$##' | grep -Ev -- '^(\$\{[A-Za-z_][A-Za-z0-9_]*\}|\$[A-Z_][A-Z0-9_]*|<[^<>]+>|\{\{.*\}\}|\*+|\[REDACTED\])$' |
+                grep -Eivq -- '^(password|passwd|pwd|pass|secret|token)$' && return 0
               # The rules that read a quoted value, or a value out of a match
               secret_values "$1" | grep -q .
             )
@@ -945,7 +948,7 @@ hooks:
             def acs_is($words): (ascii_downcase | IN($words[])) or (utf8bytelength != length and test("\\A(" + ($words | join("|")) + ")\\z"; "i"));
             def acs_scalar: (type == "string" and length >= 4 and . != "[REDACTED]") or type == "number";
             def acs_placeholder: type == "string"
-              and (((.[0:1] | IN("$", "<", "{", "*", "[")) and (contains("\n") | not))
+              and (test("\\A(\\$\\{[A-Za-z_][A-Za-z0-9_]*\\}|\\$[A-Z_][A-Z0-9_]*|<[^<>\\r\\n]+>|\\{\\{[^\\r\\n]*\\}\\}|\\*+|\\[REDACTED\\])\\z")
                    or (ascii_downcase | IN("password", "passwd", "pwd", "pass", "secret", "token")));
             def acs_option_prefix: explode | length == 0
               or ((.[0] | IN(45, 95) | not) and (.[-1] | IN(45, 95))

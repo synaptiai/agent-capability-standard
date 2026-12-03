@@ -1121,9 +1121,10 @@ class TestAnchor:
             monkeypatch.setenv(name, value)
         assert _is_git_directory(str(directory)) is expected
         text = POSTTOOLUSE_HOOK.read_text()
-        start = text.index('        anchor_gd=""\n')
-        end = text.index('        if [ "$anchor_gd" = yes ]; then\n', start)
-        script = 'anchor_dir="$1"\n' + text[start:end] + 'printf %s "$anchor_gd"\n'
+        block = text.index("refused_repository() {\n")
+        start = text.index('    gd=""\n', block)
+        end = text.index('    if [ "$gd" = yes ]; then\n', start)
+        script = 'dir="$1"\n' + text[start:end] + 'printf %s "$gd"\n'
         result = subprocess.run(
             ["bash", "-c", script, "bash", str(directory)],
             capture_output=True,
@@ -1175,9 +1176,10 @@ class TestAnchor:
         from grounded_agency.layer_records import _git_env_true
 
         text = POSTTOOLUSE_HOOK.read_text()
-        start = text.index("      anchor_across=1\n")
-        end = text.index("      anchor_dev=", start)
-        script = text[start:end] + 'printf %s "$anchor_across"\n'
+        block = text.index("refused_repository() {\n")
+        start = text.index("  across=1\n", block)
+        end = text.index("  dev=", start)
+        script = text[start:end] + 'printf %s "$across"\n'
         result = subprocess.run(
             ["bash", "-c", script],
             capture_output=True,

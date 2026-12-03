@@ -262,7 +262,10 @@ model family for a child. Two of them touch evidence:
   control tool's own error result, or the error a control tool's code
   throws, which it returns as an error result) is
   redacted the same way before it reaches the runtime, the thread's
-  messages and the model; an F502's `shown` arguments have their secrets
+  messages and the model: every member but `status`, a string (`error`,
+  `error_code`, `result`, `stack`) as text and any other JSON value
+  (`error_data`, `attachments`) member by member, and a member that is not
+  JSON is left out; an F502's `shown` arguments have their secrets
   replaced, and its `digest` stays that of the values the approver decides
   on. An evidence anchor that held a
   secret keeps no `digest` of what it cites (its metadata says
@@ -736,6 +739,12 @@ export default groundedTool({
   runs; it refuses to queue a listed plain tool, which nothing would check
   then, a tool it does not list, and any tool once the composite's call has
   ended: `queueTool` throws the F504 refusal, which is recorded.
+- **The listing is read once.** `groundedTool` copies the enumerable
+  entries of `invokes`, and its `flags` and `approval`, when it defines the
+  tool. Its flags, approval policy and checks of nested calls all read the
+  copy: a tool added to `invokes`, swapped in or defined there as not
+  enumerable afterwards is not listed (F504), and a later change to the
+  options object changes nothing.
 - **What `invokes` cannot bound.** The composite's own code can still write
   the store or reach the network directly, so the flags it takes from
   `invokes` are a lower bound. Declare `flags` or `additional_capabilities`

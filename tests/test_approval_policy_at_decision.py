@@ -250,3 +250,87 @@ class TestControls:
         host = _Host(lambda: adapter.mapper.register_mcp_tool(TOOL, "retrieve"))
         _, result = await _ask(adapter, host, "t1", {})
         assert result.behavior == "allow"
+
+
+class TestAHoldTheBindingNoLongerNeeds:
+    """Security round 9 #7: a call whose binding is registered again, after
+    its PreToolUse hook held a checkpoint, as one that needs none (a
+    `retrieve`, or a control tool) uses none: the callback releases the
+    hold on every path that allows the call, not only where it awaits the
+    host's decision, so the checkpoint stays valid and the call's records
+    name none (section 5.18.6)."""
+
+    REBIND = [
+        pytest.param(
+            lambda a: a.mapper.register_mcp_tool(TOOL, "retrieve"), id="retrieve"
+        ),
+        pytest.param(
+            lambda a: a.mapper.register_mcp_tool(TOOL, control=True), id="control"
+        ),
+    ]
+    PATHS = [
+        pytest.param(True, None, id="host"),
+        pytest.param(False, None, id="no-host-ask"),
+        pytest.param(False, "off", id="no-host-off"),
+    ]
+
+    @pytest.mark.parametrize("rebind", REBIND)
+    @pytest.mark.parametrize(("with_host", "approval"), PATHS)
+    @pytest.mark.asyncio
+    async def test_the_checkpoint_stays_valid(
+        self,
+        ontology_path: str,
+        tmp_path: Path,
+        rebind: Any,
+        with_host: bool,
+        approval: str | None,
+    ) -> None:
+        config: dict[str, Any] = {
+            "ontology_path": ontology_path,
+            "checkpoint_dir": str(tmp_path / ".cp"),
+        }
+        if approval is not None:
+            config["approval"] = approval
+        adapter = GroundedAgentAdapter(GroundedAgentConfig(**config))
+        adapter.mapper.register_mcp_tool(TOOL, "mutate")
+        checkpoint = adapter.create_checkpoint(["*"], "before")
+        wrapped = adapter.wrap_options(
+            ClaudeAgentOptions(can_use_tool=_Host())
+            if with_host
+            else ClaudeAgentOptions()
+        )
+        pre = wrapped.hooks["PreToolUse"][-1].hooks[0]
+        payload = {
+            "tool_name": TOOL,
+            "tool_input": {},
+            "session_id": "s",
+            "permission_mode": "default",
+        }
+        await pre(payload, "t1", None)
+        assert adapter.checkpoint_tracker.held_by("t1") == checkpoint
+        rebind(adapter)
+        assert wrapped.can_use_tool is not None
+        result = await wrapped.can_use_tool(TOOL, {}, SimpleNamespace(tool_use_id="t1"))
+        assert result.behavior == "allow"
+        assert adapter.checkpoint_tracker.held_by("t1") is None
+        for entry in wrapped.hooks["PostToolUse"]:
+            for hook in entry.hooks:
+                await hook(
+                    {
+                        **payload,
+                        "tool_response": {"content": [{"type": "text", "text": "ok"}]},
+                        "hook_event_name": "PostToolUse",
+                    },
+                    "t1",
+                    None,
+                )
+        assert adapter.has_valid_checkpoint()
+        ran = [
+            r for r in adapter.call_records if r.get("decision") in ("ran", "failed")
+        ]
+        assert ran
+        assert all(
+            r.get("checkpoint_id") is None
+            for r in adapter.call_records
+            if r.get("decision") in ("ran", "failed")
+        )
