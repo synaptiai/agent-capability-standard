@@ -971,6 +971,20 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   whatever its class, and refuses one without (`ValueError`, R407) unless
   `require_layer=False`.
 
+- Python SDK, restores and holds (Fixed, security round 9): `git stash
+  pop|apply <commit>` is a `rollback` only in the git directory the
+  checkpoint was taken in. The checkpoint recorder keeps it as the
+  checkpoint's `metadata["git_dir"]`; the same restore in a linked worktree
+  or another repository is a gated `mutate`. `ToolCapabilityMapper.
+  is_checkpoint_commit` is now called with two arguments, the commit and
+  that git directory (a host that sets it to a one-argument function gets
+  no rollback), and `CheckpointTracker.has_commit` takes `git_dir=`. A call
+  whose binding, when the permission callback decides, needs no checkpoint
+  releases the hold its PreToolUse hook took, so its checkpoint stays
+  valid. With `check_outputs=False` the profiles' minimum confidence reads
+  an output that fails the contract elsewhere, so a `confidence` below the
+  minimum or not a number from 0 to 1 is refused with F504.
+
 **Python SDK: evidence, workflows and coordination.**
 
 - Python SDK, evidence (Standard 1.2.0 §6.5, §6.6):
@@ -1169,6 +1183,16 @@ that works with v2.0.0, each linked to its entry under Upgrading.
     `git stash create` (and `HEAD` on a clean tree) instead of `git stash
     push`, which the safety layers count as a gated `mutate`; the
     `rollback` skill restores with `git restore`.
+
+- Redaction and the refusal rule (Fixed, security round 9): a header,
+  token or option right after the JSON escape of a character that is not
+  an ASCII letter or digit (`\u003d`, `\u0026`) or after an escaped line
+  break or tab (`\r\n`, `\n`, `\t`) is redacted, as after the character
+  itself, in Python and TypeScript; the refusal rule and the plugin's shell
+  scan read `\n`, `\r` and `\t` as a blank, so `sk-`, `-u` and
+  `--password` after them are refused. The TypeScript redactor reads a
+  lone surrogate inside a value as one character and replaces the value
+  whole, as Python does.
 
 **Reference validator and executor.**
 
@@ -1957,6 +1981,14 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   `chmod 600 .claude/audit.log .claude/audit.head` and
   `chmod -R go= "$(git rev-parse --git-dir)/acs"` (`spec/SECURITY.md` §8.3).
 
+- Plugin, a marker in a repository git refuses (Fixed, security round 9):
+  where git exits 128 from `.claude` and a repository is there all the
+  same (a `.claude` or `.git` git refuses, with a bad configuration line or
+  a `repositoryformatversion` it does not know, or a `GIT_DIR`), the
+  checkpoint marker authorises nothing (F501, saying which repository): git
+  cannot say whether it tracks the marker. Repair or remove that
+  repository and take a checkpoint.
+
 **Standard Agents binding and TypeScript package.**
 
 - TypeScript package and Standard Agents binding: `annotationRecord` reads
@@ -2209,6 +2241,13 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   own later call of the same tool now links its own entry, not the nested
   one. This relies on the calls of a step running one after another, with
   each hook before the next call.
+
+- Binding (Fixed, security round 9): a result that is not a success has
+  every member but `status` redacted (`error_code`, `result`, `stack` and
+  `attachments` as well as `error` and `error_data`), and a member that is
+  not JSON is left out. `groundedTool` copies `invokes`, `flags` and
+  `approval` when it defines the tool: a tool added to `invokes` later, or
+  defined there as not enumerable, is not listed (F504).
 
 **Interoperability data.**
 
@@ -3309,6 +3348,38 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   password named `PWD` after `_` (`MYSQL_PWD`; `PWD` and `OLDPWD` are kept),
   or a signing, encryption, HMAC, master or account key, the redactor's
   other credential names.
+
+- Security round 9 (#142):
+  - The plugin's pre-tool-use hook read git's exit 128 from `.claude` as no
+    repository, so a tracked checkpoint marker in a `.claude` git refuses
+    (a bad configuration line, `repositoryformatversion = 99`) authorised a
+    gated call. It now walks up from `.claude` as git's discovery does
+    (`refused_repository`, the walk the log hook already used for its
+    anchor) and refuses with F501 where a repository is there.
+    `CheckpointTracker._tracked_by_git` does the same through
+    `layer_records.refused_repository`.
+  - The Python SDK counted `git stash apply <commit>` in a linked worktree
+    as a rollback of a checkpoint taken in the main checkout, with no
+    checkpoint and no approval. The restore must now run in the git
+    directory the checkpoint was taken in.
+  - The SDK's permission callback kept a hold that the binding in force no
+    longer needed on its control-only return and its allow with no host
+    callback, so the call used up the checkpoint and its record named it.
+  - With `check_outputs=False`, a minimum confidence was skipped for an
+    output that failed the contract elsewhere, and an invalid confidence
+    passed.
+  - Redaction kept a token, header or option that starts right after a JSON
+    escape ending in a letter or digit (`\u003d`, `\u0026`, `\r\n`), though
+    the refusal rule recognised it; and the refusal rule missed `sk-`, `-u`
+    and `--password` after `\n` or `\t`.
+  - The TypeScript redactor stopped at a lone surrogate inside a value,
+    keeping the value or its tail.
+  - The binding returned a control tool's or a nested plain tool's own
+    error result with secrets in `stack`, `result` and `error_code`.
+  - `groundedTool` classified a composite's `invokes` once but read the
+    caller's object at each call, so a tool added, swapped in or made not
+    enumerable afterwards ran as a nested call without the plain-tool
+    checks.
 
 ## [v2.0.0] — 2026-10-29
 

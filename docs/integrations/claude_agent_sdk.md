@@ -261,7 +261,7 @@ The command line is read with the shell's quoting rules and split into simple co
 | `git status`, `git log`, `git rev-parse`, `git ls-files`, and `git stash list` or `git stash show` as the line's only command with no option that writes (not in a partial clone, a repository with submodules, a shipped git directory, or one whose own configuration or hooks name a program git runs) | observe | low | No | No |
 | `git stash create`, the line's only command | checkpoint | low | No | No |
 | `git stash create` where the repository's own configuration (local, worktree, the files they include) names a program git runs (`core.fsmonitor` other than `true`/`false`, a filter, a diff or merge driver, a signature program, a pager) or its hooks hold `post-index-change`, as a project delivered with its `.git` can (take the first checkpoint with `create_checkpoint`) | checkpoint, execute, mutate, send | high | Yes | Yes |
-| `git stash pop <commit>` or `git stash apply <commit>`, the line's only command with no option, where `<commit>` is the full id of a commit a checkpoint of this adapter's scope recorded (the commit `git stash create` printed, kept as the checkpoint's `metadata["commit"]`) | rollback | medium | No (one taken earlier) | No |
+| `git stash pop <commit>` or `git stash apply <commit>`, the line's only command with no option, where `<commit>` is the full id of a commit a checkpoint of this adapter's scope recorded (the commit `git stash create` printed, kept as the checkpoint's `metadata["commit"]`), and the call runs in the git directory that checkpoint was taken in (`metadata["git_dir"]`, the absolute git directory git found where `git stash create` ran: a restore into another repository or a linked worktree, which shares the object store, restores other state) | rollback | medium | No (one taken earlier) | No |
 | Any other `git stash` (git applies any merge commit as if it were a stash): `pop` or `apply` of another revision, an abbreviated id or with an option, a bare `pop` or `apply` (they read `refs/stash`, where `git stash create` writes nothing), any other form (`store`, `push`, `drop`, none), and one in a line of several commands | mutate | high | Yes | Yes |
 | `rm`, `mv`, `chmod`, and the local git changes: `git reset`, `git checkout --`, `git clean`, `git branch -d`, `git stash push` | mutate | high | Yes | Yes |
 | A local git change, or a restore of anything but a recorded checkpoint, in a partial clone or a repository with submodules (`git reset` fetches the objects it lacks), or where the repository's configuration names a program git runs or its hooks hold `post-index-change`, `reference-transaction` or `post-checkout` (`mapper.git_change_may_run`); a recorded restore where the configuration names a program | mutate, send | high | Yes | Yes |
@@ -389,7 +389,7 @@ flowchart TB
 - **A refused output fails the call that ran.** A result that carries no output in its text, or whose output fails the contract (a missing field, an `evidence_anchors` that is not an array, a required `confidence` outside 0 to 1, a value that is not I-JSON), is `R402 EXECUTION_FAILED`: the call's record is `failed` with R402 and the call's id, and the call used its checkpoint and its decision. A `checkpoint` tool's call takes no checkpoint, and no call counts as a prerequisite that ran.
 - **Where it is checked.** A served tool checks its own result. A tool of another MCP server bound to a capability (`register_mcp_tool`, `load_bindings`), or one served with `require_layer=False`, is checked at PostToolUse, and the hook replaces a refused result with the refusal (`updatedMCPToolOutput`), so the model reads the refusal and not the output.
 - **Errors.** A result whose `is_error` is `True` is passed on; any other value is checked, since the session receives the result as no error.
-- **`GroundedAgentConfig(check_outputs=False)`** skips only the R402 check, and is outside class SL: the grounding policies and a minimum confidence still read the output the one text item carries, the text the session reads.
+- **`GroundedAgentConfig(check_outputs=False)`** skips only the R402 check, and is outside class SL: the grounding policies and a minimum confidence still read the output the one text item carries, the text the session reads, as the I-JSON object it holds, whether or not it meets the output contract (a `confidence` that is not a number from 0 to 1 is refused with F504 `invalid_confidence`).
 
 ## Checkpoint Lifecycle
 
@@ -410,7 +410,7 @@ flowchart TB
 
 - **Which one.** The most recently taken of the valid checkpoints no other call holds, the active one or one in history (the reference executor's rule): once the latest is used, an earlier valid one authorises the next call.
 - **When it is used up.** When the call is allowed to start: at the permission callback's allow, re-checked in one atomic step (`CheckpointTracker.consume_if_valid`), or, for a call that ran without passing the callback (a tool in `allowed_tools`, a call that needs no approval), at PostToolUse. A call that started uses it whatever its outcome: PostToolUseFailure uses it too, since a failed call may have changed something.
-- **Holds.** A call holds its checkpoint from PreToolUse until it is allowed or refused. A hold the adapter cannot resolve (it lapses with its checkpoint, or after `checkpoint_reservation_seconds`; the turn ends with the call unreported) counts as used.
+- **Holds.** A call holds its checkpoint from PreToolUse until it is allowed or refused. A call whose binding, when the permission callback decides, needs no checkpoint (registered again as a `retrieve`, or as a control tool) is allowed with its hold released, on every path of the callback: its checkpoint stays valid, and its records name none. A hold the adapter cannot resolve (it lapses with its checkpoint, or after `checkpoint_reservation_seconds`; the turn ends with the call unreported) counts as used.
 - **Validity.** A checkpoint authorises nothing after an execution boundary, the Stop or the next prompt (UserPromptSubmit) of any session the adapter serves (one adapter is one layer scope; serve sessions that must not share boundaries with separate adapters), or after its maximum age, `expiry_minutes`, at most 30.
 - **Prerequisites.** A `mutate`, `send` or `rollback` call needs a checkpoint taken in the scope, since the adapter started (F501; F503 for a `rollback` call, which uses none and can restore an expired or used checkpoint). Any other missing prerequisite is V102.
 - **None valid.** The adapter refuses with F501 and does not take a checkpoint on the call's behalf: it cannot know what the call will change. The model takes one with a state-saving call.
@@ -1401,9 +1401,11 @@ class CheckpointTracker:
     # back from checkpoint_dir (another scope's) does not count
     def has_taken_since(self, when: datetime) -> bool: ...
     # Whether a checkpoint this tracker took (since `since`) recorded this
-    # commit as its restore point: what makes `git stash apply <commit>` a
-    # rollback
-    def has_commit(self, commit: str, since: datetime | None = None) -> bool: ...
+    # commit as its restore point, in the git directory `git_dir` (any when
+    # omitted): what makes `git stash apply <commit>` run there a rollback
+    def has_commit(
+        self, commit: str, since: datetime | None = None, git_dir: str | None = None
+    ) -> bool: ...
 
     # Hold the newest valid checkpoint no other call holds.
     # (True, id): held for holder (idempotent for the same holder)

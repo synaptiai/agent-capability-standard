@@ -8263,3 +8263,321 @@ On the round's fixes, at the pull request's head, macOS:
 - Not run here: the whole Python suite, the rest of `test_skill_hooks.py`
   and `test_pretooluse_hooks.py`, the TypeScript tests, the site's
   `npm run check`, `npm test` and `check:axe`.
+
+## Round 9: full method on the non-shell layers
+
+Issue #142. This round's scope is every layer outside shell reading: the
+Standard Agents binding and the package code it calls, the redactors and
+secret scans (Python, TypeScript, the shell scan and `secret_member.jq`
+with their copies), the SDK adapter's PreToolUse decision, permission
+callback, checkpoint recorder and tracker, and the plugin hooks' handling
+of their own records. It ran at a09b5db0 (main). It counts toward
+convergence under the maintainer's rule of 30 November 2026: only rounds
+run with six finders and one independent verifier per finding count.
+
+### Method
+
+Six finders, each with one lens, each reporting a defect with a
+reproduction and a severity. Their findings were deduplicated against
+every finding of rounds 1 to 8, so the round counts only new defects. One
+independent verifier per finding tried to refute it by reproducing it on a
+clean copy of a09b5db0, with its own probe; every finding was reproduced.
+The lenses:
+
+1. **Approval timing.** A policy, profile, binding or input that changes
+   between the ask and the decision; approval expiry; approval counting and
+   re-use; approver roles and `always_ask`; the SDK permission callback and
+   the binding's `approval.ts`.
+2. **Composites and nesting.** Nesting tokens, argument digests, arguments
+   the runtime validates after the check, calls outside an execution,
+   queued and parallel calls, and whether the outer composite's approval
+   and destination policy cover a nested tool (`grounded.ts` `nestingState`,
+   `decisionsCover`, `pendingRules`, `findToken`, `invokePlain`,
+   `queueTool`; `acs-core` `binding.ts` `checkBindings` and
+   `joinApproval`; and, for siblings, the Python mapper's composite
+   handling).
+3. **Profiles and effective flags.** Flags domain profiles raise, the
+   binding's lints (`lint.ts`, F506), grounding checks and minimum
+   confidence, destination policies (`destinations.ts` grammar and
+   matching), the adapter's effective flags.
+4. **Secret recognition.** Encodings, escapes, line breaks, glued and split
+   forms, member names, argument arrays, signed URLs, cookies and headers;
+   Python (`redaction.py`), TypeScript (`redact.ts`) and shell
+   (`secret_scan.sh`, `secret_member.jq`) compared with each other, and
+   refusal (`holds_credential`) with redaction.
+5. **Records and diagnostics.** What the binding, the adapter and the hooks
+   return as errors and refusals, and what they write as trace entries,
+   call records, evidence records and audit records: a secret or an
+   unredacted input, a forged or wrong field, a missing entry or a broken
+   HMAC chain, or a record where the agent can change it.
+6. **Checkpoint state.** The SDK checkpoint recorder and the tracker's
+   state, the call's directory and scope; the hooks' checkpoint marker and
+   the commit entries under `<git dir>/acs/checkpoints/`; links,
+   resolved-path checks, bounded git calls, git directories git refuses,
+   `GIT_DIR` and worktrees; the `layer_records` deny rules against the
+   paths the hooks write.
+
+| Reported | New | Confirmed | High | Medium | Low |
+|---|---|---|---|---|---|
+| 11 | 11 | 11 | 0 | 6 | 5 |
+
+The group has not converged: this round confirmed six new medium defects.
+
+Each defect was reproduced again on the fix branch before any change
+(main was still a09b5db0), with copies of the verifiers' probes, under
+`timeout`, in scratch repositories since removed. Eight are fixed; three
+(#3, #10, #11) need a maintainer decision and are unchanged.
+
+### 1. A tracked checkpoint marker in a `.claude` git refuses authorised a gated call (medium)
+
+`git_dir_at` reads git's exit 128 as "no repository", and the
+pre-tool-use hook asked whether git tracks the marker only where git found
+a repository. git exits 128 as well for a repository it refuses: a
+repository that ships `.claude` holding `HEAD`, `objects/`, `refs/` and a
+`config` with a bad line, or `repositoryformatversion = 99`. Its tracked,
+fresh `checkpoint.ok` then authorised a gated call. Round 2 #2 covered a
+shipped git directory that git accepts.
+
+- Probe: an upstream repository ships such a `.claude` with a fresh marker;
+  the clone pulls it; a Write in `bypassPermissions` with
+  `ACS_HOOK_APPROVAL=off` exits 0 and files the marker as used, and in
+  `default` it is asked with the checkpoint requirement met. The
+  controls (a tracked marker in a plain `.claude`; `HEAD`, `objects/` and
+  `refs/` with no `config`) were refused with F501.
+- Fix (`pretooluse_require_checkpoint.sh`): after an exit 128 from
+  `.claude`, `refused_repository` walks up as git's discovery does (a
+  `GIT_DIR`; a `.git`; a directory git takes for a git directory; up to a
+  `GIT_CEILING_DIRECTORIES` entry or a filesystem boundary) and the marker
+  authorises nothing where it finds a repository (F501, naming it). The
+  walk is the one the log hook already ran for its anchor, moved into a
+  function both hooks hold. `layer_records.refused_repository` is the
+  Python walk; `CheckpointTracker._tracked_by_git` uses it after a 128 and
+  reads any other failure of git as tracked.
+- Tests: `test_repository_content.py::TestShippedClaudeGitDir::
+  test_a_shipped_marker_in_a_git_dir_git_refuses_authorises_nothing` and
+  `test_the_trackers_state_file_in_a_git_dir_git_refuses_is_not_trusted`
+  (a bad configuration line, format 99), and
+  `test_hook_lists_match_mapper.py::
+  test_both_hooks_tell_a_refused_repository_alike`: 5 fail on a09b5db0's
+  code. The control `test_a_marker_with_no_repository_still_passes` passes
+  there.
+
+### 2. The SDK counted a restore in another worktree as a rollback (medium)
+
+The recorder kept only the commit `git stash create` printed, and
+`has_commit` matched on the commit alone. Linked worktrees share one
+object store, so `git stash apply <commit>` run in a worktree `wt2`
+applied the main checkout's saved changes there as a `rollback`, with no
+checkpoint and no approval (STANDARD 1.2.0 §5.18.3: restoring other state
+is `mutate`).
+
+- Probe: `git stash create` in `main` through the wrapped hooks, then the
+  apply with `cwd` `wt2` in `bypassPermissions` (the boundary stubbed as
+  held): no decision, and `wt2/a.txt` held `main`'s change. An unrecorded
+  restore there was refused F502.
+- Fix (`skill_tracker.py`, `mapper.py`, `checkpoint_tracker.py`,
+  `adapter.py`): the recorder keeps the absolute git directory git finds
+  where the checkpoint was taken (`metadata["git_dir"]`;
+  `mapper.absolute_git_dir`), and a restore is a `rollback` only where the
+  call's directory has that git directory:
+  `is_checkpoint_commit(commit, git_dir)`, `has_commit(..., git_dir=)`. A
+  checkpoint with no git directory restores nowhere.
+- Tests: `test_checkpoint_where_it_ran.py::TestARestoreInAnotherWorktree`
+  (the recorder keeps the git directory; the restore in `wt2` is gated and
+  refused in `bypassPermissions` while the one in `main` passes; a
+  checkpoint with no git directory). All 3 fail on a09b5db0's code.
+
+### 3. WebFetch reaches any host while a destination policy is in force (medium; needs a decision)
+
+The mapper maps `WebFetch` to `retrieve` with no destination, and
+`_destination_refusal` checks only `send` calls, so under a destination
+policy a WebFetch to any URL, its query string included, gets no
+destination check, checkpoint or approval, while the same policy refuses
+every network host to Bash.
+
+- Probe: an adapter with `allowed_destinations ['https://hooks.example.com/*']`:
+  an MCP send to `https://evil.example.net/collect?d=...` was refused F504
+  and `curl` too; WebFetch to the same URL passed in `default` and
+  `bypassPermissions`, and the permission callback allowed it.
+- Not fixed. The Standard does not settle it: §4.4.2 applies destination
+  policies to `send` calls, and §5.18.3 and §12.1 read a GET as read-only;
+  SECURITY.md §2.2.9 says the layers refuse every call that may send where
+  they cannot tell, and round 1 #12 and #15 put reads that reach a host
+  the agent chose under the policy. The choice changes what users of a
+  destination policy can fetch, so it waits for the maintainer.
+
+### 4. Redaction kept a token that starts right after a JSON escape ending in a letter or digit (medium)
+
+`_after` (Python) and `after` (TypeScript), where every token, header and
+option pattern may start, accepted a start after a non-word character or
+after a quote's JSON escape, but not after any other escape: `=`
+(`=`, as Gson writes it), `&`, and `\r\n`, `\n`, `\t` all end in a
+letter or digit. So `GH_AUTH=ghp_...`, a Basic Authorization header
+in JSON text whose line breaks are written `\r\n`, and `ci-bot\nghp_...`
+were written to audit records, anchors and traces while the refusal rule
+recognised them. The refusal rule in turn missed `sk-`, `-u` and
+`--password` after `\n` or `\t`, in Python, TypeScript and the shell scan.
+
+- Probe: `redact_text`/`redactText` of the four texts, an audit record
+  holding `json.dumps` of a request, and `redactAnchor` of such an excerpt:
+  each kept the secret with `holds_credential` true; the real-character
+  controls were redacted. The shell scan let the three escaped forms pass.
+- Fix: `_after`/`after` also start a word after the JSON escape of any
+  ASCII character outside the pattern's class and after `\n`, `\r`, `\t`,
+  `\b`, `\f`; the escape of a letter or digit still starts none, as the
+  letter or digit does not. `_decoded`, `decoded` and `secret_decoded`
+  (the shell scan and its four copies) read `\n`, `\r` and `\t` as a
+  blank.
+- Tests: 8 vectors in `redact.json` and 6 in `credentials.json`, which
+  Python, TypeScript and both shells run. On a09b5db0's code all fail but
+  the controls (`token_after_escaped_letter_kept`,
+  `sk_after_escaped_letter_not_read`,
+  `escaped_line_breaks_in_a_path_not_read`): 7 redaction vectors in
+  Python and in TypeScript, 4 refusal vectors in Python, in TypeScript and
+  under `sh` and `bash`. Redaction time stays linear (a 40,000-character
+  text of escapes takes about 0.09 s).
+
+### 5. A tool's own error result kept secrets in `stack`, `result` and `error_code` (medium)
+
+`redactedRefusal` copied a non-success result and redacted only `error`
+and `error_data`. A control tool's own error result and a composite's
+nested plain tool's error result reached the runtime, or the composite's
+code, with a credential in `stack` (an `Error`'s stack repeats its
+message), `result` or `error_code`. Round 5 batch 5 #1 had covered the
+`error` member.
+
+- Probe: a control tool returning `{status, error, stack, error_code,
+  result}` built from an error that quotes a credentialed URL, and a
+  composite invoking a plain retrieve tool that returns the same: `error`
+  was clean, the other members held the GitHub-format token and the
+  registered secret.
+- Fix (`grounded.ts`): every member but `status` is read, a string as
+  text and any other JSON value member by member; a member that is not
+  JSON is left out (§6.7 lets a host leave a member out).
+- Tests: `examples/standard_agents/test/round9.test.ts`, "a tool error
+  result is redacted whole" (a control tool's result, a nested plain
+  tool's, a member that is not JSON): all 3 fail on a09b5db0's
+  `grounded.ts`.
+
+### 6. A composite's listing was classified once but read live (low)
+
+`groundedTool` kept `options.invokes` by reference: it computed the flags,
+approval, plain-tool bindings and `uses` from its enumerable entries at
+definition, but the nesting state read the object at each call. A tool
+added, swapped in or defined as not enumerable afterwards passed the
+listing check and ran as a nested call on the grounded-token path, a plain
+send with no destination check, approval, checkpoint or trace entry. Low:
+only the composite's own code can change its options.
+
+- Probe: under a destination policy, a plain send added to `invokes` after
+  definition (and the other two variants) sent to a host outside the
+  policy; listed at definition, the same send made the composite need
+  approval (F502).
+- Fix (`grounded.ts`): `invokes`, `flags` and `approval` are copied and
+  frozen at definition, and everything reads the copies.
+- Tests: `round9.test.ts`, "a composite's listing is the one it was
+  classified from": `added-after`, `non-enumerable`, `swapped-after` fail
+  on a09b5db0's `grounded.ts`; the controls (`listed`, and a change to
+  `flags` and `approval` after definition) pass there.
+
+### 7. The permission callback kept a hold the binding no longer needed (low)
+
+Round 5 batch 3 #2 released a hold the final mapping does not need only
+where the callback awaits the host. The control-only return and the allow
+with no host callback kept it, so a call whose binding was registered
+again as `retrieve` or as a control tool used up the checkpoint, and its
+record named it. Low: it fails closed (the next gated call is F501).
+
+- Probe: `mcp__ops__deploy` registered as `mutate`, held by its PreToolUse
+  hook, registered again as `retrieve` or control-only, then the callback
+  and PostToolUse: on five of the six paths the checkpoint was used and the
+  record named it.
+- Fix (`adapter.py`): `use_checkpoint` releases the hold whenever the
+  mapping in force needs no checkpoint, and the control-only return
+  releases it.
+- Tests: `test_approval_policy_at_decision.py::
+  TestAHoldTheBindingNoLongerNeeds` (with a host, with none and approval
+  `ask`, with none and approval `off`; `retrieve` and control-only): 5 of
+  6 fail on a09b5db0's `adapter.py`; the host-`retrieve` case, which round
+  5 fixed, passes there.
+
+### 8. With `check_outputs=False` a minimum confidence was skipped (low)
+
+`_unchecked_output` decoded the result's text with the whole output
+contract and returned None on any contract failure, so a profile's
+minimum confidence read nothing: an output missing `evidence_anchors`, or
+whose `confidence` was `"high"` or `5`, passed. The SDK guide says that
+setting skips only the R402 check. Low: the setting is outside class SL.
+
+- Probe: `minimum_confidence 0.9`, `check_outputs=False`: complete output
+  with 0.1 refused F504; the same without `evidence_anchors`, or with a
+  `confidence` that is not a number from 0 to 1, passed on both the
+  PostToolUse and the served-tool path.
+- Fix (`adapter.py`, `output.py`): the unchecked output is read as I-JSON
+  without the contract (`decode_capability_output(..., contract=False)`).
+- Tests: `test_mcp_integration.py::
+  test_check_outputs_off_still_applies_the_minimum_confidence`: the 6
+  refusal cases fail on a09b5db0's code; the 4 controls pass there.
+
+### 9. The TypeScript redactor stopped at a lone surrogate (low)
+
+`char()` in `redact.ts` matched a non-surrogate unit or a surrogate pair,
+so a lone surrogate ended a value: a quoted password holding one was kept
+whole, or redacted only up to it, where Python redacts it whole.
+
+- Probe: seven texts (a quoted member, a quoted value with blanks, a user
+  option, a cookie, a Bearer token, a `.netrc` password, `--api-key`),
+  each holding a lone surrogate: TypeScript kept the value or its tail;
+  Python replaced each whole.
+- Fix (`redact.ts`): `char()` also reads a lone surrogate (a unit no pair
+  holds) as one character; a pair is never read as two.
+- Tests: the same seven cases in `packages/acs-core/test/redact.test.ts`
+  and `tests/test_redaction.py`, with a test that the two lists are equal
+  (not in `redact.json`: Vite's JSON loader refuses a lone surrogate's
+  escape). All 7 fail on a09b5db0's `redact.ts`; Python passed before and
+  after.
+
+### 10. A credential starting with `$`, `<`, `{`, `*` or `[` escaped refusal in data and URLs (medium; needs a decision)
+
+The placeholder test (`_PLACEHOLDER`, `PLACEHOLDER`, `acs_placeholder`,
+the shell scan's URL rule) checks only the first character, so a value
+under a secret member, a name/value pair or a URL's password that starts
+with one of those characters is taken for a placeholder and stored by
+persist, while the same value in an assignment is refused.
+
+- Probe: `{"password": "$Kd93jfLxQ0qWm7z"}` and the URL form were not held
+  in Python, TypeScript and the hooks; `MemoryStore.persist` wrote the
+  value to disk.
+- Not fixed. Which shapes count as placeholders decides which real values
+  are refused: `$Kd93jfLxQ0qWm7z` has the shape of an environment-variable
+  reference (`$DB_PASSWORD`), so no whole-shape test closes the `$` case
+  without refusing some placeholders users write. That trade-off waits for
+  the maintainer.
+
+### 11. A user or cookie option given as list items is refused but not redacted (low; needs a decision)
+
+In data, `["curl", "-u", "alice:<pw>"]` and `["curl", "-b", "sid=..."]`
+are refused (the flag is read with the next item, decision of 30
+November), but redaction reads each item on its own, so audit details,
+the adapter's call records and evidence metadata keep the password or
+cookie.
+
+- Probe: `CoordinationAuditLog().record` with such an argv kept the
+  password; `redactJson` gave no pointers; the text form was redacted.
+- Not fixed. PR #235 stated, under the maintainer's decisions of 30
+  November and 1 December, that redaction does not replace a value only
+  the joined reading finds, and that the user and cookie options keep the
+  text rules. Whether redaction should read the join too waits for the
+  maintainer.
+
+### Documentation
+
+`spec/SECURITY.md` (the escapes redaction reads and the refusal rule
+decodes, the lone surrogate, a non-success result redacted whole, the
+marker's refused-repository condition, and §5.5's statement that these
+layers have not converged), `hooks/README.md` (the marker check and the
+scan's decoding), `docs/integrations/claude_agent_sdk.md` (the rollback
+row, holds, `check_outputs=False`, `has_commit`),
+`docs/integrations/standard_agents.md` (a non-success result redacted
+whole; the listing read once), the module docs of `redaction.py` and
+`redact.ts`, and `CHANGELOG.md` (Fixed, and the Upgrading entries).

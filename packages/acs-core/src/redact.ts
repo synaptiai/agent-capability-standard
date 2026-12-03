@@ -60,7 +60,10 @@
  * ..."`, `('Cookie', 'sid=...')`); quotes around a name and a value may be
  * escaped (`{\"password\": \"...\"}`, JSON text inside a JSON string), or
  * written as their code point's JSON escape (`\u0022`, as .NET writes JSON
- * text inside a JSON string), and a token may start right after one.
+ * text inside a JSON string). A token may start right after the JSON escape
+ * of any character that is not an ASCII letter or digit (`\u0022`,
+ * `\u003d`, `\u0026`), or after an escaped line break or tab (`\r\n`), as
+ * after the character itself.
  * A quoted value (of an assignment, an option, a user option's password, a
  * pair or a tuple) is read to its closing quote on its line, whitespace and
  * all (`"passphrase": "correct horse battery staple"`, a `Cookie` header's

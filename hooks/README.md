@@ -566,8 +566,15 @@ Then:
   linked or submodule `.claude` counts too, and the file is left as it is;
   the git directory git finds there must be one git made for a work tree,
   since a repository can ship `.claude` itself as a git directory whose
-  index would answer and whose config names a program git runs; and an
-  answer of git other than yes or no authorises nothing),
+  index would answer and whose config names a program git runs; where git
+  finds no repository (exit 128), there must be none at all: git exits 128
+  as well for a repository it refuses, such as a shipped `.claude` with a
+  bad configuration line or a `repositoryformatversion` it does not know,
+  so a `.git` in `.claude` or a directory above it, a directory there that
+  git takes for a git directory, or a `GIT_DIR`, up to where git's
+  discovery stops, authorises nothing (the log hook's anchor reads the
+  same walk, `refused_repository`); and an answer of git other than yes or
+  no authorises nothing),
   be a JSON object with a `checkpoint_id`, a
   `created_at` and an `expires_at` in whole seconds of at most 12 digits, the
   first not in the future and the second at most 1800 seconds (30 minutes)
@@ -2000,7 +2007,9 @@ find, for the `persist` hook's comparison. Each reads a text with the JSON
 escapes other encoders write for the characters its rules read decoded
 (`secret_decoded`: `\u0022` and `\u0027` as an escaped quote, `\u0026`,
 `\u002b`, `\u003c`, `\u003d` and `\u003e` as the character, PHP's `\/` as
-`/`), as the SDK's and the TypeScript refusal rules do; and `secret_lines`
+`/`, and an escaped line break or tab, `\n`, `\r` and `\t`, as a blank, so
+`sk-`, `-u` or `--password` after one is read as after a blank), as the
+SDK's and the TypeScript refusal rules do; and `secret_lines`
 first looks for a value the plugin holds itself (`secret_held`):
 `AUDIT_HMAC_KEY`'s value and `SECRET_HELD`, which the pre-tool-use hook sets
 to the project's checkpoint key (`<git dir>/acs/checkpoints/key`) for a

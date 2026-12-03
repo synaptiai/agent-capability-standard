@@ -89,8 +89,11 @@ and ``packages/acs-core/src/redact.ts`` holds the same ones) recognise:
 
 Wherever these read a quote, it may also be written as the JSON escape of
 its code point (``\\u0022``, ``\\u0027``: .NET writes JSON text inside a
-JSON string so), and a token or a name that starts a word may start right
-after one.
+JSON string so). A token or a name that starts a word may start right after
+the JSON escape of any character that is not an ASCII letter or digit
+(``\\u0022``, ``\\u003d``, ``\\u0026``), or after an escaped line break or
+tab (``\\r\\n``: a recorded request's header in JSON text), as after the
+character itself.
 
 Not read: a password given to a short option with no name attached
 (``mysql -p<secret>``, ``sshpass -p <secret>``: ``-p`` means too many other
@@ -160,8 +163,8 @@ whitespace and 8 or more characters, or unquoted, 12 or more characters,
 mixing letters and digits (the quotes escaped or not, as above). It reads
 a text with the JSON escapes other encoders write for the characters it
 reads decoded (:data:`_ESCAPED`: a quote's, ``&``'s, ``<``'s, ``>``'s,
-``=``'s and ``+``'s ``\\u00XX``, and ``\\/``), so its rules read that text
-as they read Python's JSON.
+``=``'s and ``+``'s ``\\u00XX``, and ``\\/``; ``\\n``, ``\\r`` and ``\\t`` as
+a blank), so its rules read that text as they read Python's JSON.
 The plugin's ``hooks/secret_scan.sh`` applies the same rule to text, and
 ``tests/conformance/secrets/credentials.json`` pins it for the three. JSON
 data is read string by string: each string value and each member name on
