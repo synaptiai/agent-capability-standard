@@ -1,0 +1,109 @@
+# Vision Domain Profile
+# Calibrated for computer vision, image analysis, and visual AI applications.
+# Maps to OASF Category 2 (Computer Vision): image segmentation, object detection,
+# image generation, depth estimation, and visual transformations.
+#
+# NOTE: The profile domain name 'vision' refers to the agent specialization.
+# Capability domain parameters use 'image.*' (e.g., domain: image.object).
+# See docs/guides/MODALITY_HANDLING.md for the domain parameter convention.
+#
+# Status: applied where a host, a safety layer or a validator applies it
+# (Standard v1.2 §5.21); see "Status of Domain Profiles" in
+# docs/domains/README.md.
+
+domain: vision
+version: "2.0.0"
+standard: "1.2.0"
+ontology: "2.2.0"
+description: |
+  Profile for computer vision and image processing environments.
+  Emphasizes visual evidence grounding, spatial reasoning accuracy,
+  and appropriate confidence thresholds for visual classification tasks.
+
+trust_weights:
+  # Calibrated sensor/camera sources (highest trust)
+  calibrated_camera: 0.95     # Fixed, calibrated industrial/scientific cameras
+  stereo_camera: 0.93         # Stereo vision systems with depth
+  lidar_scan: 0.94            # LiDAR point clouds (high geometric accuracy)
+
+  # Standard capture sources
+  digital_camera: 0.88        # Standard digital photography
+  smartphone_camera: 0.82     # Mobile device cameras
+  screen_capture: 0.90        # Screenshots and screen recordings
+  satellite_imagery: 0.92     # Satellite/aerial imagery (verified provider)
+
+  # Processed/derived sources
+  annotated_image: 0.85       # Human-annotated image data
+  synthetic_image: 0.60       # AI-generated or synthetic imagery
+  augmented_image: 0.70       # Augmented/transformed training data
+
+  # Reference sources
+  ground_truth_label: 0.95    # Verified ground truth annotations
+  expert_annotation: 0.90     # Domain expert visual annotations
+  crowd_annotation: 0.72      # Crowdsourced annotations
+  model_prediction: 0.65      # Predictions from other ML models
+
+trust_model_reviewed: true
+trust_model_reviewed_at: "2026-02-03"
+
+risk_thresholds:
+  auto_approve: low           # Only low-risk visual analysis auto-approved
+  require_review: medium      # Medium+ requires human review
+  require_human: high         # High-risk visual decisions require human
+  block_autonomous:
+    - mutate                  # Never autonomously modify source imagery
+    - send                    # Never autonomously distribute visual content
+
+checkpoint_policy:
+  # Standard v1.2 §5.21: capability ids or "*". From 1.0.0's labels:
+  # before_image_modification -> mutate; before_classification_output and
+  # before_generation -> persist; before_batch_processing (high_risk) and
+  # during_pipeline_stages (medium_risk) -> "*": medium_risk.
+  mutate: always
+  persist: always
+  "*": medium_risk
+
+evidence_policy:
+  required_anchor_types:
+    # §6.5 kinds: image_reference and pixel_evidence -> file, plus the kinds
+    # of domain_sources. bounding_box and confidence_score are not kinds.
+    - file
+    - log
+    - sensor
+    - human_note
+    - api
+    - record
+  minimum_confidence: 0.80     # Moderate-high confidence for visual tasks
+  require_grounding:
+    - detect                   # Object detections must reference image regions
+    - classify                 # Classifications must cite visual features
+    - predict                  # Visual predictions must reference patterns
+    - generate                 # Generated images must cite source/prompt
+    - transform                # Image transformations must document processing pipeline
+
+domain_sources:
+  - name: Calibrated Camera System
+    type: sensor
+    default_trust: 0.94
+  - name: Image Database
+    type: database
+    default_trust: 0.90
+  - name: Vision API
+    type: api
+    default_trust: 0.85
+  - name: Expert Annotator
+    type: human
+    default_trust: 0.90
+  - name: Reference Dataset
+    type: document
+    default_trust: 0.88
+  - name: Processing Pipeline Log
+    type: system_log
+    default_trust: 0.92
+
+# Each workflow below is defined in schemas/workflows/vision_workflows.yaml.
+workflows:
+  - image_classification_pipeline
+  - object_detection_pipeline
+  - visual_quality_inspection
+  - image_generation_review

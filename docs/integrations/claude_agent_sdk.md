@@ -6,6 +6,8 @@ The adapter is a safety layer for tool calls that a model chooses freely, outsid
 
 ## Quick Start
 
+The adapter is in the Python package `grounded-agency` (`pip install "grounded-agency[sdk]"`), which is published to PyPI with prebuilt wheels for Linux (x86_64, aarch64) and macOS (x86_64, arm64) starting with its first published version, which is not yet published. Until then, install it from a clone with a Rust toolchain: `pip install -e ".[sdk]" -c constraints.txt` from the repository root.
+
 ```python
 from claude_agent_sdk import ClaudeAgentOptions, PermissionResultAllow, PermissionResultDeny
 from grounded_agency import grounded_query, GroundedAgentAdapter, GroundedAgentConfig
@@ -905,8 +907,10 @@ options = adapter.wrap_options(base_options)
 ```python
 @dataclass
 class GroundedAgentConfig:
-    # Path to capability ontology
-    ontology_path: str = "schemas/capability_ontology.yaml"
+    # Path to capability ontology. Default: get_default_ontology_path(),
+    # the copy the package carries (grounded_agency/_data/schemas/), else
+    # schemas/ beside the package, else schemas/ under the working directory
+    ontology_path: str = get_default_ontology_path()
 
     # If True, block mutations without checkpoint
     # If False, log warning but allow (outside class SL); False needs

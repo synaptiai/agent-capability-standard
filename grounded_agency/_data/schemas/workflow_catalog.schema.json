@@ -1,0 +1,723 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/synaptiai/agent-capability-standard/schemas/workflow_catalog.schema.json",
+  "title": "Grounded Agency Workflow Catalog Schema",
+  "description": "JSON Schema for workflow_catalog.yaml — defines composed workflow patterns that orchestrate atomic capabilities from the ontology.",
+  "type": "object",
+  "properties": {
+    "catalog": {
+      "if": { "type": "object", "required": ["steps"] },
+      "then": { "$ref": "#/$defs/workflow" },
+      "else": { "$ref": "#/$defs/catalog_manifest" }
+    }
+  },
+  "patternProperties": {
+    "^x-": {
+      "description": "Vendor data; not a workflow."
+    }
+  },
+  "additionalProperties": {
+    "$ref": "#/$defs/workflow"
+  },
+  "$defs": {
+    "workflow": {
+      "type": "object",
+      "required": ["goal", "risk", "steps"],
+      "additionalProperties": true,
+      "properties": {
+        "spec_version": {
+          "type": "string",
+          "pattern": "^[0-9]+\\.[0-9]+(\\.[0-9]+)?$",
+          "description": "Standard version the workflow targets (e.g. \"1.1\"). Without it, a '# Standard version:' file header applies."
+        },
+        "domain": {
+          "type": "string",
+          "description": "The domain of the profile the workflow is written for (e.g. healthcare). Descriptive; not the step field domain."
+        },
+        "profile": {
+          "type": "string",
+          "description": "Descriptive: the domain profile the workflow is written for, by its domain or a path (STANDARD v1.2 §5.1). It applies nothing; a host applies profiles (§5.21)."
+        },
+        "goal": {
+          "type": "string",
+          "description": "The objective this workflow achieves."
+        },
+        "risk": {
+          "type": "string",
+          "enum": ["low", "medium", "high"],
+          "description": "Overall risk level of the workflow."
+        },
+        "description": {
+          "type": "string",
+          "description": "Detailed description of the workflow pattern."
+        },
+        "success": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Success criteria for the workflow."
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/step"
+          },
+          "description": "Ordered list of capability steps."
+        },
+        "risk_propagation": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "strategy": {
+              "type": "string",
+              "description": "How risk propagates across steps."
+            },
+            "computed_risk": {
+              "type": "string",
+              "enum": ["low", "medium", "high"],
+              "description": "The computed overall risk from propagation."
+            }
+          }
+        },
+        "data_flow": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "pattern": {
+              "type": "string",
+              "description": "Data flow pattern between steps."
+            },
+            "rule": {
+              "type": "string",
+              "description": "Rule governing data flow."
+            }
+          }
+        },
+        "inputs": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/workflow_input"
+          },
+          "propertyNames": { "not": { "const": "_recovery" } },
+          "description": "Workflow-level input declarations (_recovery is reserved)."
+        },
+        "workflow_extensions": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "supports_input_bindings": {
+              "type": "boolean"
+            },
+            "supports_conditions": {
+              "type": "boolean"
+            },
+            "supports_parallel_groups": {
+              "type": "boolean"
+            },
+            "supports_recovery_loops": {
+              "type": "boolean"
+            },
+            "supports_gates": {
+              "type": "boolean"
+            },
+            "requires": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "enum": ["triggers@1", "recovery@1", "wait@1", "approval@1", "delegation@1", "quorum@1", "identity@1", "grounding@1"]
+              },
+              "description": "Extensions the workflow depends on (STANDARD v1.1 §5.9). A consumer that does not implement one must refuse the workflow."
+            }
+          }
+        },
+        "triggers": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/trigger" },
+          "description": "How runs of this workflow start (STANDARD v1.1 §5.10; needs triggers@1)."
+        },
+        "agents": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "type": "string", "minLength": 1 },
+          "description": "The agents this workflow's delegate steps may delegate to (STANDARD v1.2 §5.15.2). It applies only in a workflow that targets 1.2 or later (W616 in an earlier one, which ignores it). Declaring it raises delegate steps' flags to the agents' manifests; without a manifest, the executor does not delegate."
+        },
+        "grounding": {
+          "$ref": "#/$defs/grounding",
+          "description": "Grounding policy (STANDARD v1.2 §5.20; needs grounding@1)."
+        }
+      }
+    },
+    "catalog_manifest": {
+      "type": "object",
+      "description": "The catalog's manifest (STANDARD v1.2 §5.1.1): its id, version, the ontology it is written against and the workflows other catalogs may invoke by qualified id.",
+      "required": ["id", "version"],
+      "additionalProperties": true,
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9_-]*(\\.[a-z0-9][a-z0-9_-]*)*$",
+          "description": "Dot-separated lowercase segments, e.g. acs.reference."
+        },
+        "version": {
+          "type": "string",
+          "pattern": "^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(?:-((?:0|[1-9]\\d*|\\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\\.(?:0|[1-9]\\d*|\\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?(?:\\+([0-9a-zA-Z-]+(?:\\.[0-9a-zA-Z-]+)*))?$",
+          "description": "The catalog's own version (Semantic Versioning 2.0.0)."
+        },
+        "ontology": {
+          "type": "string",
+          "pattern": "^[0-9]+\\.[0-9]+(\\.[0-9]+)?$",
+          "description": "Ontology version the catalog is written against; another major version than the validator's is V109."
+        },
+        "description": { "type": "string" },
+        "exports": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "type": "string" },
+          "description": "Workflows other catalogs may invoke; default none."
+        }
+      }
+    },
+    "duration": {
+      "type": "string",
+      "pattern": "^([0-9]+(ms|s|m|h|d)|P(?=[0-9]|T[0-9])([0-9]+D)?(T(?=[0-9])([0-9]+H)?([0-9]+M)?([0-9]+(\\.[0-9]{1,9})?S)?)?)$(?!\\n)",
+      "description": "A duration: <digits>(ms|s|m|h|d) or an ISO-8601 day-time duration (STANDARD v1.1 §5.10.1)."
+    },
+    "positive_duration": {
+      "allOf": [
+        { "$ref": "#/$defs/duration" },
+        { "not": { "pattern": "^(0+(ms|s|m|h|d)|P(0+D)?(T(0+H)?(0+M)?(0+(\\.0+)?S)?)?)$" } }
+      ],
+      "description": "A duration longer than zero."
+    },
+    "fireable_code": {
+      "type": "string",
+      "enum": ["R401", "R402", "R403", "R406", "F501", "F502", "F504", "F505"]
+    },
+    "trigger": {
+      "type": "object",
+      "required": ["kind"],
+      "additionalProperties": true,
+      "properties": {
+        "kind": { "type": "string", "enum": ["schedule", "event", "manual", "invoke"] },
+        "attendance": { "type": "string", "enum": ["attended", "unattended"] },
+        "schedule": { "$ref": "#/$defs/schedule" },
+        "event": { "$ref": "#/$defs/event_trigger" }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "kind": { "const": "schedule" } }, "required": ["kind"] },
+          "then": { "required": ["schedule"] },
+          "else": { "not": { "required": ["schedule"] } }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "event" } }, "required": ["kind"] },
+          "then": { "required": ["event"] },
+          "else": { "not": { "required": ["event"] } }
+        }
+      ]
+    },
+    "schedule": {
+      "type": "object",
+      "additionalProperties": true,
+      "oneOf": [{ "required": ["cron"] }, { "required": ["every"] }],
+      "properties": {
+        "cron": { "type": "string", "description": "Five-field cron expression; no CRON_TZ= prefix." },
+        "every": {
+          "$ref": "#/$defs/positive_duration",
+          "description": "An interval longer than zero."
+        },
+        "timezone": { "type": "string", "description": "IANA time zone name (default UTC)." },
+        "overlap": { "type": "string", "enum": ["skip", "buffer_one", "allow_all"] }
+      }
+    },
+    "event_trigger": {
+      "type": "object",
+      "required": ["event_type", "delivers_to"],
+      "additionalProperties": true,
+      "properties": {
+        "event_type": { "type": "string" },
+        "source_kind": {
+          "type": "string",
+          "enum": ["log", "api", "sensor", "message_bus", "human", "agent"],
+          "description": "An event_schema source kind."
+        },
+        "delivers_to": { "type": "string", "description": "Workflow input whose ref is the canonical event." }
+      }
+    },
+    "workflow_input": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "type": {
+          "oneOf": [
+            { "type": "string" },
+            { "type": "array", "items": { "type": "string" }, "minItems": 1 }
+          ],
+          "description": "Data type of this input: a JSON Schema type name or a list of them."
+        },
+        "required": {
+          "type": "boolean",
+          "description": "Whether this input is required."
+        },
+        "description": {
+          "type": "string",
+          "description": "Human-readable description."
+        },
+        "properties": {
+          "type": "object",
+          "additionalProperties": true,
+          "description": "Sub-properties of this input."
+        },
+        "ref": {
+          "type": "string",
+          "description": "Reference to an external schema."
+        }
+      }
+    },
+    "step": {
+      "type": "object",
+      "required": ["capability", "purpose", "store_as"],
+      "additionalProperties": true,
+      "allOf": [
+        {
+          "if": {
+            "properties": { "handler": { "const": true } },
+            "required": ["handler"]
+          },
+          "then": {
+            "properties": { "capability": { "const": "invoke" } }
+          }
+        },
+        {
+          "if": { "required": ["wait"] },
+          "then": {
+            "required": ["timeout"],
+            "properties": { "timeout": { "$ref": "#/$defs/duration" } }
+          }
+        }
+      ],
+      "properties": {
+        "capability": {
+          "type": "string",
+          "description": "The atomic capability to invoke."
+        },
+        "purpose": {
+          "type": "string",
+          "description": "Why this step exists in the workflow."
+        },
+        "risk": {
+          "type": "string",
+          "enum": ["low", "medium", "high"],
+          "description": "Risk level of this step. Omitted, it inherits the ontology's; a lower value is ignored (W602)."
+        },
+        "mutation": {
+          "type": "boolean",
+          "description": "Whether this step modifies persistent state. Omitted, it inherits the ontology's; false where the ontology says true is ignored (W602)."
+        },
+        "requires_checkpoint": {
+          "type": "boolean",
+          "description": "Whether a checkpoint is required before this step. Omitted, it inherits the ontology's; false where the ontology says true is ignored (W602)."
+        },
+        "requires_approval": {
+          "type": "boolean",
+          "description": "Whether human approval is needed. Omitted, it inherits the ontology's; false where the ontology says true is ignored (W602)."
+        },
+        "timeout": {
+          "type": ["string", "null"],
+          "description": "Execution timeout (e.g. '5m') or null for no timeout."
+        },
+        "retry": {
+          "oneOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "additionalProperties": true,
+              "properties": {
+                "max": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 1000,
+                  "description": "Further attempts after R401, R402 or R406."
+                },
+                "backoff": {
+                  "enum": ["none", "linear", "exponential", null],
+                  "description": "Backoff strategy; absent or null means none."
+                }
+              }
+            }
+          ],
+          "description": "Retry policy or null for no retry."
+        },
+        "store_as": {
+          "type": "string",
+          "not": { "const": "_recovery" },
+          "description": "Key under which this step's output is stored (_recovery is reserved)."
+        },
+        "failure_modes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/failure_mode"
+          },
+          "description": "Known failure modes and their recovery strategies."
+        },
+        "input_bindings": {
+          "type": "object",
+          "additionalProperties": true,
+          "description": "Bindings that wire previous step outputs into this step's inputs."
+        },
+        "gates": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/gate"
+          },
+          "description": "Conditional gates that may skip or stop the step."
+        },
+        "parallel_group": {
+          "type": "string",
+          "description": "Group ID (STANDARD v1.2 §5.2.3): the steps of one group are not ordered relative to each other; an executor may run them in any order or concurrently."
+        },
+        "join": {
+          "type": "string",
+          "description": "When the group is complete (STANDARD v1.2 §5.2.3). The one value defined is 'all_complete', the default; any other value is W618 and ignored."
+        },
+        "domain": {
+          "type": "string",
+          "description": "The capability variant to run: a domain id, lowercase segments joined by '.' (STANDARD v1.2 §5.2.4); another form is W620."
+        },
+        "condition": {
+          "type": "string",
+          "description": "Expression that must be true for this step to execute."
+        },
+        "skip_if_false": {
+          "type": "boolean",
+          "description": "Whether to skip this step if its condition evaluates to false."
+        },
+        "wait": {
+          "$ref": "#/$defs/wait",
+          "description": "Wait for a matching event (STANDARD v1.1 §5.13; needs wait@1). Only on receive, delegate (which delegates, then waits for the result), or synchronize over at least two agents; the step needs a duration timeout."
+        },
+        "delay": {
+          "$ref": "#/$defs/positive_duration",
+          "description": "Wait this long before the step's approval, checkpoint and execution (STANDARD v1.1 §5.13; needs wait@1). Like a wait, it invalidates earlier checkpoints."
+        },
+        "approval": {
+          "$ref": "#/$defs/approval",
+          "description": "How the step's approval is obtained and bound (STANDARD v1.2 §5.14; needs approval@1). Only where approval is required."
+        },
+        "after_deferral": {
+          "type": "string",
+          "enum": ["run", "defer"],
+          "description": "With run, the step is not deferred for acting on the world after, or being ordered after, a deferred step; reading a deferred output still defers it (STANDARD v1.1 §5.14; needs approval@1)."
+        },
+        "quorum": {
+          "$ref": "#/$defs/quorum",
+          "description": "Count independent reviews (STANDARD v1.1 §5.16; needs quorum@1). Only on a constrain step that binds action_on_violation: block."
+        },
+        "handler": {
+          "type": "boolean",
+          "description": "An invoke step that runs only as an escalation target (STANDARD v1.1 §5.11; needs recovery@1)."
+        },
+        "workflow_id": {
+          "type": "string",
+          "description": "For invoke steps, the workflow to run: a name in this catalog or a qualified id <catalog id>/<name> (STANDARD v1.2 §5.1.1)."
+        },
+        "mapping_ref": {
+          "type": "string",
+          "description": "Reference to a transformation mapping file."
+        },
+        "output_conforms_to": {
+          "type": "string",
+          "description": "Schema reference that the step output must conform to."
+        }
+      }
+    },
+    "wait": {
+      "type": "object",
+      "required": ["event_type"],
+      "additionalProperties": true,
+      "properties": {
+        "event_type": { "type": "string", "description": "The event_type to wait for." },
+        "source_kind": {
+          "type": "string",
+          "enum": ["log", "api", "sensor", "message_bus", "human", "agent"],
+          "description": "Only events from this kind of source match (event_schema.yaml source.kind)."
+        },
+        "correlate": {
+          "type": "object",
+          "additionalProperties": { "type": "string" },
+          "description": "Keys the event must carry, mapped to the references whose values they must equal."
+        },
+        "liveness": {
+          "type": "object",
+          "required": ["mode", "interval"],
+          "additionalProperties": true,
+          "properties": {
+            "mode": { "type": "string", "enum": ["push", "probe"] },
+            "interval": { "$ref": "#/$defs/positive_duration" },
+            "failure_threshold": { "type": "integer", "minimum": 1, "default": 3 }
+          },
+          "description": "Give up early when the source stops answering (R406): interval × failure_threshold must be shorter than the step's timeout."
+        }
+      }
+    },
+    "approval": {
+      "type": "object",
+      "required": ["approver"],
+      "additionalProperties": true,
+      "properties": {
+        "approver": {
+          "type": "object",
+          "required": ["kind"],
+          "additionalProperties": true,
+          "if": {
+            "properties": { "kind": { "const": "standing_mandate" } },
+            "required": ["kind"]
+          },
+          "then": { "required": ["mandate_ref"] },
+          "else": { "not": { "required": ["mandate_ref"] } },
+          "properties": {
+            "kind": { "type": "string", "enum": ["human", "standing_mandate"] },
+            "role": { "type": "string" },
+            "min_approvers": { "type": "integer", "minimum": 1, "default": 1 },
+            "mandate_ref": { "type": "string", "description": "The standing mandate that approves (kind standing_mandate only)." },
+            "sender_check": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "string",
+                "pattern": "^(session_id|chat_user_id|code_host_login|directory_id|api_key|signed_token|x-[a-z0-9][a-z0-9_.-]*)$"
+              },
+              "description": "identity@1, in a workflow that targets 1.2 (STANDARD v1.2 §5.17): an approver counts only if the host attested an identity whose authenticated_by is listed; a decision without approver identities counts none. In an earlier target, an unknown field (W604, W616)."
+            },
+            "accept_trust_classes": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "string",
+                "enum": ["owner", "decision_person", "system_of_record", "own_subagent_report", "peer_agent", "colleague", "external"]
+              },
+              "description": "identity@1, in a workflow that targets 1.2 (STANDARD v1.2 §5.17): an approver counts only if the host attested an identity whose trust_class is listed; a decision without approver identities counts none. In an earlier target, an unknown field (W604, W616)."
+            }
+          }
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["in_session", "out_of_band"],
+          "default": "in_session",
+          "description": "Where the approver is asked (STANDARD v1.2 §5.14): in_session, the party attending the run, in its session; out_of_band, through a separate channel whose approvers need not attend the run. A human approver is never asked in an unattended run, in either mode."
+        },
+        "shows": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "References whose values the approvers see; the decision binds to their digest."
+        },
+        "binds_to": { "type": "string", "enum": ["digest"], "default": "digest" },
+        "recheck": {
+          "type": "object",
+          "required": ["source"],
+          "additionalProperties": true,
+          "properties": {
+            "source": { "type": "string", "description": "Reference re-read before acting." },
+            "compare": { "type": "string", "enum": ["version", "digest"], "default": "digest" },
+            "on_change": { "type": "string", "enum": ["reask", "replan", "stop"], "default": "reask" }
+          }
+        },
+        "expires": {
+          "$ref": "#/$defs/positive_duration",
+          "description": "How long after the request a decision may arrive; longer than zero. Absent, no limit."
+        },
+        "when_unattended": {
+          "type": "string",
+          "enum": ["defer_to_queue", "skip", "fail"],
+          "default": "fail",
+          "description": "What an unattended run does here when no standing mandate approves: queue the action and defer the step and what depends on it (the run ends deferred), skip the step, or fail with F502."
+        }
+      }
+    },
+    "quorum": {
+      "type": "object",
+      "required": ["verdicts", "reviewers", "vocabulary", "pass_values", "min_pass", "pinned_to"],
+      "additionalProperties": true,
+      "properties": {
+        "verdicts": {
+          "description": "Reference to the reviews (review_verdict_schema.yaml#/review_verdict items), or a non-empty list of references, each to a verdict or a list of them.",
+          "oneOf": [
+            { "type": "string" },
+            { "type": "array", "minItems": 1, "items": { "type": "string" } }
+          ]
+        },
+        "reviewers": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "type": "string" },
+          "description": "store_as names of earlier delegate steps, each a distinct agent."
+        },
+        "vocabulary": {
+          "type": "array",
+          "minItems": 2,
+          "uniqueItems": true,
+          "items": { "type": "string" },
+          "description": "The verdict values a reviewer may give."
+        },
+        "pass_values": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "type": "string" },
+          "description": "Vocabulary values that count as a pass."
+        },
+        "blocking_values": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "type": "string" },
+          "description": "Vocabulary values that veto, disjoint from pass_values."
+        },
+        "min_pass": { "type": "integer", "minimum": 1, "description": "Passes needed; at most the number of reviewers." },
+        "pinned_to": { "type": "string", "description": "Reference every counted verdict must be pinned to (e.g. the commit reviewed)." },
+        "forbidden_inputs": {
+          "oneOf": [
+            { "type": "array", "uniqueItems": true, "items": { "type": "string" } },
+            {
+              "type": "object",
+              "additionalProperties": { "type": "array", "uniqueItems": true, "items": { "type": "string" } }
+            }
+          ],
+          "description": "Stores or inputs a reviewer may not depend on, directly or transitively: one list for every reviewer, or a mapping of reviewers to their own lists."
+        },
+        "min_full": { "type": "integer", "minimum": 1, "description": "Passing verdicts with scope: full needed; at most the number of reviewers." },
+        "require_fresh_context": { "type": "boolean", "description": "Every reviewer binds fresh_context: true." },
+        "require_read_only": { "type": "boolean", "description": "Every reviewer binds read_only: true, and a verdict counts only if the host attested it." },
+        "require_distinct_identities": { "type": "boolean", "description": "identity@1: every reviewer waits for its result, and a verdict counts only if its host attested an identity whose principal no other counted reviewer has." },
+        "require_model_families": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "type": "string" },
+          "description": "Model families the reviewers must cover between them."
+        }
+      }
+    },
+    "failure_mode": {
+      "type": "object",
+      "required": ["condition", "action"],
+      "additionalProperties": true,
+      "if": {
+        "properties": { "action": { "const": "escalate" } },
+        "required": ["action"]
+      },
+      "then": {
+        "required": ["recovery"],
+        "properties": {
+          "recovery": {
+            "type": "object",
+            "required": ["goto_step"],
+            "not": {
+              "anyOf": [
+                { "required": ["max_loops"] },
+                { "required": ["on_exhausted"] },
+                { "required": ["inject_context"] }
+              ]
+            }
+          }
+        }
+      },
+      "properties": {
+        "condition": {
+          "type": "string",
+          "description": "Prose description of the failure."
+        },
+        "when": {
+          "type": "string",
+          "description": "Expression (STANDARD §5.8) that fires this failure mode; an expression that errors does not fire it."
+        },
+        "action": {
+          "type": "string",
+          "enum": ["stop", "rollback", "request_more_context", "pause_and_checkpoint", "escalate"],
+          "description": "Action to take when the failure mode fires (escalate needs recovery@1)."
+        },
+        "on_error": {
+          "oneOf": [
+            { "$ref": "#/$defs/fireable_code" },
+            { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/fireable_code" } }
+          ],
+          "description": "Runtime code(s) that fire this failure mode (STANDARD v1.1 §5.12)."
+        },
+        "recovery": {
+          "oneOf": [
+            { "type": "string" },
+            {
+              "type": "object",
+              "additionalProperties": true,
+              "properties": {
+                "goto_step": { "type": "string", "description": "store_as of the loop target or handler step." },
+                "inject_context": { "type": "object", "description": "Values readable as ${_recovery.<key>} from the loop target onward." },
+                "max_loops": { "type": "integer", "minimum": 1, "maximum": 1000 },
+                "on_exhausted": {
+                  "type": "object",
+                  "required": ["goto_step"],
+                  "properties": { "goto_step": { "type": "string" } },
+                  "description": "Handler step to escalate to when max_loops is exhausted (needs recovery@1)."
+                }
+              }
+            }
+          ],
+          "description": "Recovery strategy — a human-readable string or a structured object (e.g. goto_step with context injection)."
+        }
+      }
+    },
+    "gate": {
+      "type": "object",
+      "required": ["when", "action"],
+      "additionalProperties": true,
+      "if": {
+        "properties": { "phase": { "const": "after" } },
+        "required": ["phase"]
+      },
+      "then": {
+        "properties": { "action": { "not": { "const": "skip" } } }
+      },
+      "properties": {
+        "when": {
+          "type": "string",
+          "description": "Expression (STANDARD §5.8) that fires this gate; an expression that errors fires it."
+        },
+        "action": {
+          "type": "string",
+          "enum": ["stop", "rollback", "skip", "warn", "end"],
+          "description": "Action to take when the gate fires; end ends the run successfully (STANDARD v1.1 §5.6)."
+        },
+        "phase": {
+          "type": "string",
+          "enum": ["before", "after"],
+          "description": "Evaluated before the step (default) or after it; an after-gate cannot skip."
+        },
+        "message": {
+          "type": "string",
+          "description": "Human-readable message explaining the gate action."
+        }
+      }
+    },
+    "grounding": {
+      "type": "object",
+      "required": ["require"],
+      "additionalProperties": true,
+      "properties": {
+        "require": {
+          "type": "array", "minItems": 1, "uniqueItems": true,
+          "items": { "type": "string" },
+          "description": "Capabilities whose outputs are checked (ontology ids)."
+        },
+        "kinds": {
+          "type": "array", "minItems": 1, "uniqueItems": true,
+          "items": { "type": "string", "pattern": "^(file|url|tool|log|sensor|human_note|api|record|x-[a-z0-9][a-z0-9_.-]*)$" },
+          "description": "Only anchors of these kinds count (STANDARD v1.2 §6.5)."
+        },
+        "attested": {
+          "type": "boolean",
+          "description": "Count only anchors whose availability is established (default false)."
+        }
+      }
+    }
+  }
+}

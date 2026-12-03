@@ -378,23 +378,28 @@ environment settings that change its decisions.
 1. **Upstream hook.** The Standard Agent Specification has no hook that can
    refuse a call before it runs, so a runtime-level layer cannot cover plain
    `defineTool` tools. Should this project propose one upstream, so the
-   class can cover every tool of a Standard Agents runtime?
+   class can cover every tool of a Standard Agents runtime? Filed upstream
+   as [standardagents/spec#59](https://github.com/standardagents/spec/issues/59).
 2. **Machine-readable statements.** Statements are JSON files beside the
    fixtures. Should a later version publish a registry of conformance
    statements, and require one for any implementation that claims SL?
+   Declined ([decision](../docs/reviews/2026-11-27_rfc-open-questions.md#rfc-0005-tool-calling-hosts)).
 3. **Claude Code host gaps.** A command hook that cannot start, or times
    out, lets Claude Code run the call. If Claude Code offers a fail-closed
-   hook mode, should the plugin's hooks then claim class SL?
+   hook mode, should the plugin's hooks then claim class SL? Tracked in
+   [#144](https://github.com/synaptiai/agent-capability-standard/issues/144).
 4. **Permission modes.** The SDK adapter and the plugin rely on an `ask`
    reaching a person in Claude Code's `default`, `acceptEdits` and `plan`
    modes, on the documentation's word. Should a later version ask Claude
    Code to state, per mode, whether a hook's `ask` reaches the permission
-   callback, so the list can be tested rather than cited?
+   callback, so the list can be tested rather than cited? Tracked in
+   [#144](https://github.com/synaptiai/agent-capability-standard/issues/144).
 5. **What a checkpoint captured.** A layer counts a successful checkpoint
    call without verifying what the restore point holds (a stored commit may
    not be the current state). Should a checkpoint output carry a digest of
    what it captured, so a layer can check it against the scope before it
-   counts the call?
+   counts the call? For Standard 1.3.0, in a new RFC on checkpoint and send
+   ([decision](../docs/reviews/2026-11-27_rfc-open-questions.md#rfc-0005-tool-calling-hosts)).
 6. **Per-session scopes.** Should the Python adapter offer one scope per
    session, so that one session's turn end does not end another's
-   checkpoints?
+   checkpoints? Tracked in [#243](https://github.com/synaptiai/agent-capability-standard/issues/243).

@@ -175,6 +175,77 @@ jobs:
           rustup toolchain install "$RUST_MSRV" --profile minimal
           cargo +"$RUST_MSRV" check --locked --all-targets --features python
 
+  # Whether to build the wheels: on a pull request, only when it changes a
+  # file the wheels or the sdist are built from (WHEEL_INPUTS: a directory
+  # ends with /), or one that builds or tests them; on a push to main,
+  # always. A job-level `if` (not workflow `paths`) so a skipped build still
+  # reports, as skipped.
+  wheel-changes:
+    name: Decide whether to build the wheels
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      build: ${{ steps.changes.outputs.build }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: List the changed files that go into the wheels
+        id: changes
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          WHEEL_INPUTS: |
+            grounded_agency/
+            core/
+            schemas/
+            skills/
+            pyproject.toml
+            constraints.txt
+            README.md
+            LICENSE
+            NOTICE
+            tools/sync_skill_schemas.py
+            .github/workflows/wheels.yml
+            .github/workflows/ci.yml
+            .github/workflows/release.yml
+            .github/scripts/test_wheel.sh
+            scripts/wheel_smoke.py
+        run: |
+          if [ "$EVENT" != pull_request ]; then
+            echo "a $EVENT run always builds the wheels"
+            echo "build=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          build=false
+          while IFS= read -r file; do
+            for input in $WHEEL_INPUTS; do
+              case "$input" in
+                */) case "$file" in "$input"*) build=true ;; esac ;;
+                *) if [ "$file" = "$input" ]; then build=true; fi ;;
+              esac
+              if [ "$build" = true ]; then
+                echo "$file changes the wheels"
+                break 2
+              fi
+            done
+          done < <(git diff --name-only --no-renames "$BASE...$HEAD")
+          if [ "$build" = false ]; then
+            echo "no file the wheels are built from changed"
+          fi
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+
+  # The wheels and the sdist release.yml publishes, built and tested the same
+  # way (wheels.yml), so a change that breaks an installed package fails here.
+  python-wheels:
+    name: Python wheels
+    needs: wheel-changes
+    if: needs.wheel-changes.outputs.build == 'true'
+    uses: ./.github/workflows/wheels.yml
+
   cel-differential:
     name: Expressions stay a CEL-compatible profile
     runs-on: ubuntu-latest
@@ -224,7 +295,7 @@ jobs:
         run: ruff check grounded_agency/ tests/ tools/ scripts/ benchmarks/
 
       - name: Ruff format check
-        run: ruff format --check grounded_agency/ tests/ tools/ benchmarks/ scripts/gen_runtime_fixtures.py scripts/runtime_fixtures/ scripts/gen_trigger_vectors.py scripts/gen_standard_agents_binding.py scripts/gen_capability_json_schemas.py scripts/gen_call_fixtures.py
+        run: ruff format --check grounded_agency/ tests/ tools/ benchmarks/ scripts/gen_runtime_fixtures.py scripts/runtime_fixtures/ scripts/gen_trigger_vectors.py scripts/gen_standard_agents_binding.py scripts/gen_capability_json_schemas.py scripts/gen_call_fixtures.py scripts/wheel_smoke.py
 
       - name: Mypy type check
         run: mypy grounded_agency/
