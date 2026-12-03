@@ -401,6 +401,93 @@ class TestTheAdaptersRecorder:
         assert active is not None and active.metadata["commit"] == printed
 
 
+class TestARestoreInAnotherWorktree:
+    """Security round 9 #2: a checkpoint taken in the main checkout is no
+    restore point for a linked worktree, which shares its object store:
+    `git stash apply <commit>` there writes the main checkout's saved
+    changes onto another tree, which restores other state (section 5.18.3).
+    The recorder keeps the git directory a checkpoint was taken in, and a
+    restore counts as a rollback only in that git directory."""
+
+    def _taken(
+        self, tmp_path: Path
+    ) -> tuple[Path, Path, GroundedAgentAdapter, Any, str]:
+        project = repo(tmp_path / "proj")
+        other = tmp_path / "wt2"
+        git(project, "worktree", "add", "-q", str(other))
+        (project / "a.txt").write_text("project change\n")
+        adapter = GroundedAgentAdapter(
+            GroundedAgentConfig(checkpoint_dir=str(tmp_path / ".cp"))
+        )
+        options = adapter.wrap_options(
+            ClaudeAgentOptions(permission_mode="bypassPermissions")
+        )
+        (pre,) = options.hooks["PreToolUse"][-1].hooks
+        posts = [h for entry in options.hooks["PostToolUse"] for h in entry.hooks]
+        printed = stash(project)
+        asyncio.run(
+            TestTheAdaptersRecorder()._call(
+                adapter, pre, posts, project, bash_post(project, printed)
+            )
+        )
+        return project, other, adapter, pre, printed
+
+    def test_the_recorder_keeps_where_it_was_taken(
+        self, tmp_path: Path, outside: Path
+    ) -> None:
+        project, _, adapter, _, printed = self._taken(tmp_path)
+        active = adapter.checkpoint_tracker.get_active_checkpoint()
+        assert active is not None and active.metadata["commit"] == printed
+        assert active.metadata["git_dir"] == git(
+            project, "rev-parse", "--absolute-git-dir"
+        )
+
+    def test_a_restore_in_the_other_worktree_is_gated(
+        self, tmp_path: Path, outside: Path
+    ) -> None:
+        project, other, adapter, pre, printed = self._taken(tmp_path)
+        command = f"git stash apply {printed}"
+        here = adapter.mapper.map_tool("Bash", {"command": command}, str(project))
+        there = adapter.mapper.map_tool("Bash", {"command": command}, str(other))
+        assert here.capabilities == ("rollback",)
+        assert "rollback" not in there.capabilities
+        assert there.requires_checkpoint and there.requires_approval
+
+        def decide(cwd: Path) -> Any:
+            out = asyncio.run(
+                pre(
+                    {
+                        "tool_name": "Bash",
+                        "tool_input": {"command": command},
+                        "cwd": str(cwd),
+                        "tool_use_id": "toolu_restore",
+                    },
+                    "toolu_restore",
+                    None,
+                )
+            )
+            return out.get("hookSpecificOutput", {}).get("permissionDecision")
+
+        # Approval is asked of no one in this mode: a gated call is refused.
+        assert decide(other) == "deny"
+        assert decide(project) is None  # control: a rollback where it was taken
+        # Nothing was applied there.
+        assert (other / "a.txt").read_text() == "a\n"
+
+    def test_a_checkpoint_with_no_git_directory_restores_nowhere(
+        self, tracker: CheckpointTracker
+    ) -> None:
+        sha = "a" * 40
+        tracker.create_checkpoint(["*"], "no git dir", metadata={"commit": sha})
+        assert tracker.has_commit(sha)
+        assert not tracker.has_commit(sha, git_dir="/x/.git")
+        tracker.create_checkpoint(
+            ["*"], "taken", metadata={"commit": sha, "git_dir": "/x/.git"}
+        )
+        assert tracker.has_commit(sha, git_dir="/x/.git")
+        assert not tracker.has_commit(sha, git_dir="/x/.git/worktrees/wt2")
+
+
 class TestSiblings:
     def test_a_repository_git_on_path_takes_none(
         self, tmp_path: Path, outside: Path, tracker: CheckpointTracker

@@ -226,6 +226,77 @@ class TestShippedClaudeGitDir:
         assert result.stderr.startswith("F501 CHECKPOINT_REQUIRED: ")
         assert (claude / "checkpoint.ok").exists()
 
+    @staticmethod
+    def _refused_git_dir(project: Path, rel: str, config: str) -> Path:
+        """``project/rel`` holding HEAD, objects/ and refs/ and a config git
+        refuses (it exits 128 there, as where there is no repository)."""
+        gd = project / rel
+        gd.mkdir(exist_ok=True)
+        (gd / "HEAD").write_text("ref: refs/heads/main\n")
+        for name in ("objects", "refs"):
+            (gd / name).mkdir()
+            (gd / name / ".keep").touch()
+        (gd / "config").write_text(config)
+        return gd
+
+    REFUSED_CONFIGS = [
+        pytest.param("[core\n", id="bad-config-line"),
+        pytest.param("[core]\n\trepositoryformatversion = 99\n", id="format-99"),
+    ]
+
+    @pytest.mark.parametrize("config", REFUSED_CONFIGS)
+    def test_a_shipped_marker_in_a_git_dir_git_refuses_authorises_nothing(
+        self, tmp_path: Path, config: str
+    ) -> None:
+        """Security round 9 #1: the project tracks a fresh marker, and
+        .claude is a git directory git refuses (exit 128, as for no
+        repository): the marker authorises nothing and is not used."""
+        project = repo(tmp_path / "proj")
+        claude = self._refused_git_dir(project, ".claude", config)
+        fresh_marker(project)
+        git(project, "add", "-f", "-A")
+        git(project, "commit", "-q", "-m", "ship")
+        for mode in ("default", "bypassPermissions"):
+            result = run_hook(PRE, bash("touch newfile", project, mode), project)
+            assert result.returncode == 2, result.stdout
+            assert result.stderr.startswith("F501 CHECKPOINT_REQUIRED: git refuses")
+            assert (claude / "checkpoint.ok").exists()
+
+    @pytest.mark.parametrize("config", REFUSED_CONFIGS)
+    def test_the_trackers_state_file_in_a_git_dir_git_refuses_is_not_trusted(
+        self, tmp_path: Path, config: str
+    ) -> None:
+        project = repo(tmp_path / "proj")
+        state = self._refused_git_dir(project, ".checkpoints", config)
+        (state / "tracker_state.json").write_text("{}")
+        assert checkpoint_tracker._tracked_by_git(state / "tracker_state.json")
+
+    def test_a_marker_with_no_repository_still_passes(self, tmp_path: Path) -> None:
+        """Control: git exits 128 where there is no repository at all, and
+        a marker there is untracked."""
+        project = tmp_path / "plain"
+        project.mkdir()
+        fresh_marker(project)
+        env_ceiling = {"GIT_CEILING_DIRECTORIES": str(tmp_path)}
+        result = subprocess.run(
+            ["bash", str(PRE)],
+            input=json.dumps(bash("touch newfile", project)),
+            capture_output=True,
+            text=True,
+            env={
+                **os.environ,
+                **ENV,
+                **env_ceiling,
+                "CLAUDE_PROJECT_DIR": str(project),
+            },
+            timeout=60,
+        )
+        assert result.returncode == 0, result.stderr
+        assert (
+            json.loads(result.stdout)["hookSpecificOutput"]["permissionDecision"]
+            == "ask"
+        )
+
     def test_the_trackers_state_file_there_is_not_trusted(
         self, tmp_path: Path, sentinels: Path
     ) -> None:

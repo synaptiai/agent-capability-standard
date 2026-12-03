@@ -236,12 +236,17 @@ def decode_capability_output(
     capability: str,
     text: str,
     registry: CapabilityRegistry | None = None,
+    *,
+    contract: bool = True,
 ) -> dict[str, Any]:
     """Read a capability output carried as a string (section 5.18.9).
 
     The text must be the I-JSON text of one object and nothing else: no
     prose, fence or second value around it, no duplicate member, no NaN or
-    Infinity, every field the capability's output contract requires.
+    Infinity, and, with ``contract`` (the default), every field the
+    capability's output contract requires. Without it, the object is
+    returned as read: what a host that skips the contract check still reads
+    a grounding policy and a minimum confidence from.
 
     Raises:
         CapabilityOutputError: R402 otherwise. A host that answers an
@@ -255,6 +260,11 @@ def decode_capability_output(
         )
     except (ValueError, RecursionError) as e:
         _fail(capability, f"is not the JSON text of one object and nothing else: {e}")
+    if not contract:
+        if not isinstance(value, dict):
+            _fail(capability, "is not the JSON text of one object")
+        read: dict[str, Any] = value
+        return read
     return _check_contract(capability, value, registry)
 
 

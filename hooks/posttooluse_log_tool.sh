@@ -682,6 +682,165 @@ mkdir -p "$log_dir"
 log_file="$log_dir/audit.log"
 head_file="$log_dir/audit.head"
 
+# BEGIN refused-repository (the same in the pre-tool-use hook and the log hook; tests/test_hook_lists_match_mapper.py keeps them so)
+# Whether a repository is at the directory $1 although git exited 128 there
+# (git exits 128 when there is none, and when it refuses the one it finds: a
+# bad configuration line, a repositoryformatversion it does not know, an
+# invalid HEAD or commondir), into REFUSED_GIT_DIR and REFUSED_KIND: a
+# GIT_DIR that is set (env), a .git in $1 or a directory above it (dotgit),
+# or a directory that is itself a git directory there (gitdir: a bare
+# repository, or a directory a repository ships holding HEAD, objects/ and
+# refs/), up to where git's discovery stops (a directory
+# GIT_CEILING_DIRECTORIES names, or a filesystem boundary unless
+# GIT_DISCOVERY_ACROSS_FILESYSTEM is true). _check_no_repository in
+# grounded_agency/layer_records.py reads it the same way. Status 0: one is
+# there; 1: none.
+refused_repository() {
+  local dir rest c ceilings across v int dev parent parent_dev gd head re oid common up objects
+  REFUSED_GIT_DIR=""
+  REFUSED_KIND=""
+  if [ -n "${GIT_DIR:-}" ]; then
+    REFUSED_GIT_DIR="$GIT_DIR"
+    REFUSED_KIND=env
+    return 0
+  fi
+  dir=$(cd -P -- "$1" 2>/dev/null && pwd -P) || dir="$1"
+  ceilings=$'\n'
+  rest="${GIT_CEILING_DIRECTORIES:-}"
+  while [ -n "$rest" ]; do
+    c="${rest%%:*}"
+    if [ "$c" = "$rest" ]; then
+      rest=""
+    else
+      rest="${rest#*:}"
+    fi
+    case "$c" in
+      /*)
+        c=$(cd -P -- "$c" 2>/dev/null && pwd -P) || true
+        if [ -n "$c" ]; then
+          ceilings="${ceilings}${c}"$'\n'
+        fi
+        ;;
+    esac
+  done
+  # As git reads it (git_env_bool): true, yes, on in any letter case or a
+  # nonzero integer (2, 0x1, 1k) is true; unset, empty, false, no, off or
+  # zero is false. git refuses to run with any other value, and so refuses
+  # every repository: read as true, so the walk finds it.
+  across=1
+  v="${GIT_DISCOVERY_ACROSS_FILESYSTEM:-}"
+  # strtoimax's white space is these six bytes, whatever the locale.
+  int=$'^[ \t\n\v\f\r]*[+-]?(0[xX][[:xdigit:]]+|0[0-7]*|[1-9][0-9]*)[kKmMgG]?$'
+  case "$v" in
+    '' | [Ff][Aa][Ll][Ss][Ee] | [Nn][Oo] | [Oo][Ff][Ff]) across=0 ;;
+    [Tt][Rr][Uu][Ee] | [Yy][Ee][Ss] | [Oo][Nn]) ;;
+    *)
+      if [[ "$v" =~ $int ]]; then
+        v="${BASH_REMATCH[1]}"
+        case "$v" in
+          0[xX]*) v="${v:2}" ;;
+        esac
+        case "$v" in
+          *[1-9a-fA-F]*) ;;
+          *) across=0 ;;
+        esac
+      fi
+      ;;
+  esac
+  dev=$(stat -c '%d' -- "$dir" 2>/dev/null || stat -f '%d' -- "$dir" 2>/dev/null) || dev=""
+  while :; do
+    if [ -e "$dir/.git" ] || [ -L "$dir/.git" ]; then
+      REFUSED_GIT_DIR="${dir%/}/.git"
+      REFUSED_KIND=dotgit
+      return 0
+    fi
+    # A directory that is itself a git directory ends git's discovery there,
+    # as _is_git_directory in grounded_agency/layer_records.py reads git's
+    # is_git_directory: a valid HEAD (a link into refs/, "ref:" and git's
+    # white space (space, tab, newline, carriage return) before refs/, or an
+    # object id), then objects and refs that can be entered in the common
+    # directory (GIT_COMMON_DIR, else the one a commondir file names, else
+    # this one; GIT_OBJECT_DIRECTORY in place of objects); git stops with
+    # exit 128 at a commondir it cannot read, an empty one, or one naming a
+    # directory whose parent does not exist.
+    gd=""
+    if [ -L "$dir/HEAD" ]; then
+      head=$(readlink -- "$dir/HEAD" 2>/dev/null) || head=""
+      case "$head" in
+        refs/*) gd=valid ;;
+      esac
+    elif [ -f "$dir/HEAD" ]; then
+      # git reads the file as a C string (a NUL ends it), byte by byte
+      # (LC_ALL=C: a byte outside the locale's encoding stops no match).
+      head=$(head -c 255 -- "$dir/HEAD" 2>/dev/null | LC_ALL=C tr '\000' x) || head=""
+      re=$'^ref:[ \t\n\r]*refs/'
+      oid='^[[:xdigit:]]{40}'
+      if (LC_ALL=C; [[ "$head" =~ $re || "$head" =~ $oid ]]); then
+        gd=valid
+      fi
+    fi
+    if [ -n "$gd" ]; then
+      gd=""
+      common="$dir"
+      if [ -n "${GIT_COMMON_DIR+set}" ]; then
+        common="$GIT_COMMON_DIR"
+      elif [ -e "$dir/commondir" ]; then
+        if [ -f "$dir/commondir" ] && [ -r "$dir/commondir" ] && [ -s "$dir/commondir" ]; then
+          # git ends the name at a NUL, else strips the line breaks that
+          # end the file.
+          common=""
+          if ! LC_ALL=C IFS= read -r -d '' common < "$dir/commondir" 2>/dev/null; then
+            while :; do
+              case "$common" in
+                *$'\n' | *$'\r') common="${common%?}" ;;
+                *) break ;;
+              esac
+            done
+          fi
+          case "$common" in
+            /*) ;;
+            *) common="$dir/$common" ;;
+          esac
+          up="${common%/*}"
+          [ -d "${up:-/}" ] || gd=yes
+        else
+          gd=yes
+        fi
+      fi
+      if [ -z "$gd" ]; then
+        objects="$common/objects"
+        if [ -n "${GIT_OBJECT_DIRECTORY+set}" ]; then
+          objects="$GIT_OBJECT_DIRECTORY"
+        fi
+        if [ -x "$objects" ] && [ -x "$common/refs" ]; then
+          gd=yes
+        fi
+      fi
+    fi
+    if [ "$gd" = yes ]; then
+      REFUSED_GIT_DIR="$dir"
+      REFUSED_KIND=gitdir
+      return 0
+    fi
+    case "$dir" in
+      / | '') return 1 ;;
+    esac
+    parent="${dir%/*}"
+    [ -n "$parent" ] || parent=/
+    case "$ceilings" in
+      *$'\n'"$parent"$'\n'*) return 1 ;;
+    esac
+    if (( ! across )) && [ -n "$dev" ]; then
+      parent_dev=$(stat -c '%d' -- "$parent" 2>/dev/null || stat -f '%d' -- "$parent" 2>/dev/null) || parent_dev=""
+      if [ -n "$parent_dev" ] && [ "$parent_dev" != "$dev" ]; then
+        return 1
+      fi
+    fi
+    dir="$parent"
+  done
+}
+# END refused-repository
+
 # The head's anchor: the same head, kept in the project's git directory
 # (<git dir>/acs/audit.head), outside the directory a project command removes
 # whole (git clean -fdx, rm -rf .claude): a log and head removed together
@@ -712,154 +871,16 @@ if command -v git &> /dev/null; then
     # bound): said below.
     if [ "$anchor_git_status" != 128 ]; then
       anchor_unkept=2
-    elif [ -n "${GIT_DIR:-}" ]; then
-      anchor_unkept=3
-      anchor_refused="$GIT_DIR"
-    else
-      anchor_dir=$(cd -P -- "$project_dir" 2>/dev/null && pwd -P) || anchor_dir="$project_dir"
-      anchor_ceilings=$'\n'
-      anchor_rest="${GIT_CEILING_DIRECTORIES:-}"
-      while [ -n "$anchor_rest" ]; do
-        anchor_c="${anchor_rest%%:*}"
-        if [ "$anchor_c" = "$anchor_rest" ]; then
-          anchor_rest=""
-        else
-          anchor_rest="${anchor_rest#*:}"
-        fi
-        case "$anchor_c" in
-          /*)
-            anchor_c=$(cd -P -- "$anchor_c" 2>/dev/null && pwd -P) || true
-            if [ -n "$anchor_c" ]; then
-              anchor_ceilings="${anchor_ceilings}${anchor_c}"$'\n'
-            fi
-            ;;
-        esac
-      done
-      # As git reads it (git_env_bool): true, yes, on in any letter case or
-      # a nonzero integer (2, 0x1, 1k) is true; unset, empty, false, no,
-      # off or zero is false. git refuses to run with any other value, and
-      # so refuses every repository: read as true, so the walk finds it.
-      anchor_across=1
-      anchor_v="${GIT_DISCOVERY_ACROSS_FILESYSTEM:-}"
-      # strtoimax's white space is these six bytes, whatever the locale.
-      anchor_int=$'^[ \t\n\v\f\r]*[+-]?(0[xX][[:xdigit:]]+|0[0-7]*|[1-9][0-9]*)[kKmMgG]?$'
-      case "$anchor_v" in
-        '' | [Ff][Aa][Ll][Ss][Ee] | [Nn][Oo] | [Oo][Ff][Ff]) anchor_across=0 ;;
-        [Tt][Rr][Uu][Ee] | [Yy][Ee][Ss] | [Oo][Nn]) ;;
-        *)
-          if [[ "$anchor_v" =~ $anchor_int ]]; then
-            anchor_v="${BASH_REMATCH[1]}"
-            case "$anchor_v" in
-              0[xX]*) anchor_v="${anchor_v:2}" ;;
-            esac
-            case "$anchor_v" in
-              *[1-9a-fA-F]*) ;;
-              *) anchor_across=0 ;;
-            esac
-          fi
+    elif refused_repository "$project_dir"; then
+      # The anchor is kept only in a git directory made for a work tree: a
+      # refused one of those (or a .git, or a GIT_DIR) is said below; any
+      # other git directory the walk ends at loses none.
+      case "$REFUSED_KIND:$REFUSED_GIT_DIR" in
+        env:* | dotgit:* | gitdir:*/.git | gitdir:*/.git/worktrees/* | gitdir:*/.git/modules/*)
+          anchor_unkept=3
+          anchor_refused="$REFUSED_GIT_DIR"
           ;;
       esac
-      anchor_dev=$(key_file_id "$anchor_dir")
-      anchor_dev="${anchor_dev%% *}"
-      while :; do
-        if [ -e "$anchor_dir/.git" ] || [ -L "$anchor_dir/.git" ]; then
-          anchor_unkept=3
-          anchor_refused="${anchor_dir%/}/.git"
-          break
-        fi
-        # A directory that is itself a git directory (a bare repository,
-        # or a git directory the project directory is in) ends git's
-        # discovery there, as _is_git_directory in
-        # grounded_agency/layer_records.py reads git's is_git_directory: a
-        # valid HEAD (a link into refs/, "ref:" and git's white space (space,
-        # tab, newline, carriage return) before refs/, or an object id), then objects and refs that can be
-        # entered in the common directory (GIT_COMMON_DIR, else the one a
-        # commondir file names, else this one; GIT_OBJECT_DIRECTORY in
-        # place of objects); git stops with exit 128 at a commondir it
-        # cannot read, an empty one, or one naming a directory whose parent
-        # does not exist. The anchor is kept only in a git directory made
-        # for a work tree: a refused one of those is said below, any other
-        # loses none.
-        anchor_gd=""
-        if [ -L "$anchor_dir/HEAD" ]; then
-          anchor_head=$(readlink -- "$anchor_dir/HEAD" 2>/dev/null) || anchor_head=""
-          case "$anchor_head" in
-            refs/*) anchor_gd=valid ;;
-          esac
-        elif [ -f "$anchor_dir/HEAD" ]; then
-          # git reads the file as a C string (a NUL ends it), byte by byte
-          # (LC_ALL=C: a byte outside the locale's encoding stops no match).
-          anchor_head=$(head -c 255 -- "$anchor_dir/HEAD" 2>/dev/null | LC_ALL=C tr '\000' x) || anchor_head=""
-          anchor_re=$'^ref:[ \t\n\r]*refs/'
-          anchor_oid='^[[:xdigit:]]{40}'
-          if (LC_ALL=C; [[ "$anchor_head" =~ $anchor_re || "$anchor_head" =~ $anchor_oid ]]); then
-            anchor_gd=valid
-          fi
-        fi
-        if [ -n "$anchor_gd" ]; then
-          anchor_gd=""
-          anchor_common="$anchor_dir"
-          if [ -n "${GIT_COMMON_DIR+set}" ]; then
-            anchor_common="$GIT_COMMON_DIR"
-          elif [ -e "$anchor_dir/commondir" ]; then
-            if [ -f "$anchor_dir/commondir" ] && [ -r "$anchor_dir/commondir" ] && [ -s "$anchor_dir/commondir" ]; then
-              # git ends the name at a NUL, else strips the line breaks
-              # that end the file.
-              anchor_common=""
-              if ! LC_ALL=C IFS= read -r -d '' anchor_common < "$anchor_dir/commondir" 2>/dev/null; then
-                while :; do
-                  case "$anchor_common" in
-                    *$'\n' | *$'\r') anchor_common="${anchor_common%?}" ;;
-                    *) break ;;
-                  esac
-                done
-              fi
-              case "$anchor_common" in
-                /*) ;;
-                *) anchor_common="$anchor_dir/$anchor_common" ;;
-              esac
-              anchor_up="${anchor_common%/*}"
-              [ -d "${anchor_up:-/}" ] || anchor_gd=yes
-            else
-              anchor_gd=yes
-            fi
-          fi
-          if [ -z "$anchor_gd" ]; then
-            anchor_objects="$anchor_common/objects"
-            if [ -n "${GIT_OBJECT_DIRECTORY+set}" ]; then
-              anchor_objects="$GIT_OBJECT_DIRECTORY"
-            fi
-            if [ -x "$anchor_objects" ] && [ -x "$anchor_common/refs" ]; then
-              anchor_gd=yes
-            fi
-          fi
-        fi
-        if [ "$anchor_gd" = yes ]; then
-          case "$anchor_dir" in
-            */.git | */.git/worktrees/* | */.git/modules/*)
-              anchor_unkept=3
-              anchor_refused="$anchor_dir"
-              ;;
-          esac
-          break
-        fi
-        case "$anchor_dir" in
-          / | '') break ;;
-        esac
-        anchor_parent="${anchor_dir%/*}"
-        [ -n "$anchor_parent" ] || anchor_parent=/
-        case "$anchor_ceilings" in
-          *$'\n'"$anchor_parent"$'\n'*) break ;;
-        esac
-        if (( ! anchor_across )) && [ -n "$anchor_dev" ]; then
-          anchor_parent_dev=$(key_file_id "$anchor_parent")
-          anchor_parent_dev="${anchor_parent_dev%% *}"
-          if [ -n "$anchor_parent_dev" ] && [ "$anchor_parent_dev" != "$anchor_dev" ]; then
-            break
-          fi
-        fi
-        anchor_dir="$anchor_parent"
-      done
     fi
     anchor_git=""
   fi

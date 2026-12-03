@@ -760,6 +760,25 @@ def _where(cwd: str | None) -> str:
     return cwd if isinstance(cwd, str) and cwd else os.getcwd()
 
 
+def absolute_git_dir(cwd: str | None = None) -> str | None:
+    """The absolute git directory git finds from ``cwd`` (this process's
+    working directory when it is None), exactly as ``git rev-parse
+    --absolute-git-dir`` prints it (its line break taken off), or None when
+    git is not installed, finds none, or fails. A linked worktree's is its
+    own (``.git/worktrees/<name>``), not the main checkout's."""
+    git = shutil.which("git")
+    if git is None:
+        return None
+    try:
+        done = _git(git, _where(cwd), "rev-parse", "--absolute-git-dir")
+    except OSError, ValueError, subprocess.SubprocessError:
+        return None
+    out = done.stdout.decode("utf-8", "surrogateescape")
+    if done.returncode != 0 or not out.endswith("\n") or out == "\n":
+        return None
+    return out[:-1]
+
+
 def git_dir_may_be_content(cwd: str | None = None) -> bool:
     """Whether the git directory git finds from ``cwd`` (this process's
     working directory when it is None) may be repository content: one git
@@ -1329,11 +1348,15 @@ class ToolCapabilityMapper:
         # configuration digest; `records_revision` counts their changes.
         self._records: dict[str, dict[str, Any]] = {}
         self.records_revision = 0
-        # Whether a commit id is one the layer recorded as a checkpoint: a
-        # `git stash pop|apply <commit>` restores a checkpoint (`rollback`)
-        # only then. The adapter sets it from its checkpoint tracker; with
-        # None, every such command is a gated mutation.
-        self.is_checkpoint_commit: Callable[[str], bool] | None = None
+        # Whether a commit id is one the layer recorded as a checkpoint taken
+        # in a git directory (the absolute git directory git finds from the
+        # call's directory, as `git rev-parse --absolute-git-dir` prints it):
+        # a `git stash pop|apply <commit>` restores a checkpoint (`rollback`)
+        # only then. A restore into another repository or worktree (linked
+        # worktrees share one object store) restores other state. The
+        # adapter sets it from its checkpoint tracker; with None, every such
+        # command is a gated mutation.
+        self.is_checkpoint_commit: Callable[[str, str], bool] | None = None
         # Whether git, run in a directory (the call's, or None for this
         # process's), may ask another host for an object it reads: a git
         # command the allow-list reads as `observe` takes the worst case
@@ -1972,7 +1995,8 @@ class ToolCapabilityMapper:
            by `_GIT_STASH_CLASSES`: `create` takes a checkpoint, `list` and
            `show` observe, and `pop <commit>` and `apply <commit>` roll back
            when <commit> is the full id of a commit the layer recorded as a
-           checkpoint (:attr:`is_checkpoint_commit`); any other `pop` or
+           checkpoint taken in the git directory the call runs in
+           (:attr:`is_checkpoint_commit`); any other `pop` or
            `apply` is a gated mutation, since git applies any merge commit
            as if it were a stash. Where the repository's own configuration
            or hooks name a program git runs (:attr:`git_config_may_run`),
@@ -2081,7 +2105,7 @@ class ToolCapabilityMapper:
                     # It reads no object the local state lacks (a probe in a
                     # partial clone fetched nothing), and writes no file.
                     return self._builtin("Bash", capability)
-                if self._restores_checkpoint(words):
+                if self._restores_checkpoint(words, cwd):
                     # It writes the tree, through any smudge filter
                     # configured: git-lfs's asks the LFS server for each
                     # object of a pointer the store lacks.
@@ -2196,17 +2220,22 @@ class ToolCapabilityMapper:
             ]
         )
 
-    def _restores_checkpoint(self, words: list[str]) -> bool:
-        """Whether `git stash pop|apply <commit>` (``words``) names, as its
-        only argument, the full id of a commit the layer recorded as a
-        checkpoint. A lookup that fails is a no."""
+    def _restores_checkpoint(self, words: list[str], cwd: str | None) -> bool:
+        """Whether `git stash pop|apply <commit>` (``words``) run in ``cwd``
+        names, as its only argument, the full id of a commit the layer
+        recorded as a checkpoint taken in the git directory git finds from
+        ``cwd`` (:func:`absolute_git_dir`). A lookup that fails, and a
+        directory whose git directory git does not give, is a no."""
         if len(words) != 4 or not _COMMIT_ID.fullmatch(words[3]):
             return False
         recorded = self.is_checkpoint_commit
         if recorded is None:
             return False
+        git_dir = absolute_git_dir(cwd)
+        if git_dir is None:
+            return False
         try:
-            return bool(recorded(words[3]))
+            return bool(recorded(words[3], git_dir))
         except Exception:
             logger.exception("Could not look up checkpoint commit %s", words[3])
             return False

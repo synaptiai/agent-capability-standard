@@ -309,17 +309,19 @@ def _is_git_directory(directory: str) -> bool:
     return os.access(objects, os.X_OK) and os.access(f"{common}/refs", os.X_OK)
 
 
-def _check_no_repository(checkout: str) -> None:
-    """Raise when git said there is no repository at ``checkout`` (exit 128)
-    although one is there: a ``.git`` in ``checkout`` or a directory above
-    it, or a ``GIT_DIR``. The walk up stops where git's discovery stops: at
-    a directory ``GIT_CEILING_DIRECTORIES`` names, and at a filesystem
-    boundary unless ``GIT_DISCOVERY_ACROSS_FILESYSTEM`` is true. A directory
-    that is itself a git directory (a bare repository) is one as well, as
-    git's discovery finds it. git exits 128 as well for a repository it
-    refuses (a bad configuration line, an invalid ``HEAD``, dubious
-    ownership), and that repository's ``acs/`` records, the checkpoint key
-    among them, would otherwise get no rule."""
+def refused_repository(checkout: str) -> str | None:
+    """Where a repository is at ``checkout`` although git said there is none
+    (exit 128), or None: a ``GIT_DIR``, else a ``.git`` in ``checkout`` or a
+    directory above it, or a directory there that is itself a git directory
+    (a bare repository, or one a repository ships holding ``HEAD``,
+    ``objects/`` and ``refs/``), as git's discovery finds it. The walk up
+    stops where git's discovery stops: at a directory
+    ``GIT_CEILING_DIRECTORIES`` names, and at a filesystem boundary unless
+    ``GIT_DISCOVERY_ACROSS_FILESYSTEM`` is true. git exits 128 as well for a
+    repository it refuses (a bad configuration line, a
+    ``repositoryformatversion`` it does not know, an invalid ``HEAD``,
+    dubious ownership). The hooks' ``refused_repository`` reads it the same
+    way."""
     where: str | None = os.environ.get("GIT_DIR") or None
     if where is None:
         ceilings = {
@@ -349,6 +351,15 @@ def _check_no_repository(checkout: str) -> None:
             ):
                 break
             directory = parent
+    return where
+
+
+def _check_no_repository(checkout: str) -> None:
+    """Raise when git said there is no repository at ``checkout`` (exit 128)
+    although one is there (:func:`refused_repository`): that repository's
+    ``acs/`` records, the checkpoint key among them, would otherwise get no
+    rule."""
+    where = refused_repository(checkout)
     if where is not None:
         raise LayerRecordsError(
             f"git refuses the repository at {where!r} (exit 128), so the "

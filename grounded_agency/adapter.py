@@ -983,9 +983,12 @@ class GroundedAgentAdapter:
         self._started_at = now()
         started_at = self._started_at
         # `git stash pop|apply <commit>` is a rollback only for a commit a
-        # checkpoint of this scope recorded (section 5.18.3).
-        self.mapper.is_checkpoint_commit = lambda commit: (
-            self.checkpoint_tracker.has_commit(commit, since=started_at)
+        # checkpoint of this scope recorded, run in the git directory that
+        # checkpoint was taken in (section 5.18.3).
+        self.mapper.is_checkpoint_commit = lambda commit, git_dir: (
+            self.checkpoint_tracker.has_commit(
+                commit, since=started_at, git_dir=git_dir
+            )
         )
         self._state_lock = threading.Lock()
         # The boundary each wrap_options call verified (_note_boundary).
@@ -1327,10 +1330,14 @@ class GroundedAgentAdapter:
     def _unchecked_output(
         self, tool: str, args: Any, result: dict[str, Any]
     ) -> dict[str, Any] | None:
-        """The output of a result with ``check_outputs`` off: the capability
-        output its one text item carries, the text the session reads, else
-        None. A ``structuredContent`` member is not delivered to the session
-        and is not read."""
+        """The output of a result with ``check_outputs`` off: the object
+        its one text item carries (the text the session reads, as I-JSON),
+        read without the output contract, which is the check this setting
+        skips, else None. The grounding policies and a minimum confidence
+        read it as it is: a ``confidence`` that is not a number from 0 to 1
+        is refused even where another field of the contract is wrong
+        (section 5.21.3). A ``structuredContent`` member is not delivered to
+        the session and is not read."""
         texts = [
             c.get("text")
             for c in result.get("content") or []
@@ -1343,7 +1350,9 @@ class GroundedAgentAdapter:
         from .capabilities.output import CapabilityOutputError, decode_capability_output
 
         try:
-            return decode_capability_output(capability, texts[0], self.registry)
+            return decode_capability_output(
+                capability, texts[0], self.registry, contract=False
+            )
         except CapabilityOutputError:
             return None
 
@@ -3606,8 +3615,15 @@ class GroundedAgentAdapter:
         def use_checkpoint(
             mapping: ToolMapping, tool_name: str, holder: str | None
         ) -> tuple[str | None, str | None]:
-            """Use the held checkpoint: (checkpoint id, refusal text)."""
-            if not mapping.requires_checkpoint or holder is None:
+            """Use the held checkpoint: (checkpoint id, refusal text). A
+            call the mapping in force needs no checkpoint for uses none: the
+            hold its PreToolUse hook took (under a binding, or arguments,
+            that needed one) is released, and its checkpoint stays valid
+            (section 5.18.6)."""
+            if not mapping.requires_checkpoint:
+                release(holder)
+                return None, None
+            if holder is None:
                 return None, None
             checkpoint_id = tracker.consume_if_valid(holder)
             if checkpoint_id is None:
@@ -3649,6 +3665,9 @@ class GroundedAgentAdapter:
                     tool_name, input_data, cwd, boundary=kept_boundary
                 )
                 if mapping0.control:
+                    # A control call needs no checkpoint: a hold taken
+                    # under an earlier binding is released.
+                    release(holder)
                     return allow(input_data), input_data
 
                 if checked is None:
@@ -3861,11 +3880,9 @@ class GroundedAgentAdapter:
                         )
                     if refusal is not None:
                         return deny(refusal, holder), None
-                if not mapping1.requires_checkpoint:
-                    # A hold the call no longer needs (its arguments, or
-                    # its binding, changed) leaves its checkpoint valid.
-                    release(holder)
-
+                # A hold the call no longer needs (its arguments, or its
+                # binding, changed) is released by use_checkpoint and leaves
+                # its checkpoint valid.
                 checkpoint_id, refusal = use_checkpoint(mapping1, tool_name, holder)
                 if refusal is not None:
                     return deny(refusal, None), None

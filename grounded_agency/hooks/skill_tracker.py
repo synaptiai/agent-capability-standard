@@ -20,7 +20,7 @@ import subprocess
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
-from ..capabilities.mapper import ToolCapabilityMapper
+from ..capabilities.mapper import ToolCapabilityMapper, absolute_git_dir
 from ..state.checkpoint_tracker import CheckpointTracker
 from ..utils.git import SAFE_GIT_OPTIONS, safe_git_environment
 
@@ -253,6 +253,13 @@ def create_checkpoint_recorder(
                     return {}
                 metadata["source"] = "git stash create"
                 metadata["commit"] = commit
+                # Where it was taken: a restore counts as a rollback only in
+                # the same git directory (section 5.18.3; linked worktrees
+                # share one object store). None where git gives none, and
+                # then no restore counts.
+                git_dir = await asyncio.to_thread(absolute_git_dir, cwd)
+                if git_dir is not None:
+                    metadata["git_dir"] = git_dir
                 metadata["untracked_not_captured"] = True
                 scope: Any = ["*"]
             else:

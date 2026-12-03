@@ -48,6 +48,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from ..layer_records import refused_repository
 from ..utils.git import SAFE_GIT_OPTIONS, git_dir_is_made, safe_git_environment
 from ..utils.layer_dir import LayerDir, LinkedPathError, open_layer_dir
 from .redaction import DEFAULT_REDACTOR, Redactor
@@ -214,7 +215,9 @@ def _tracked_by_git(path: Path) -> bool:
     directory, or one above it, as a git directory of its own, whose index
     would answer for the file and whose configuration names programs git
     runs (the layer's git runs none). No git, or no repository, reads as
-    untracked (nothing a clone can ship); any other git directory, any
+    untracked (nothing a clone can ship); any other git directory, a
+    repository git refuses (it exits 128 for one as for none:
+    :func:`~..layer_records.refused_repository` tells them apart), any
     answer but yes or no, and a git that does not answer in time read as
     tracked, so the file is not trusted."""
     if not path.is_file():
@@ -231,8 +234,10 @@ def _tracked_by_git(path: Path) -> bool:
             check=False,
             env=safe_git_environment(),
         )
+        if found.returncode == 128:
+            return refused_repository(where) is not None
         if found.returncode != 0:
-            return False
+            return True
         if not git_dir_is_made(found.stdout.decode("utf-8", "surrogateescape").strip()):
             return True
         result = subprocess.run(
@@ -1044,19 +1049,29 @@ class CheckpointTracker:
         ]
         return out
 
-    def has_commit(self, commit: str, since: datetime | None = None) -> bool:
+    def has_commit(
+        self,
+        commit: str,
+        since: datetime | None = None,
+        git_dir: str | None = None,
+    ) -> bool:
         """Whether a checkpoint this tracker took at or after ``since`` (any
         time when omitted) and not after now, valid or not, recorded
         ``commit`` as its restore point (``metadata["commit"]``, as ``git
-        stash create`` printed it): what lets ``git stash pop|apply
-        <commit>`` count as a rollback (section 5.18.3). A checkpoint read
-        back from the state file was taken in another scope and is not
-        counted; one pruned from the history is not found."""
+        stash create`` printed it), in the git directory ``git_dir``
+        (``metadata["git_dir"]``, the absolute git directory git found where
+        it was taken; any, or none, when ``git_dir`` is omitted): what lets
+        ``git stash pop|apply <commit>`` count as a rollback (section
+        5.18.3). A restore in another repository or worktree restores other
+        state. A checkpoint read back from the state file was taken in
+        another scope and is not counted; one pruned from the history is not
+        found."""
         with self._lock:
             now = self._now()
             return any(
                 c.id not in self._earlier
                 and c.metadata.get("commit") == commit
+                and (git_dir is None or c.metadata.get("git_dir") == git_dir)
                 and (since is None or c.created_at >= since)
                 and c.created_at <= now
                 for c in self._all()
