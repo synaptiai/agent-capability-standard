@@ -1,13 +1,17 @@
-"""The npm publish workflow, the WebAssembly build in CI, and time limits.
+"""The npm and PyPI publish workflows, the WebAssembly build in CI, the
+wheel builds, and time limits.
 
 `.github/` is outside `tests/test_core_yaml.py`'s scope, so this is the
 Python test that reads the workflow files `ci.yml`, `site.yml`,
-`publish-npm.yml` and `release.yml` (with the core's YAML loader). It checks
-that every job in them has a `timeout-minutes` of at least 15, that
-`publish-npm.yml` builds with CI's Rust toolchain, runs only from `main` or a
-pushed tag (release.yml's guard), checks out the tag and refuses one whose
-commit is not on `main`, and that every job that builds the WebAssembly
-module names the toolchain that has the wasm32 target. It also checks that
+`publish-npm.yml`, `release.yml` and `wheels.yml` (with the core's YAML
+loader). It checks that every job in them that runs on a runner has a
+`timeout-minutes` of at least 15, that `publish-npm.yml` and `wheels.yml`
+build with CI's Rust toolchain, that `publish-npm.yml` runs only from `main`
+or a pushed tag (release.yml's guard), checks out the tag and refuses one
+whose commit is not on `main`, that release.yml publishes to PyPI only after
+the wheel tests and the Release, from a job of its own, and that every job
+that builds the WebAssembly module names the toolchain that has the wasm32
+target. It also checks that
 each script a CI step runs can import what it needs from what its job has
 installed by then, and that only a pull request's superseded runs are
 cancelled.
@@ -36,6 +40,7 @@ CI = load("ci.yml")
 SITE = load("site.yml")
 PUBLISH = load("publish-npm.yml")
 RELEASE = load("release.yml")
+WHEELS = load("wheels.yml")
 
 
 def steps(job: dict[str, Any]) -> list[dict[str, Any]]:
@@ -45,9 +50,12 @@ def steps(job: dict[str, Any]) -> list[dict[str, Any]]:
 
 def test_every_job_has_a_time_limit() -> None:
     """Without `timeout-minutes` a hung runner is held for GitHub's default
-    of 360 minutes."""
-    for doc in (CI, SITE, PUBLISH, RELEASE):
+    of 360 minutes. A job that calls a reusable workflow (`uses`) takes
+    none: the called workflow's jobs carry their own."""
+    for doc in (CI, SITE, PUBLISH, RELEASE, WHEELS):
         for name, job in doc["jobs"].items():
+            if "uses" in job:
+                continue
             limit = job.get("timeout-minutes")
             assert isinstance(limit, int) and limit >= 15, name
 
@@ -72,8 +80,57 @@ def test_publish_uses_cis_toolchain() -> None:
     assert PUBLISH["env"]["RUST_TOOLCHAIN"] == CI["env"]["RUST_TOOLCHAIN"]
 
 
+def test_wheels_use_cis_toolchain() -> None:
+    """A called workflow gets neither the caller's `env` nor a value from
+    it in `with`, so wheels.yml names the toolchain itself."""
+    assert WHEELS["env"]["RUST_TOOLCHAIN"] == CI["env"]["RUST_TOOLCHAIN"]
+    builds = [
+        s
+        for job in WHEELS["jobs"].values()
+        for s in steps(job)
+        if str(s.get("uses", "")).startswith("PyO3/maturin-action")
+        and (s.get("with") or {}).get("command", "build") == "build"
+    ]
+    assert builds
+    for step in builds:
+        assert step["with"]["rust-toolchain"] == "${{ env.RUST_TOOLCHAIN }}"
+
+
+def test_ci_and_release_share_the_wheel_build() -> None:
+    called = {
+        name: job["uses"]
+        for doc in (CI, RELEASE)
+        for name, job in doc["jobs"].items()
+        if "uses" in job
+    }
+    assert sorted(called.values()) == ["./.github/workflows/wheels.yml"] * 2
+    triggers = WHEELS.get("on") or WHEELS.get(True)
+    assert list(triggers) == ["workflow_call"]
+
+
+def test_pypi_publish_waits_for_the_wheels_and_the_release() -> None:
+    """The Release is created only after every wheel test, and the upload is
+    a job of its own (a failed one can be re-run alone), in the environment
+    PyPI's trusted publisher names, after the check that the version is not
+    on PyPI."""
+    jobs = RELEASE["jobs"]
+    assert set(jobs["release"]["needs"]) == {"check", "wheels"}
+    publish = jobs["publish-pypi"]
+    assert set(publish["needs"]) == {"check", "release", "pypi-version"}
+    assert publish["environment"] == "pypi"
+    assert publish["permissions"] == {"id-token": "write", "attestations": "write"}
+    uses = [str(s.get("uses", "")).split("@")[0] for s in steps(publish)]
+    assert uses.index("actions/attest-build-provenance") < uses.index(
+        "pypa/gh-action-pypi-publish"
+    )
+    assert jobs["pypi-version"]["needs"] == "check"
+    probe = "\n".join(str(s.get("run", "")) for s in steps(jobs["pypi-version"]))
+    assert "https://pypi.org/pypi/grounded-agency/$VERSION/json" in probe
+    assert "404)" in probe and "200)" in probe
+
+
 def test_publish_runs_only_from_main_or_a_pushed_tag() -> None:
-    (release_job,) = RELEASE["jobs"].values()
+    release_job = RELEASE["jobs"]["check"]
     (publish_job,) = PUBLISH["jobs"].values()
     assert publish_job["if"] == release_job["if"]
     assert "refs/heads/main" in publish_job["if"]

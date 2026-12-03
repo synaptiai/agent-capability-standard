@@ -175,6 +175,12 @@ jobs:
           rustup toolchain install "$RUST_MSRV" --profile minimal
           cargo +"$RUST_MSRV" check --locked --all-targets --features python
 
+  # The wheels and the sdist release.yml publishes, built and tested the same
+  # way (wheels.yml), so a change that breaks an installed package fails here.
+  python-wheels:
+    name: Python wheels
+    uses: ./.github/workflows/wheels.yml
+
   cel-differential:
     name: Expressions stay a CEL-compatible profile
     runs-on: ubuntu-latest
@@ -224,7 +230,7 @@ jobs:
         run: ruff check grounded_agency/ tests/ tools/ scripts/ benchmarks/
 
       - name: Ruff format check
-        run: ruff format --check grounded_agency/ tests/ tools/ benchmarks/ scripts/gen_runtime_fixtures.py scripts/runtime_fixtures/ scripts/gen_trigger_vectors.py scripts/gen_standard_agents_binding.py scripts/gen_capability_json_schemas.py scripts/gen_call_fixtures.py
+        run: ruff format --check grounded_agency/ tests/ tools/ benchmarks/ scripts/gen_runtime_fixtures.py scripts/runtime_fixtures/ scripts/gen_trigger_vectors.py scripts/gen_standard_agents_binding.py scripts/gen_capability_json_schemas.py scripts/gen_call_fixtures.py scripts/wheel_smoke.py
 
       - name: Mypy type check
         run: mypy grounded_agency/
