@@ -1343,6 +1343,31 @@ class TestSyncSkillSchemas:
         for rel in sources:
             assert (bundle / rel).read_bytes() == (root / rel).read_bytes()
 
+    def test_a_file_git_ignores_in_package_data_is_left_alone(
+        self, tmp_path: Path
+    ) -> None:
+        """A file git ignores under grounded_agency/_data/ (a Finder
+        .DS_Store) is not drift, and a sync leaves it; one git does not
+        ignore is still reported."""
+        root = self._tree(tmp_path)
+        shutil.copy(ROOT / ".gitignore", root / ".gitignore")
+        subprocess.run(["git", "init", "-q", str(root)], check=True)
+        bundle = root / "grounded_agency" / "_data" / "schemas"
+        stray = bundle / ".DS_Store"
+        stray.write_bytes(b"\0")
+
+        check = self._sync(root, "--check")
+        assert check.returncode == 0, check.stdout + check.stderr
+        assert self._sync(root).returncode == 0
+        assert stray.exists()
+
+        extra = bundle / "retired.yaml"
+        extra.write_text("kept: false\n")
+        check = self._sync(root, "--check")
+        assert check.returncode == 1
+        assert ".DS_Store" not in check.stdout
+        assert "grounded_agency/_data/schemas/retired.yaml" in check.stdout
+
     def test_crlf_checkout_is_not_drift(self, tmp_path: Path) -> None:
         root = self._tree(tmp_path)
         for path in (root / "skills").rglob("*.yaml"):

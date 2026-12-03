@@ -27,21 +27,45 @@ PACKAGE = Path(grounded_agency.__file__).resolve().parent
 BUNDLE = PACKAGE / "_data"
 
 
+def tracked_or_new(directory: Path) -> list[Path]:
+    """The files under ``directory``, without those git ignores (a Finder
+    ``.DS_Store``, ``__pycache__``): what the wheel and the sync see."""
+    files = sorted(p for p in directory.rglob("*") if p.is_file())
+    ignored = subprocess.run(
+        ["git", "check-ignore", "--stdin"],
+        input="\n".join(str(p) for p in files),
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+    ).stdout.splitlines()
+    return [p for p in files if str(p) not in set(ignored)]
+
+
 def test_the_bundled_copy_is_the_sources() -> None:
     """Every .yaml and .json file under schemas/ is in the package at the
     same path, byte for byte, and the package carries nothing else there."""
     sources = {
         p.relative_to(ROOT): p.read_bytes()
-        for p in (ROOT / "schemas").rglob("*")
-        if p.is_file() and p.suffix in (".yaml", ".json")
+        for p in tracked_or_new(ROOT / "schemas")
+        if p.suffix in (".yaml", ".json")
     }
-    copies = {
-        p.relative_to(BUNDLE): p.read_bytes() for p in BUNDLE.rglob("*") if p.is_file()
-    }
+    copies = {p.relative_to(BUNDLE): p.read_bytes() for p in tracked_or_new(BUNDLE)}
     assert Path("schemas/capability_ontology.yaml") in sources
     assert sorted(copies) == sorted(sources)
     differ = [str(p) for p in sources if copies[p] != sources[p]]
     assert not differ, f"run python tools/sync_skill_schemas.py: {differ}"
+
+
+def test_a_file_git_ignores_is_not_part_of_the_copy() -> None:
+    """A Finder .DS_Store beside the copies is neither a copy nor drift."""
+    stray = BUNDLE / "schemas" / ".DS_Store"
+    assert not stray.exists()
+    stray.write_bytes(b"\0")
+    try:
+        assert stray not in tracked_or_new(BUNDLE)
+        assert BUNDLE / "schemas" / "capability_ontology.yaml" in tracked_or_new(BUNDLE)
+    finally:
+        stray.unlink()
 
 
 def test_the_default_ontology_is_the_one_in_the_package() -> None:
