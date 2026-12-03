@@ -24,7 +24,12 @@ from ._types import (
     HookCallback,
     HookContext,
 )
-from .adapter import GroundedAgentAdapter, GroundedAgentConfig
+from .adapter import (
+    GroundedAgentAdapter,
+    GroundedAgentConfig,
+    get_default_ontology_path,
+    get_default_schema_root,
+)
 from .capabilities.bindings import ToolBinding, check_offered, load_bindings
 from .capabilities.mapper import UNCLASSIFIED_TOOL, ToolCapabilityMapper, ToolMapping
 from .capabilities.output import (
@@ -137,6 +142,9 @@ __all__ = [
     # Main adapter
     "GroundedAgentAdapter",
     "GroundedAgentConfig",
+    # The data the package carries (the ontology, schemas, profiles, catalogs)
+    "get_default_ontology_path",
+    "get_default_schema_root",
     # Query and client wrappers
     "grounded_query",
     "GroundedClient",

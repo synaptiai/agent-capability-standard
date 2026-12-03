@@ -1,0 +1,484 @@
+# Standard version: 1.2.0
+# Audio Domain Workflows
+# Composed from 36 atomic capabilities
+# Profile: schemas/profiles/audio.yaml
+#
+# Each workflow reads audio and reports on it. Its one write is the result
+# it keeps: a persist step with a checkpoint before it, declared on the step
+# because a workflow does not select its profile.
+
+speech_recognition_pipeline:
+  goal: Transcribe audio to text, with each transcript segment anchored to its time range in the recording.
+  risk: low
+  domain: audio
+  profile: schemas/profiles/audio.yaml
+  description: |
+    Loads a recording and the language model configuration, assesses the
+    signal, transcribes the speech and detects speaker changes and
+    non-speech events. It measures the transcription confidence, anchors the
+    transcript segments to time ranges, checks the transcript against the
+    quality thresholds and keeps it only when the check passes.
+  success:
+    - Speech transcribed with timestamps
+    - Speaker changes and non-speech events marked
+    - Transcript segments anchored to audio time ranges and checked against the thresholds
+    - Checked transcript kept and the transcription recorded in the audit trail
+  steps:
+    - capability: retrieve
+      purpose: Load the recording to transcribe.
+      risk: low
+      mutation: false
+      store_as: audio_out
+      input_bindings:
+        target: ${recording.uri}
+        format: audio
+      failure_modes:
+        - condition: The recording cannot be loaded
+          on_error: R401
+          action: request_more_context
+          recovery: Check the recording location and access rights.
+
+    - capability: retrieve
+      purpose: Load the language model configuration for the recording's language.
+      risk: low
+      mutation: false
+      store_as: language_out
+      input_bindings:
+        target: ${recording.language}
+        format: language_model_config
+
+    - capability: observe
+      purpose: Assess the signal quality of the recording.
+      risk: low
+      mutation: false
+      store_as: signal_out
+      input_bindings:
+        target: ${recording.uri}
+        aspects: [sample_rate, loudness, noise_floor, clipping]
+
+    - capability: transform
+      purpose: Transcribe the speech to timestamped text.
+      risk: low
+      mutation: false
+      store_as: transcript_out
+      input_bindings:
+        input: "${audio_out.data: object}"
+        source_format: audio.speech
+        target_format: text.transcript
+        options:
+          language: "${language_out.data: object}"
+          timestamps: true
+
+    - capability: detect
+      purpose: Detect speaker changes and non-speech events.
+      domain: audio.event
+      risk: low
+      mutation: false
+      store_as: events_out
+      input_bindings:
+        data: "${audio_out.data: object}"
+        pattern:
+          type: audio_event
+          classes: [speaker_change, music, noise, silence]
+        threshold: 0.80
+
+    - capability: measure
+      purpose: Quantify the transcription confidence.
+      domain: transcription_confidence
+      risk: low
+      mutation: false
+      store_as: confidence_out
+      input_bindings:
+        target:
+          transcript: "${transcript_out.output: object}"
+          signal: ${signal_out.observation}
+        metric: mean_word_confidence
+
+    - capability: ground
+      purpose: Anchor each transcript segment to its time range in the recording.
+      risk: low
+      mutation: false
+      store_as: grounded_out
+      input_bindings:
+        claim: "The transcript matches the speech in ${recording.uri} at the stated time ranges"
+        sources:
+          - ${audio_out}
+          - ${transcript_out}
+          - ${events_out}
+        required_strength: strong
+
+    - capability: verify
+      purpose: Check the transcript against the confidence threshold and its grounding.
+      risk: low
+      mutation: false
+      store_as: check_out
+      input_bindings:
+        target:
+          confidence: ${confidence_out.value}
+          grounded: ${grounded_out.grounded}
+        conditions:
+          - confidence >= 0.80
+          - grounded == true
+        strict: true
+
+    - capability: checkpoint
+      purpose: Create a checkpoint before the transcript is kept.
+      risk: low
+      mutation: true
+      store_as: checkpoint_out
+      condition: ${check_out.passed} == true
+      input_bindings:
+        scope: transcription_result
+        label: "SR-${recording.recording_id}"
+
+    - capability: persist
+      purpose: Keep the checked transcript with its confidence and signal quality.
+      risk: low
+      mutation: true
+      requires_checkpoint: true
+      store_as: result_out
+      condition: ${check_out.passed} == true
+      input_bindings:
+        data:
+          recording_id: ${recording.recording_id}
+          transcript: "${transcript_out.output: object}"
+          events: "${events_out.matches: array<object>}"
+          confidence: ${confidence_out.value}
+          signal: ${signal_out.observation}
+        key: "transcript/${recording.recording_id}"
+
+    - capability: audit
+      purpose: Record the transcription and its check.
+      risk: low
+      mutation: true
+      store_as: audit_out
+      input_bindings:
+        event:
+          type: speech_recognition
+          recording_id: ${recording.recording_id}
+          confidence: ${confidence_out.value}
+          passed: ${check_out.passed}
+          result_stored: "${result_out.stored: boolean}"
+
+  inputs:
+    recording:
+      type: object
+      required: true
+      properties:
+        recording_id: {type: string}
+        uri: {type: string}
+        language: {type: string}
+    profile:
+      type: object
+      ref: schemas/profiles/audio.yaml
+
+audio_classification_pipeline:
+  goal: Classify the segments of a recording as speech, music, noise or sound events, with each label anchored to its time segment.
+  risk: low
+  domain: audio
+  profile: schemas/profiles/audio.yaml
+  description: |
+    Loads a recording and the classification taxonomy, inspects the signal,
+    detects sound events and segment boundaries and labels each segment
+    with confidence. The labels are anchored to their time segments,
+    explained in a report and kept when they are grounded.
+  success:
+    - Sound events and segment boundaries detected
+    - Each segment labelled from the taxonomy with a confidence
+    - Labels anchored to time segments
+    - Grounded labels kept and the classification recorded in the audit trail
+  steps:
+    - capability: retrieve
+      purpose: Load the recording to classify.
+      risk: low
+      mutation: false
+      store_as: audio_out
+      input_bindings:
+        target: ${recording.uri}
+        format: audio
+      failure_modes:
+        - condition: The recording cannot be loaded
+          on_error: R401
+          action: request_more_context
+          recovery: Check the recording location and access rights.
+
+    - capability: retrieve
+      purpose: Load the classification taxonomy.
+      risk: low
+      mutation: false
+      store_as: taxonomy_out
+      input_bindings:
+        target: ${recording.taxonomy}
+        format: taxonomy
+
+    - capability: observe
+      purpose: Inspect the signal's spectral and temporal characteristics.
+      risk: low
+      mutation: false
+      store_as: signal_out
+      input_bindings:
+        target: ${recording.uri}
+        aspects: [spectrum, energy, zero_crossing_rate, tempo]
+
+    - capability: detect
+      purpose: Detect sound events and the boundaries between segments.
+      domain: audio.event
+      risk: low
+      mutation: false
+      store_as: segments_out
+      input_bindings:
+        data: "${audio_out.data: object}"
+        pattern:
+          type: segment_boundary
+          features: ${signal_out.observation}
+        threshold: 0.80
+
+    - capability: classify
+      purpose: Label each segment from the taxonomy, with confidence.
+      domain: audio.category
+      risk: low
+      mutation: false
+      store_as: labels_out
+      input_bindings:
+        item: "${segments_out.matches: array<object>}"
+        taxonomy: "${taxonomy_out.data: array<string>}"
+        multi_label: true
+
+    - capability: ground
+      purpose: Anchor each label to its time segment.
+      risk: low
+      mutation: false
+      store_as: grounded_out
+      input_bindings:
+        claim: "The segments of ${recording.uri} carry the assigned labels"
+        sources:
+          - ${signal_out}
+          - ${segments_out}
+          - ${labels_out}
+        required_strength: strong
+
+    - capability: explain
+      purpose: Write the classification report.
+      risk: low
+      mutation: false
+      store_as: report_out
+      input_bindings:
+        conclusion: ${grounded_out}
+        audience: audio_analyst
+        depth: summary
+
+    - capability: checkpoint
+      purpose: Create a checkpoint before the labels are kept.
+      risk: low
+      mutation: true
+      store_as: checkpoint_out
+      condition: ${grounded_out.grounded} == true
+      input_bindings:
+        scope: classification_result
+        label: "AC-${recording.recording_id}"
+
+    - capability: persist
+      purpose: Keep the grounded segment labels.
+      risk: low
+      mutation: true
+      requires_checkpoint: true
+      store_as: result_out
+      condition: ${grounded_out.grounded} == true
+      input_bindings:
+        data:
+          recording_id: ${recording.recording_id}
+          segments: "${segments_out.locations: array<object>}"
+          labels: "${labels_out.labels: array<object>}"
+          report: ${report_out.explanation}
+        key: "audio-classification/${recording.recording_id}"
+
+    - capability: audit
+      purpose: Record the classification results.
+      risk: low
+      mutation: true
+      store_as: audit_out
+      input_bindings:
+        event:
+          type: audio_classification
+          recording_id: ${recording.recording_id}
+          labels: "${labels_out.labels: array<object>}"
+          grounded: ${grounded_out.grounded}
+          result_stored: "${result_out.stored: boolean}"
+
+  inputs:
+    recording:
+      type: object
+      required: true
+      properties:
+        recording_id: {type: string}
+        uri: {type: string}
+        taxonomy: {type: string}
+    profile:
+      type: object
+      ref: schemas/profiles/audio.yaml
+
+audio_quality_assessment:
+  goal: Assess the quality of a recording against quality standards and recommend processing actions.
+  risk: low
+  domain: audio
+  profile: schemas/profiles/audio.yaml
+  description: |
+    Loads the quality standards, measures the signal's properties and
+    signal-to-noise ratio, detects noise, clipping and artifacts and compares
+    the result with the thresholds. It recommends a quality disposition and
+    the processing it needs, and keeps the assessment; any processing is a
+    separate decision.
+  success:
+    - Signal-to-noise ratio and quality metrics measured
+    - Noise, clipping and artifacts detected
+    - Recording compared with the quality thresholds and a disposition recommended
+    - Assessment kept and recorded in the audit trail
+  steps:
+    - capability: retrieve
+      purpose: Load the quality standards and reference signals.
+      risk: low
+      mutation: false
+      store_as: standards_out
+      input_bindings:
+        target: ${recording.standard}
+        format: audio_quality_standard
+
+    - capability: observe
+      purpose: Capture the recording's signal properties.
+      risk: low
+      mutation: false
+      store_as: signal_out
+      input_bindings:
+        target: ${recording.uri}
+        aspects: [sample_rate, bit_depth, loudness, noise_floor, dynamic_range]
+
+    - capability: measure
+      purpose: Quantify the signal-to-noise ratio.
+      domain: audio.quality
+      risk: low
+      mutation: false
+      store_as: snr_out
+      input_bindings:
+        target: ${signal_out.observation}
+        metric: signal_to_noise_ratio
+        unit: dB
+
+    - capability: detect
+      purpose: Identify noise, clipping and artifacts.
+      domain: audio.artifact
+      risk: low
+      mutation: false
+      store_as: artifacts_out
+      input_bindings:
+        data: ${signal_out.observation}
+        pattern:
+          type: audio_artifact
+          classes: [noise, clipping, dropout, hum]
+        threshold: 0.80
+
+    - capability: compare
+      purpose: Compare the measurements with the quality thresholds.
+      domain: specification
+      risk: low
+      mutation: false
+      store_as: comparison_out
+      input_bindings:
+        options:
+          - ${snr_out}
+          - "${artifacts_out.matches: array<object>}"
+          - "${standards_out.data: object}"
+        criteria:
+          - signal_to_noise_ratio
+          - artifact_count
+          - loudness_range
+
+    - capability: classify
+      purpose: Recommend a quality disposition.
+      risk: low
+      mutation: false
+      store_as: disposition_out
+      input_bindings:
+        item: ${comparison_out}
+        taxonomy: [acceptable, needs_processing, unusable]
+
+    - capability: ground
+      purpose: Anchor the detected artifacts and the disposition to the measured signal.
+      risk: low
+      mutation: false
+      store_as: grounded_out
+      input_bindings:
+        claim: "${disposition_out.labels[0].label: string}"
+        sources:
+          - ${signal_out}
+          - ${snr_out}
+          - ${artifacts_out}
+          - ${standards_out}
+          - ${comparison_out}
+          - ${disposition_out}
+        required_strength: strong
+
+    - capability: explain
+      purpose: Write the quality assessment report with processing recommendations.
+      risk: low
+      mutation: false
+      store_as: report_out
+      input_bindings:
+        conclusion:
+          disposition: "${disposition_out.labels: array<object>}"
+          comparison: ${comparison_out}
+          grounding: ${grounded_out}
+        audience: audio_engineer
+        depth: detailed
+
+    - capability: checkpoint
+      purpose: Create a checkpoint before the assessment is kept.
+      risk: low
+      mutation: true
+      store_as: checkpoint_out
+      input_bindings:
+        scope: quality_assessment
+        label: "AQA-${recording.recording_id}"
+
+    - capability: persist
+      purpose: Keep the quality assessment and its recommendations.
+      risk: low
+      mutation: true
+      requires_checkpoint: true
+      store_as: result_out
+      input_bindings:
+        data:
+          recording_id: ${recording.recording_id}
+          snr_db: ${snr_out.value}
+          artifacts: "${artifacts_out.matches: array<object>}"
+          disposition: "${disposition_out.labels: array<object>}"
+          grounded: ${grounded_out.grounded}
+          report: ${report_out.explanation}
+        key: "audio-quality/${recording.recording_id}"
+
+    - capability: audit
+      purpose: Record the assessment results.
+      risk: low
+      mutation: true
+      store_as: audit_out
+      input_bindings:
+        event:
+          type: audio_quality_assessment
+          recording_id: ${recording.recording_id}
+          snr_db: ${snr_out.value}
+          artifacts_detected: ${artifacts_out.detected}
+          disposition: "${disposition_out.labels: array<object>}"
+          evidence: "${grounded_out.evidence: array<object>}"
+          checkpoint_id: ${checkpoint_out.checkpoint_id}
+          result_stored: ${result_out.stored}
+
+  inputs:
+    recording:
+      type: object
+      required: true
+      properties:
+        recording_id: {type: string}
+        uri: {type: string}
+        standard: {type: string}
+    profile:
+      type: object
+      ref: schemas/profiles/audio.yaml
