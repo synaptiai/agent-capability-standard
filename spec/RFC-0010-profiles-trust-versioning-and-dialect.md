@@ -320,21 +320,26 @@ affected.
 1. Should Standard 2.0 drop the deprecated profile threshold `critical`, and
    make an unknown top-level profile member an error rather than W604 (this
    version already refuses unknown `checkpoint_policy` keys and unknown
-   members of `risk_thresholds` and `evidence_policy`)?
+   members of `risk_thresholds` and `evidence_policy`)? For Standard 2.0.0 ([decision](../docs/reviews/2026-11-27_rfc-open-questions.md#rfc-0010-profiles-trust-versioning-and-dialect)).
 2. Should a domain profile be able to carry its own grounding `attested`
-   flag (§5.20), which this version leaves at its default?
+   flag (§5.20), which this version leaves at its default? For Standard
+   1.3.0, in a new RFC on evidence and grounding ([decision](../docs/reviews/2026-11-27_rfc-open-questions.md#rfc-0010-profiles-trust-versioning-and-dialect)).
 3. Should the repository's reference catalogs move to a 1.2 header in the
    next release, together with the migrations that the 1.2-only warnings of
-   other workstreams would require?
+   other workstreams would require? The reference catalog declares 1.2.0;
+   the four domain catalogs that declare 1.1.0 are tracked in [#247](https://github.com/synaptiai/agent-capability-standard/issues/247).
 4. The skills write `allowed-tools` comma-separated and name `Git` and `Web`,
    which are not Claude Code tool names; should the plugin's tool lists be
-   corrected, which would change what the skills may run?
+   corrected, which would change what the skills may run? Tracked in
+   [#248](https://github.com/synaptiai/agent-capability-standard/issues/248).
 5. Should the TypeScript package also carry the trust arithmetic and entity
-   ids, which today only the Python package implements?
+   ids, which today only the Python package implements? Tracked in
+   [#249](https://github.com/synaptiai/agent-capability-standard/issues/249).
 6. If a TypeScript safety layer comes to apply profiles without
    WebAssembly, should the package then carry a plain-TypeScript profile
-   loader, held to the same vectors?
+   loader, held to the same vectors? Declined ([decision](../docs/reviews/2026-11-27_rfc-open-questions.md#rfc-0010-profiles-trust-versioning-and-dialect)).
 7. Should a later version define recursive types in the schema dialect
    (`$ref` cycles rendered as Draft 2020-12 `$defs`), and should §5.4 then
    read `nullable` so that a contract and its rendering infer the same
    types (at the cost of W610 on workflows that order on such members)?
+   Declined ([decision](../docs/reviews/2026-11-27_rfc-open-questions.md#rfc-0010-profiles-trust-versioning-and-dialect)).

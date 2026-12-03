@@ -623,39 +623,53 @@ already does.
 
 1. Should a queued action lapse when its run is not resumed within a bound
    (a queue expiry), given that `expires` runs from the resumed request?
+   For Standard 1.3.0, in a new RFC on runs and triggers
+   ([decision](../docs/reviews/2026-11-27_rfc-open-questions.md#rfc-0006-host-protocol-approval-and-runs)).
 2. Should naming the actor on restore become a MUST in the next major
-   version?
+   version? For Standard 2.0.0 ([decision](../docs/reviews/2026-11-27_rfc-open-questions.md#rfc-0006-host-protocol-approval-and-runs)).
 3. Should an identity without `authenticated_by` count for a `human` approver
-   when the workflow sets no `sender_check`?
+   when the workflow sets no `sender_check`? For Standard 2.0.0 ([decision](../docs/reviews/2026-11-27_rfc-open-questions.md#rfc-0006-host-protocol-approval-and-runs)).
 4. Should a resumption refresh the inputs of a nested run it continues, such
    as a checkpoint id the calling workflow passed in? The nested step gets a
    new checkpoint from the host, but its input keeps the old id; today the
    advice is to take the checkpoint inside the workflow that mutates.
+   Declined ([decision](../docs/reviews/2026-11-27_rfc-open-questions.md#rfc-0006-host-protocol-approval-and-runs)).
 5. Should the runtime fixture format express a refused response, so that a
    malformed decision (contradictory approver identities) is pinned by a
-   fixture rather than by unit tests?
+   fixture rather than by unit tests? Tracked in [#244](https://github.com/synaptiai/agent-capability-standard/issues/244).
 
 ### Part B: host protocol, runs and audit records
 
 1. Should a later version add concurrent dispatch (several pending actions
    with a join), and with it `any_complete` and a way to withdraw a running
-   member's action?
+   member's action? Declined ([decision](../docs/reviews/2026-11-27_rfc-open-questions.md#rfc-0006-host-protocol-approval-and-runs)).
 2. Should the default record mode become `actions` in the next major
-   version?
+   version? For Standard 2.0.0 ([decision](../docs/reviews/2026-11-27_rfc-open-questions.md#rfc-0006-host-protocol-approval-and-runs)).
 3. Should `require_record` default to true in the next major version, so an
    audit that did not record fails unless the author says otherwise?
+   For Standard 2.0.0 ([decision](../docs/reviews/2026-11-27_rfc-open-questions.md#rfc-0006-host-protocol-approval-and-runs)).
 4. Should failure modes be able to match an error `reason` (for example, to
    fall back to another domain on `unsupported_domain`)?
+   For Standard 1.3.0, in a new RFC on runs and triggers
+   ([decision](../docs/reviews/2026-11-27_rfc-open-questions.md#rfc-0006-host-protocol-approval-and-runs)).
 5. Should a host conformance class, with fixtures for trigger evaluation and
    the save-and-act order, be defined once a second host binding exists?
+   Tracked in [#245](https://github.com/synaptiai/agent-capability-standard/issues/245).
 6. Should a schedule be able to name its own `every` anchor, or a host its
    policy for missed fire times (no catch-up)?
+   For Standard 1.3.0, in a new RFC on runs and triggers
+   ([decision](../docs/reviews/2026-11-27_rfc-open-questions.md#rfc-0006-host-protocol-approval-and-runs)).
 7. Should the audit-record chain fix one serialisation (RFC 8785) for its
    MAC, so any reader can verify any store's chain with the key?
+   For Standard 1.3.0, in a new RFC on audit records
+   ([decision](../docs/reviews/2026-11-27_rfc-open-questions.md#rfc-0006-host-protocol-approval-and-runs)).
 8. How long must a host remember the `event_id`s that started runs of an
    event trigger? This version says "at most one run per `event_id`" with
    no window; a later version may bound it (for example, by the event's
    `timestamp`) once hosts report what their stores can keep.
+   For Standard 1.3.0, in a new RFC on runs and triggers
+   ([decision](../docs/reviews/2026-11-27_rfc-open-questions.md#rfc-0006-host-protocol-approval-and-runs)).
 9. Should the run record carry the chain heads of the records the host took,
    so an auditor holding only the archive can check it without the run's
-   final state?
+   final state? For Standard 1.3.0, in a new RFC on audit records
+   ([decision](../docs/reviews/2026-11-27_rfc-open-questions.md#rfc-0006-host-protocol-approval-and-runs)).

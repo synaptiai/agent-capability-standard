@@ -342,18 +342,25 @@ a delegate step whose target maxima are unknown.
 ## Open questions
 1. Should a catalog manifest declare the catalogs it depends on, with version
    ranges, and how would a host resolve them (the domain-profile marketplace
-   on the roadmap)?
+   on the roadmap)? Tracked in [#79](https://github.com/synaptiai/agent-capability-standard/issues/79).
 2. Should W621 and W622 become errors in a later MAJOR, and should a host's
    agent manifests be published somewhere a validator can fetch them?
+   The warnings: for Standard 2.0.0. Publishing manifests: not planned; a
+   new RFC can raise it ([decision](../docs/reviews/2026-11-27_rfc-open-questions.md#rfc-0007-delegation-catalogs-and-diagnostics)).
 3. Does `answer_type` need more types (a score on a scale, several choices),
    and should a question carry a JSON Schema for its answer?
+   For Standard 1.3.0, in a new RFC on delegation and inquiry
+   ([decision](../docs/reviews/2026-11-27_rfc-open-questions.md#rfc-0007-delegation-catalogs-and-diagnostics)).
 4. Should a host conformance class (RFC-0006) make cross-run serialisation of
    `rollback` against `mutate` and `persist` a MUST with a stated scope, once
-   runs and their scopes are part of the host protocol?
+   runs and their scopes are part of the host protocol? Tracked in
+   [#245](https://github.com/synaptiai/agent-capability-standard/issues/245).
 5. Should the step `domain` grammar become S303 in Standard 2.0, and should a
-   domain registry accompany the ontology?
+   domain registry accompany the ontology? The grammar: for Standard 2.0.0.
+   The registry: declined ([decision](../docs/reviews/2026-11-27_rfc-open-questions.md#rfc-0007-delegation-catalogs-and-diagnostics)).
 6. Should event triggers gain an `overlap` policy, so that W623 can cover the
-   runs they start?
+   runs they start? For Standard 1.3.0, in a new RFC on runs and triggers
+   ([decision](../docs/reviews/2026-11-27_rfc-open-questions.md#rfc-0007-delegation-catalogs-and-diagnostics)).
 7. (Resolved.) The start operation always takes the header's version or an
    explicit none (§11.5, §5.19.2), and a host that loaded the catalog from a
    file MUST pass it, so a workflow that declares 1.2 only by its header is
@@ -362,3 +369,4 @@ a delegate step whose target maxima are unknown.
    whose identifiers do not start with its name (none of the lines in the
    vectors does), or for a tag that starts with a letter and holds a digit
    (`acme:v1.6` gives `v`, as `vendor:acme-2` gives `acme`)?
+   Declined ([decision](../docs/reviews/2026-11-27_rfc-open-questions.md#rfc-0007-delegation-catalogs-and-diagnostics)).

@@ -251,21 +251,24 @@ destination to its `send` step's `approval.shows`.
 ## Open questions
 
 1. Should a future major release make `restored: false` (and `stored:
-   false`) fail the step, retiring W624?
+   false`) fail the step, retiring W624? For Standard 2.0.0 ([decision](../docs/reviews/2026-11-27_rfc-open-questions.md#rfc-0009-checkpoint-rollback-send-and-memory)).
 2. Should `send` take an author-supplied idempotency key for
    de-duplication across runs (the same invoice never sent twice by two
-   runs)?
+   runs)? For Standard 1.3.0, in a new RFC on checkpoint and send
+   ([decision](../docs/reviews/2026-11-27_rfc-open-questions.md#rfc-0009-checkpoint-rollback-send-and-memory)).
 3. Should a workflow or profile be able to require
    `effective.checkpointed: true` of a delegation, as quorum's
-   `require_read_only` requires `read_only`?
+   `require_read_only` requires `read_only`? For Standard 1.3.0, in a new RFC on delegation and inquiry
+   ([decision](../docs/reviews/2026-11-27_rfc-open-questions.md#rfc-0009-checkpoint-rollback-send-and-memory)).
 4. Should memory gain a delete operation, or is expiry with retention
-   enough?
+   enough? For Standard 1.3.0, in the RFC on retention ([#173](https://github.com/synaptiai/agent-capability-standard/issues/173)).
 5. Should destination patterns gain URL-aware matching (scheme and host
    normalisation, ports, internationalised names)? The 1.2 forms are
    deliberately ASCII and fail closed: an internationalised host must be
    written in its ASCII (punycode) form, and an address whose local part
    uses characters outside letters, digits, `.`, `-`, `_` and `+` needs an
-   exact pattern.
+   exact pattern. Declined ([decision](../docs/reviews/2026-11-27_rfc-open-questions.md#rfc-0009-checkpoint-rollback-send-and-memory)).
 6. Should the Standard say how a version-control checkpoint is kept for its
    retention (a ref the host pins outside the agent's commands), or is the
-   tool's own pruning, reported as `expires_at` when known, enough?
+   tool's own pruning, reported as `expires_at` when known, enough? For
+   Standard 1.3.0, in the RFC on retention ([#173](https://github.com/synaptiai/agent-capability-standard/issues/173)), after [#166](https://github.com/synaptiai/agent-capability-standard/issues/166).
