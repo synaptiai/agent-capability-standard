@@ -1012,6 +1012,42 @@ What the hook cannot see, so cannot detect:
 - credential files other than those listed above (registry tokens, cloud
   credentials): deny them too, with `denyRead`.
 
+Until Claude Code gives hooks the effective sandbox configuration, managed
+settings are the setup that narrows the sources the hook cannot see. Put
+the setup's settings in a `managed-settings.json` file (in
+`/Library/Application Support/ClaudeCode/` on macOS, `/etc/claude-code/` on
+Linux), which the hook reads; a managed preferences profile or
+server-managed settings make the sandbox unverified (above). Claude Code's
+settings and sandboxing documentation, read on 2026-12-03 and not tested
+here, says what that does:
+
+- a managed value wins over user, project and local settings and
+  `--settings`, so no other source turns `enabled`, `failIfUnavailable` or
+  `strictAllowlist` off or `allowUnsandboxedCommands` on;
+- with `allowUnsandboxedCommands: false` in managed settings the sandbox is
+  admin-required (Claude Code 2.1.285 or later), and Claude Code ignores a
+  repository's `excludedCommands`, `allowWrite` and network entries;
+- `--setting-sources` selects among the user, project and local sources;
+  the CLI reference names no way to leave managed settings out;
+- the setup's output does not carry the locks an administrator adds:
+  `network.allowManagedDomainsOnly` and
+  `filesystem.allowManagedReadPathsOnly` set to `true`, so that only
+  managed allowed domains, proxy ports and read paths count, and
+  `enableWeakerNestedSandbox`, `enableWeakerNetworkIsolation`,
+  `network.allowAllUnixSockets`, `network.allowLocalBinding`,
+  `allowAppleEvents` and `allowNestedUserNamespaces` set to `false`, which
+  a `--settings` file or the user's settings can otherwise turn on;
+- even then, a `--settings` file and the user's settings can still add
+  entries to the lists no managed setting locks, among them
+  `excludedCommands`, `filesystem.allowWrite`, `network.allowUnixSockets`
+  and `network.allowMachLookup`: lists merge across sources. The hook
+  reads the user's file, but not a `--settings` file, so the reproduction
+  in [The boundary tests](#the-boundary-tests) (`excludedCommands` given
+  with `--settings`) is not ruled out by managed settings.
+
+So the hooks still do not verify the effective configuration as §5.18.3
+requires, and they do not claim class SL.
+
 ## Remote writes
 
 Under the strict sandbox ([The strict sandbox](#the-strict-sandbox)), the
@@ -1599,7 +1635,9 @@ of higher precedence, in `bypassPermissions` mode:
 | a command-line `--settings` file's `excludedCommands: ["touch *"]` | **got through** |
 
 The four that get through are expected failures in the suite: only managed
-settings rank above a project's or a command-line settings file. The
+settings rank above a project's or a command-line settings file, and even
+they do not stop a command-line file from adding an excluded command
+([The strict sandbox](#the-strict-sandbox)). The
 setup denies the agent writes to the project's settings files, so a
 sandboxed command cannot add such a file; a repository that already holds
 one is the hooks' concern.
@@ -2119,8 +2157,12 @@ gives the reasons. Tracked items are in
   ([Keeping the Agent from the Records](#keeping-the-agent-from-the-records));
   accepted otherwise.
 - **Settings given when Claude Code starts, and the sources it applied,**
-  are not visible to a hook. Tracked: a host feature request. Accepted
-  until then.
+  are not visible to a hook. Tracked: a host feature request, not yet
+  filed ([RFC-0011](../spec/RFC-0011-shell-like-tools-and-os-boundary.md),
+  open question 3). Until then, managed settings narrow these sources but
+  do not stop a `--settings` file from adding an excluded command, a
+  writable path or another entry to a list no managed setting locks.
+  Accepted until then.
 - **Claude Code started in the home directory** reads
   `~/.claude/settings.json` as the project's settings too. Accepted: there
   the layer's settings belong in managed settings or the environment

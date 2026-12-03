@@ -595,7 +595,13 @@ its shell-like tools the worst case and takes checkpoints by another route.
    sandbox (native Windows, a host that cannot start one), every shell call
    gets the worst case. Should the Standard name containers or virtual
    machines as the expected boundary there, or leave the mechanism to the
-   statement? Open: #216.
+   statement? **Resolved** by the maintainer on 2026-12-03 (#216): the
+   Standard names no mechanism. A layer on a host without an
+   operating-system sandbox that declares a boundary of another kind (a
+   container, a virtual machine, a separate account) states in its
+   conformance statement how it verifies, for each call, the four
+   properties of §5.18.3. A layer that verifies none of them gives every
+   call of the tool its worst case.
 3. **Configuration a layer cannot see.** The plugin's hooks cannot read
    settings given when Claude Code starts, and hooks get no environment
    variable that says the sandbox is on. Under decision 3 the hooks then
@@ -603,16 +609,31 @@ its shell-like tools the worst case and takes checkpoints by another route.
    command-line `--settings` file's `excludedCommands` let a command run
    outside the sandbox under the setup's user settings. Is a host mechanism
    that reports the effective sandbox to the layer needed, or should such a
-   source be ruled out by the layer's setup? Open: #217. The Python adapter
-   does not have this gap: it supplies the `--settings` value itself and
-   reads the other sources the CLI loads.
+   source be ruled out by the layer's setup? **Decided** by the maintainer
+   on 2026-12-03 (#217), with the host request still to be filed: ask
+   Claude Code to give hooks the effective sandbox configuration (an
+   environment variable or a hook input field), including settings given
+   with `--settings` and the sources `--setting-sources` leaves out, and
+   whether the sandbox is on for the call. Until Claude Code does, the
+   plugin documents managed settings as the setup for its sandbox, and its
+   hooks do not claim class SL. Managed settings do not close the gap
+   alone: Claude Code's sandboxing documentation (read on 2026-12-03)
+   says a `--settings` file and the user's settings can still add
+   entries to lists that no managed setting locks, `excludedCommands` and
+   `filesystem.allowWrite` among them. The Python adapter does not have this gap: it
+   supplies the `--settings` value itself and reads the other sources the
+   CLI loads.
 4. **The plugin's checkpoint route.** The plugin takes checkpoints only
    through Bash's `git stash create`, which is a classified shell call. It
    relaxes that call only under the strict sandbox it verifies (#180);
    without it, no checkpoint can be taken and every gated call is refused
    with F501. Should the plugin serve a checkpoint tool, or count the host's
    own checkpoints, so that a session without the sandbox can still take
-   one? Open: #218.
+   one? **Decided** by the maintainer on 2026-12-03 (#218): the plugin's
+   MCP server gains a typed checkpoint tool that runs `git stash create`
+   itself and records the checkpoint, so that a session without the strict
+   sandbox can take checkpoints. It is built after plugin 3.0.0, in a minor
+   release.
 5. **Linux and other permission modes.** **Partly answered.** The sandbox
    runtime that Claude Code uses on Linux (srt 0.0.82, bubblewrap) refused
    every write, credential and network route of the boundary tests, in
