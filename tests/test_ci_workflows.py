@@ -20,7 +20,9 @@ cancelled.
 from __future__ import annotations
 
 import ast
+import os
 import re
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any
@@ -127,6 +129,85 @@ def test_pypi_publish_waits_for_the_wheels_and_the_release() -> None:
     probe = "\n".join(str(s.get("run", "")) for s in steps(jobs["pypi-version"]))
     assert "https://pypi.org/pypi/grounded-agency/$VERSION/json" in probe
     assert "404)" in probe and "200)" in probe
+
+
+def probe_pypi(tmp_path: Path, status: str) -> tuple[int, str, str, str]:
+    """Run release.yml's pypi-version steps as the runner does (bash -e -o
+    pipefail), with a curl that answers ``status`` for any URL. Returns the
+    exit status, the URL asked for, the step outputs and the job summary."""
+    job = RELEASE["jobs"]["pypi-version"]
+    script = "\n".join(str(s["run"]) for s in steps(job) if "run" in s)
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    curl = bin_dir / "curl"
+    curl.write_text(
+        "#!/usr/bin/env bash\n"
+        'for a in "$@"; do case "$a" in https://*) echo "$a" > "$ASKED" ;; esac; done\n'
+        'printf %s "$FAKE_STATUS"\n'
+    )
+    curl.chmod(0o755)
+    outputs, summary, asked = (
+        tmp_path / "outputs",
+        tmp_path / "summary",
+        tmp_path / "asked",
+    )
+    for f in (outputs, summary, asked):
+        f.write_text("")
+    env = {
+        **os.environ,
+        "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+        "VERSION": "0.2.0",
+        "FAKE_STATUS": status,
+        "ASKED": str(asked),
+        "GITHUB_OUTPUT": str(outputs),
+        "GITHUB_STEP_SUMMARY": str(summary),
+    }
+    result = subprocess.run(
+        ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", script],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    return (
+        result.returncode,
+        asked.read_text().strip(),
+        outputs.read_text(),
+        summary.read_text(),
+    )
+
+
+def test_a_version_not_on_pypi_is_published(tmp_path: Path) -> None:
+    code, asked, outputs, summary = probe_pypi(tmp_path, "404")
+    assert code == 0
+    assert asked == "https://pypi.org/pypi/grounded-agency/0.2.0/json"
+    assert "publish=true" in outputs.splitlines()
+    assert summary == ""
+
+
+def test_a_version_already_on_pypi_is_not_republished(tmp_path: Path) -> None:
+    """The maintainer's decision: a plugin release that keeps the package
+    version publishes its Release, uploads nothing to PyPI, does not fail,
+    and says so in the job summary."""
+    code, _, outputs, summary = probe_pypi(tmp_path, "200")
+    assert code == 0
+    assert "publish=false" in outputs.splitlines()
+    assert "grounded-agency 0.2.0" in summary
+    assert "not republished" in summary
+
+
+def test_any_other_pypi_answer_fails(tmp_path: Path) -> None:
+    for status in ("500", "403", "000"):
+        code, _, outputs, _ = probe_pypi(tmp_path / status, status)
+        assert code != 0, status
+        assert "publish=true" not in outputs.splitlines(), status
+
+
+def test_the_upload_runs_only_when_the_version_is_new() -> None:
+    jobs = RELEASE["jobs"]
+    assert jobs["pypi-version"]["outputs"]["publish"].startswith("${{ steps.")
+    assert jobs["publish-pypi"]["if"] == "needs.pypi-version.outputs.publish == 'true'"
 
 
 def test_publish_runs_only_from_main_or_a_pushed_tag() -> None:

@@ -3072,9 +3072,10 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   fails on any difference). `get_default_schema_root()` names that
   directory's parent, the root the ontology's `$ref`s resolve against.
   `release.yml` builds and tests them before it creates a Release, attaches
-  them to it, and publishes them to PyPI by trusted publishing; it refuses a
-  package version that is already on PyPI, or whose `pyproject.toml` and
-  `__version__` differ. The package is not on PyPI yet: its first release
+  them to it, and publishes them to PyPI by trusted publishing. It refuses a
+  package whose `pyproject.toml` version and `__version__` differ; a release
+  that keeps a version already on PyPI uploads nothing and says so in its
+  job summary, and a pre-release tag publishes nothing to PyPI. The package is not on PyPI yet: its first release
   there is 0.2.0, with plugin 3.0.0.
 
 ### Changed

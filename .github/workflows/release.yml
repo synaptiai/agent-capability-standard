@@ -9,10 +9,14 @@ name: Release
 # 2. wheels: wheels.yml builds the wheels and the sdist and tests each one.
 # 3. release: the Release, with the wheels and the sdist attached. A tag with
 #    a pre-release suffix (v2.0.0-rc.1) is published as a pre-release.
-# 4. pypi-version: refuses a package version that is already on PyPI.
+# 4. pypi-version: asks PyPI for the package version. Already there (a
+#    plugin release that keeps the package version): nothing is uploaded,
+#    the run does not fail, and the job summary says the package was not
+#    republished. Any answer but 200 or 404 fails.
 # 5. publish-pypi: uploads the wheels and the sdist to PyPI by trusted
-#    publishing (environment `pypi`), with build provenance attestations.
-#    Not for a pre-release tag. It is a job of its own, so a failed upload
+#    publishing (environment `pypi`), with build provenance attestations,
+#    when the version is not on PyPI. Not for a pre-release tag (the
+#    maintainer's decision). It is a job of its own, so a failed upload
 #    can be re-run alone; files already uploaded are skipped.
 # Nothing is published, and no tag is created, unless the checks and every
 # wheel test pass.
@@ -137,28 +141,45 @@ jobs:
           gh release create "$TAG" --verify-tag --title "$TAG" --notes-file notes.md "${flags[@]}" dist/*
 
   pypi-version:
-    name: Check the package version is not on PyPI
+    name: Check whether the package version is on PyPI
     needs: check
     if: needs.check.outputs.prerelease == 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    outputs:
+      publish: ${{ steps.probe.outputs.publish }}
     env:
       VERSION: ${{ needs.check.outputs.version }}
     steps:
-      # 404: not on PyPI. 200: already published, and PyPI never takes the
-      # same version twice. Anything else is a failure to find out.
+      # 404: not on PyPI, so publish-pypi uploads it. 200: already on PyPI
+      # (a plugin release that keeps the package version): nothing is
+      # uploaded, PyPI never takes the same version twice, and the run does
+      # not fail. Anything else is a failure to find out, and fails.
       - name: Ask PyPI for grounded-agency at this version
+        id: probe
         run: |
           status=$(curl -sS -o /dev/null -w '%{http_code}' "https://pypi.org/pypi/grounded-agency/$VERSION/json")
           case "$status" in
-            404) echo "grounded-agency $VERSION is not on PyPI" ;;
-            200) echo "grounded-agency $VERSION is already on PyPI; raise the package version" >&2; exit 1 ;;
-            *) echo "PyPI answered HTTP $status for grounded-agency $VERSION" >&2; exit 1 ;;
+            404)
+              echo "grounded-agency $VERSION is not on PyPI"
+              echo "publish=true" >> "$GITHUB_OUTPUT"
+              ;;
+            200)
+              note="grounded-agency $VERSION is already on PyPI, so the Python package was not republished: this release keeps its version."
+              echo "$note"
+              echo "publish=false" >> "$GITHUB_OUTPUT"
+              printf '### PyPI\n\n%s\n' "$note" >> "$GITHUB_STEP_SUMMARY"
+              ;;
+            *)
+              echo "PyPI answered HTTP $status for grounded-agency $VERSION" >&2
+              exit 1
+              ;;
           esac
 
   publish-pypi:
     name: Publish to PyPI
     needs: [check, release, pypi-version]
+    if: needs.pypi-version.outputs.publish == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: pypi
@@ -194,8 +215,8 @@ jobs:
           subject-path: dist/*
 
       # skip-existing: a re-run of this job after an upload that stopped
-      # part way uploads the rest. pypi-version has refused a version
-      # published by an earlier release.
+      # part way uploads the rest. A version an earlier release published
+      # never gets here (pypi-version).
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # release/v1
         with:
           packages-dir: dist

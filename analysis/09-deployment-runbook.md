@@ -359,7 +359,7 @@ Pushing a `v*` tag runs `.github/workflows/release.yml`. It refuses a tag that d
 
 ### Step 12: Publish to PyPI
 
-The release workflow publishes `grounded-agency` to PyPI by trusted publishing, from its job `publish-pypi` in the GitHub environment `pypi`; no API token is used. It refuses a package version that is already on PyPI, and publishes nothing for a pre-release tag. A failed upload is re-run alone (re-run that job); files already uploaded are skipped. The one-time setup (the environment, and PyPI's pending trusted publisher) is in CLAUDE.md, under Releasing.
+The release workflow publishes `grounded-agency` to PyPI by trusted publishing, from its job `publish-pypi` in the GitHub environment `pypi`; no API token is used. A release that keeps a package version already on PyPI uploads nothing and says so in its job summary; a pre-release tag publishes nothing to PyPI. A failed upload is re-run alone (re-run that job); files already uploaded are skipped. The one-time setup (the environment, and PyPI's pending trusted publisher) is in CLAUDE.md, under Releasing.
 
 ```bash
 # Verify installation from PyPI
