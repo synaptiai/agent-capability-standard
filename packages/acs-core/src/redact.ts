@@ -160,15 +160,42 @@ const NAMES =
   '|account[_-]?key|signing[_-]?key|encryption[_-]?key|hmac[_-]?key|master[_-]?key|credential';
 const WS = '[ \\t\\n\\r\\f\\v]';
 const NOT_WS = ' \\t\\n\\r\\f\\v';
-/** One character (code point) of a class: a unit that is not a surrogate, or a surrogate pair. */
-const char = (excluded: string): string => `(?:[^${excluded}\\uD800-\\uDFFF]|[\\uD800-\\uDBFF][\\uDC00-\\uDFFF])`;
+/**
+ * One character (code point) of a class: a unit that is not a surrogate, a
+ * surrogate pair, or a lone surrogate (a unit no pair holds, so a pair is
+ * never read as two), which Python reads as one code point too, so a value
+ * holding one is read whole.
+ */
+const char = (excluded: string): string =>
+  `(?:[^${excluded}\\uD800-\\uDFFF]|[\\uD800-\\uDBFF][\\uDC00-\\uDFFF]` +
+  `|[\\uD800-\\uDBFF](?![\\uDC00-\\uDFFF])|(?<![\\uD800-\\uDBFF])[\\uDC00-\\uDFFF])`;
+
+/**
+ * The JSON escapes (`\u00XX`, hexadecimal in either case) of the ASCII
+ * characters outside `chars` (a character class's contents), as one
+ * alternation of their last two characters.
+ */
+const escapeCodes = (chars: string): string => {
+  const inside = new RegExp(`^[${chars}]$`);
+  const codes: string[] = [];
+  for (let code = 0; code < 0x80; code++) {
+    if (inside.test(String.fromCharCode(code))) continue;
+    const hex = code.toString(16).padStart(2, '0');
+    codes.push([...hex].map((c) => (/[a-f]/.test(c) ? `[${c}${c.toUpperCase()}]` : c)).join(''));
+  }
+  return codes.join('|');
+};
 
 /**
  * Where a word may start: after a character outside `chars` (a character
- * class's contents), or after a quote's JSON escape (`\u0022sk-...`), whose
- * last character is a digit.
+ * class's contents), or after the JSON escape of one, whose last character
+ * is a letter or a digit: `\u0022` (a quote), `\u003d` (`=`, as Gson writes
+ * it), `\u0026` (`&`), or a two-character escape (`\n`, `\r`, `\t`, `\b`,
+ * `\f`: a header after an escaped line break). The escape of a letter or a
+ * digit starts no word, as the letter or digit itself does not.
  */
-const after = (chars: string): string => `(?:(?<![${chars}])|(?<=\\\\u00(?:22|27)))`;
+const after = (chars: string): string =>
+  `(?:(?<![${chars}])|(?<=\\\\u00(?:${escapeCodes(chars)}))|(?<=\\\\[nrtbf]))`;
 
 /**
  * A URL's scheme: a run of scheme characters that holds a letter, read from
@@ -993,7 +1020,7 @@ const COOKIE_TOKEN = /^[A-Za-z0-9._~+/=%-]{8,}$/;
 // (`&`, `<`, `>`, `=`, `+` and the quotes as `\u00XX`), and PHP's `\/`. The
 // refusal rule reads a text with them decoded, a quote as an escaped quote
 // (it stays a quote inside a JSON string).
-const ESCAPED = /\\u00(?:22|27|26|2[bB]|3[cCdDeE])|\\\//g;
+const ESCAPED = /\\u00(?:22|27|26|2[bB]|3[cCdDeE])|\\[/nrt]/g;
 const UNESCAPED: { readonly [code: string]: string } = {
   '22': '\\"',
   '27': "\\'",
@@ -1004,10 +1031,16 @@ const UNESCAPED: { readonly [code: string]: string } = {
   '3e': '>',
 };
 
-/** `text` with the JSON escapes of {@link ESCAPED} decoded, in one pass (hooks/secret_scan.sh decodes the same ones). */
+/**
+ * `text` with the JSON escapes of {@link ESCAPED} decoded, in one pass
+ * (hooks/secret_scan.sh decodes the same ones): `\/` as `/`, and an escaped
+ * line break or tab (`\n`, `\r`, `\t`) as a blank, as a line break is read.
+ */
 function decoded(text: string): string {
   if (!text.includes('\\')) return text;
-  return text.replace(ESCAPED, (m) => (m === '\\/' ? '/' : (UNESCAPED[m.slice(4).toLowerCase()] ?? m)));
+  return text.replace(ESCAPED, (m) =>
+    m === '\\/' ? '/' : m.length === 2 ? ' ' : (UNESCAPED[m.slice(4).toLowerCase()] ?? m),
+  );
 }
 
 const lettersAndDigits = (v: string): boolean => /[0-9]/.test(v) && /[A-Za-z]/.test(v);

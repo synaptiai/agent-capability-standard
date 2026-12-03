@@ -71,6 +71,31 @@ describe('redactor', () => {
   });
 });
 
+// A value holding a lone surrogate (a UTF-16 unit no pair holds) is read
+// whole, as Python reads it as one code point (security round 9 #9). These
+// cases are not in redact.json: a JSON loader that turns the file into a
+// module (Vite's) refuses a lone surrogate's escape. tests/test_redaction.py
+// holds the same cases.
+const LONE_SURROGATES: ReadonlyArray<readonly [string, string]> = [
+  ['{"password": "Zq8\ud800xW3vK9pL2"}', '{"password": "[REDACTED]"}'],
+  ['"password": "correct horse\ud800 battery staple"', '"password": "[REDACTED]"'],
+  ['curl -u alice:Zq8\ud800xW3vK9pL2', 'curl -u alice:[REDACTED]'],
+  ['Cookie: sid=Zq8x\ud800W3vK9pL2', 'Cookie: [REDACTED]'],
+  ['Authorization: Bearer Zq8\udc00xW3vK9pL2', 'Authorization: Bearer [REDACTED]'],
+  ['machine h login a password Zq8\udc00xW3vK9pL2', 'machine h login a password [REDACTED]'],
+  ['--api-key Zq8\udc00xW3vK9pL2', '--api-key [REDACTED]'],
+];
+
+describe('a lone surrogate inside a value (security round 9 #9)', () => {
+  it.each(LONE_SURROGATES.map(([input, output], i) => [i, input, output] as const))(
+    'case %i is redacted whole',
+    (_i, input, output) => {
+      expect(redactText(input)).toBe(output);
+      expect(redactJson({ text: input })).toEqual({ value: { text: output }, pointers: ['/text'] });
+    },
+  );
+});
+
 describe('registered values in the forms text carries them (security round 1, batch 8)', () => {
   // The forms of a registered value, in order: tests/test_redaction.py pins
   // the same list for the Python redactor's encoded_forms.

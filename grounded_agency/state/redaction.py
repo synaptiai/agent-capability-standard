@@ -230,11 +230,34 @@ _WS = r"[ \t\n\r\f\v]"
 _NOT_WS = r" \t\n\r\f\v"
 
 
+def _escape_codes(chars: str) -> str:
+    """The JSON escapes (``\\u00XX``, hexadecimal in either case) of the
+    ASCII characters outside ``chars`` (a character class's contents), as
+    one alternation of their last two characters."""
+    inside = re.compile(rf"[{chars}]", re.ASCII)
+    codes = []
+    for code in range(0x80):
+        if inside.fullmatch(chr(code)) is None:
+            codes.append(
+                "".join(
+                    f"[{c}{c.upper()}]" if c.isalpha() else c for c in f"{code:02x}"
+                )
+            )
+    return "|".join(codes)
+
+
 def _after(chars: str) -> str:
     """Where a word may start: after a character outside ``chars`` (a
-    character class's contents), or after a quote's JSON escape
-    (``\\u0022sk-...``), whose last character is a digit."""
-    return rf"(?:(?<![{chars}])|(?<=\\u00(?:22|27)))"
+    character class's contents), or after the JSON escape of one, whose last
+    character is a letter or a digit: ``\\u0022`` (a quote), ``\\u003d``
+    (``=``, as Gson writes it), ``\\u0026`` (``&``), or a two-character escape
+    (``\\n``, ``\\r``, ``\\t``, ``\\b``, ``\\f``: a header after an escaped
+    line break). The escape of a letter or a digit starts no word, as the
+    letter or digit itself does not."""
+    return (
+        rf"(?:(?<![{chars}])|(?<=\\u00(?:{_escape_codes(chars)}))"
+        r"|(?<=\\[nrtbf]))"
+    )
 
 
 # A URL's scheme: a run of scheme characters that holds a letter, read from
@@ -740,7 +763,7 @@ _COOKIE_TOKEN = re.compile(r"[A-Za-z0-9._~+/=%-]{8,}", re.ASCII)
 # (`&`, `<`, `>`, `=`, `+` and the quotes as `\\u00XX`), and PHP's `\\/`.
 # The refusal rule reads a text with them decoded, a quote as an escaped
 # quote (it stays a quote inside a JSON string).
-_ESCAPED = re.compile(r"\\u00(?:22|27|26|2[bB]|3[cCdDeE])|\\/", re.ASCII)
+_ESCAPED = re.compile(r"\\u00(?:22|27|26|2[bB]|3[cCdDeE])|\\[/nrt]", re.ASCII)
 _UNESCAPED = {
     "22": '\\"',
     "27": "\\'",
@@ -754,11 +777,19 @@ _UNESCAPED = {
 
 def _decoded(text: str) -> str:
     """``text`` with the JSON escapes of :data:`_ESCAPED` decoded, in one
-    pass (hooks/secret_scan.sh decodes the same ones)."""
+    pass (hooks/secret_scan.sh decodes the same ones): ``\\/`` as ``/``,
+    and an escaped line break or tab (``\\n``, ``\\r``, ``\\t``) as a blank,
+    as a line break is read."""
     if "\\" not in text:
         return text
     return _ESCAPED.sub(
-        lambda m: "/" if m.group(0) == "\\/" else _UNESCAPED[m.group(0)[4:].lower()],
+        lambda m: (
+            "/"
+            if m.group(0) == "\\/"
+            else " "
+            if len(m.group(0)) == 2
+            else _UNESCAPED[m.group(0)[4:].lower()]
+        ),
         text,
     )
 
