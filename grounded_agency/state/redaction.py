@@ -120,8 +120,10 @@ inside another secret member. In a list (a command's arguments), a string
 that follows an option named for a credential (``--password``,
 ``--api-key``, ``--db-token``: the option rules' credential options, in any
 case) is a secret member's value too (``["mysql", "--password",
-"<secret>"]``); the values of the user and cookie options are read by the
-text rules.
+"<secret>"]``); the value of a user or cookie option (``-u``, ``--user``,
+``--proxy-user``, ``-b``, ``--cookie``) is read by the text rules together
+with the option, as ``<option> <value>`` (``["curl", "-u",
+"alice:<secret>"]`` keeps ``alice:[REDACTED]``).
 A secret member's value is redacted whole when it is a string of 4 or more
 characters or a number, and when it is a list or an object, each such
 string and number in it is (a header's list of values, a ``{"value": ...}``
@@ -147,7 +149,9 @@ or more characters; the longer prefixes anywhere, glued after a letter or
 digit too, and ``sk-`` only where a token starts, since its two letters end
 words such as ``task`` and ``risk``), a signed URL's signature as above,
 the password of a URL's userinfo unless it is a
-placeholder (``password``, ``<password>``, ``${DB_PASSWORD}``, ``****``),
+placeholder, read as a whole shape (``${NAME}``, ``$NAME`` in upper case
+letters, digits and underscores, ``<...>``, a template in double braces, a
+run of ``*``, ``[REDACTED]``, or a word such as ``password``),
 an ``Authorization`` or ``Proxy-Authorization`` header's value of 8 or more
 token characters mixing letters and digits, with no scheme or after any
 scheme (``ApiKey``, ``SSWS``, ...; in a header line, or given as a pair or
@@ -687,10 +691,19 @@ _URL_PASSWORD = re.compile(
     rf"{_SCHEME}:(?:\\*/){{2}}[^{_NOT_WS}/:@]*:(?P<value>[^{_NOT_WS}/@]+)@",
     re.ASCII,
 )
-# ... unless it is a placeholder (``password``, ``<password>``, ``${PW}``,
-# ``****``).
+# ... unless it is a placeholder, read as a whole shape (the maintainer's
+# decision of 3 December 2026): ``${NAME}``, ``$NAME`` with NAME in upper
+# case letters, digits and underscores (``$DB_PASSWORD``), ``<...>``,
+# ``{{...}}``, a run of ``*``, ``[REDACTED]``, or one of the words
+# ``password``, ``passwd``, ``pwd``, ``pass``, ``secret``, ``token`` (any
+# letter case). A value that only starts like one (``$Kd93...``,
+# ``$lower_case``, ``*Kd93...``) is not one. hooks/secret_member.jq
+# (acs_placeholder), hooks/secret_scan.sh and redact.ts read the same.
 _PLACEHOLDER = re.compile(
-    r"[$<{*\[].*|password|passwd|pwd|pass|secret|token", re.ASCII | re.IGNORECASE
+    r"\$\{[A-Za-z_][A-Za-z0-9_]*\}|\$[A-Z_][A-Z0-9_]*|<[^<>\r\n]+>"
+    r"|\{\{[^\r\n]*\}\}|\*+|\[REDACTED\]"
+    r"|(?i:password|passwd|pwd|pass|secret|token)",
+    re.ASCII,
 )
 # An Authorization or Proxy-Authorization header's value, with no scheme or
 # after one of the five: 8 or more token characters with letters and
@@ -1327,6 +1340,23 @@ class Redactor:
             out["metadata"] = kept
         return out, pointers
 
+    def _flag_value(
+        self, flag: str, value: str, pointer: str, pointers: list[str]
+    ) -> str:
+        """A list's string after a flag of the option rules (:func:`_list_flag`:
+        ``-u``, ``-b``, ``--password``, ...), redacted as the text
+        ``<flag> <value>`` is, as the refusal rule reads it
+        (``["curl", "-u", "alice:<secret>"]`` keeps ``alice:[REDACTED]``;
+        the maintainer's decision of 3 December 2026), and then on its
+        own."""
+        prefix = f"{flag} "
+        joined, _ = self.redact_text(prefix + value)
+        text = joined[len(prefix) :] if joined.startswith(prefix) else value
+        text, _ = self.redact_text(text)
+        if text != value:
+            pointers.append(pointer)
+        return text
+
     def _walk(
         self, value: Any, pointer: str, pointers: list[str], secret: bool = False
     ) -> Any:
@@ -1371,6 +1401,8 @@ class Redactor:
                 if item_secret and _secret_scalar(v):
                     items.append(MARKER)
                     pointers.append(here)
+                elif isinstance(v, str) and i > 0 and _list_flag(value[i - 1]):
+                    items.append(self._flag_value(value[i - 1], v, here, pointers))
                 else:
                     items.append(self._walk(v, here, pointers, item_secret))
             return items

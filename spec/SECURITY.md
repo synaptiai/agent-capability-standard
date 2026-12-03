@@ -203,7 +203,13 @@ The reference implementations enforce this by code:
 - The adapter and the binding refuse a `persist` or `audit` call whose data
   holds a credential-shaped value, or a value in a member named for a
   credential (`password`, `Authorization`, ...) that redaction would replace
-  and that is not a placeholder (F504, §5.18.10). A header given as a
+  and that is not a placeholder (F504, §5.18.10). A placeholder is read
+  as a whole shape: `${NAME}`, `$NAME` with NAME in upper case letters,
+  digits and underscores (`$DB_PASSWORD`), `<...>`, a template in double
+  braces, a run of `*`, `[REDACTED]`, or one of the words `password`,
+  `passwd`, `pwd`, `pass`, `secret` and `token` in any letter case; a
+  value that only starts like one (`$Kd93...`, `$lower_case`, `*Kd93...`)
+  is refused (security round 9). A header given as a
   name/value pair (`{"name": "Authorization", "value": ...}`, a HAR) or a
   `[name, value]` tuple is read as such a member, in data and in text.
   Data is read one string at a time: each string value and each member
@@ -214,9 +220,10 @@ The reference implementations enforce this by code:
   that is one of the command-line flags the text rules read (`-u`, `-U`,
   `--user`, `--proxy-user`, `-b`, `--cookie`, and an option named for a
   credential such as `--password` or `--api-key`) is read by the refusal
-  rule together with the string after it, as one text (`["curl", "-u",
-  "alice:<secret>"]` reads `-u alice:<secret>`), as the command's text
-  would be read; no other two items are read together. And the string
+  rule and by redaction together with the string after it, as one text
+  (`["curl", "-u", "alice:<secret>"]` reads `-u alice:<secret>` and keeps
+  `alice:[REDACTED]`), as the command's text would be read; no other two
+  items are read together. And the string
   after an option named for a credential (`--password`, `--passphrase`,
   `--api-key`, `--token`, `--secret`, in any letter case) is a secret
   member's value: redacted and refused when it has 4 or more characters
@@ -569,7 +576,13 @@ destination it chose.
   destination they cannot read, a call of an unbound tool, a shell command
   whose classification includes `send` (one the classifier does not
   recognise among them, since its worst case is `send`, §5.18.3), and (a
-  layer that does not see nested calls) a composite that invokes a send. Its
+  layer that does not see nested calls) a composite that invokes a send.
+  The SDK adapter also checks the URL of a Claude Code `WebFetch` call, a
+  read from a host the model names whose URL carries what the model put in
+  it, against the policies in force, as a send's destination, and refuses
+  one they do not allow (F504; it stays a read, with no checkpoint or
+  approval). The Standard Agents binding has no built-in fetch tool: a
+  host's own fetch tool is bound by its record. Its
   suffix form names host
   or address suffixes only (`https://evil.net/?.example.com` does not end in
   `*.example.com` in its sense), and a prefix that starts an authority must

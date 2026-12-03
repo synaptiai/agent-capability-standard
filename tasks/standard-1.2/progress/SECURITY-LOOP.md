@@ -8325,8 +8325,10 @@ The group has not converged: this round confirmed six new medium defects.
 
 Each defect was reproduced again on the fix branch before any change
 (main was still a09b5db0), with copies of the verifiers' probes, under
-`timeout`, in scratch repositories since removed. Eight are fixed; three
-(#3, #10, #11) need a maintainer decision and are unchanged.
+`timeout`, in scratch repositories since removed. All eleven are fixed:
+eight in a first pass, and #3, #10 and #11 after the maintainer decided
+them on 3 December 2026 (each reproduced again on the pull request's head
+before the change).
 
 ### 1. A tracked checkpoint marker in a `.claude` git refuses authorised a gated call (medium)
 
@@ -8387,11 +8389,11 @@ is `mutate`).
   refused in `bypassPermissions` while the one in `main` passes; a
   checkpoint with no git directory). All 3 fail on a09b5db0's code.
 
-### 3. WebFetch reaches any host while a destination policy is in force (medium; needs a decision)
+### 3. WebFetch reached any host while a destination policy was in force (medium)
 
 The mapper maps `WebFetch` to `retrieve` with no destination, and
-`_destination_refusal` checks only `send` calls, so under a destination
-policy a WebFetch to any URL, its query string included, gets no
+`_destination_refusal` checked only `send` calls, so under a destination
+policy a WebFetch to any URL, its query string included, got no
 destination check, checkpoint or approval, while the same policy refuses
 every network host to Bash.
 
@@ -8399,12 +8401,30 @@ every network host to Bash.
   an MCP send to `https://evil.example.net/collect?d=...` was refused F504
   and `curl` too; WebFetch to the same URL passed in `default` and
   `bypassPermissions`, and the permission callback allowed it.
-- Not fixed. The Standard does not settle it: §4.4.2 applies destination
-  policies to `send` calls, and §5.18.3 and §12.1 read a GET as read-only;
-  SECURITY.md §2.2.9 says the layers refuse every call that may send where
-  they cannot tell, and round 1 #12 and #15 put reads that reach a host
-  the agent chose under the policy. The choice changes what users of a
-  destination policy can fetch, so it waits for the maintainer.
+- Decision (the maintainer, 3 December 2026): "while a destination policy
+  is in force, the SDK adapter checks WebFetch's URL against the
+  destination policies (the same matching as sends) and refuses it when
+  the URL does not match; no checkpoint or approval is added, and nothing
+  changes when no policy is in force."
+- Fix (`adapter.py`): `_READ_DESTINATIONS` names the built-in tools that
+  read from a host the model names, with the pointer of the URL in their
+  input (`WebFetch`, `/url`); `_read_destination_refusal` matches it with
+  `destination_allowed`, as a send's destination, and refuses a URL the
+  policies do not allow, or a missing or non-string one, with F504, in the
+  PreToolUse hook and the permission callback.
+- Siblings: `WebSearch` asks the search provider Claude Code uses, a host
+  the model does not choose, so it is not checked. `ReadMcpResourceTool`
+  asks the MCP server its configuration names; what that server does with
+  the URI is that server's, as any MCP tool's is its binding's (a host that
+  binds an MCP fetch tool as `retrieve` declares it a read). The Standard
+  Agents binding has no built-in fetch tool; a host's own is bound by its
+  record. The plugin's hooks apply no destination policy (an accepted gap,
+  §5.5).
+- Tests: `test_adapter_effects.py::TestWebFetchUnderAPolicy`: a URL
+  outside the policy, a host that only starts with the allowed one, no
+  URL, a URL that is not a string, and a profile's policy, all F504; they
+  fail on aca40e9c's `adapter.py` (5). The controls (an allowed URL, no
+  policy, WebSearch; approval `off` and `ask`) pass there.
 
 ### 4. Redaction kept a token that starts right after a JSON escape ending in a letter or digit (medium)
 
@@ -8537,38 +8557,59 @@ whole, or redacted only up to it, where Python redacts it whole.
   escape). All 7 fail on a09b5db0's `redact.ts`; Python passed before and
   after.
 
-### 10. A credential starting with `$`, `<`, `{`, `*` or `[` escaped refusal in data and URLs (medium; needs a decision)
+### 10. A credential starting with `$`, `<`, `{`, `*` or `[` escaped refusal in data and URLs (medium)
 
 The placeholder test (`_PLACEHOLDER`, `PLACEHOLDER`, `acs_placeholder`,
-the shell scan's URL rule) checks only the first character, so a value
+the shell scan's URL rule) checked only the first character, so a value
 under a secret member, a name/value pair or a URL's password that starts
-with one of those characters is taken for a placeholder and stored by
-persist, while the same value in an assignment is refused.
+with one of those characters was taken for a placeholder and stored by
+persist, while the same value in an assignment was refused.
 
 - Probe: `{"password": "$Kd93jfLxQ0qWm7z"}` and the URL form were not held
   in Python, TypeScript and the hooks; `MemoryStore.persist` wrote the
   value to disk.
-- Not fixed. Which shapes count as placeholders decides which real values
-  are refused: `$Kd93jfLxQ0qWm7z` has the shape of an environment-variable
-  reference (`$DB_PASSWORD`), so no whole-shape test closes the `$` case
-  without refusing some placeholders users write. That trade-off waits for
-  the maintainer.
+- Decision (the maintainer, 3 December 2026): "a credential value counts
+  as a placeholder only as a whole shape: ${NAME}, $NAME where NAME is
+  upper case letters, digits and underscores (like $DB_PASSWORD), <...>,
+  {{...}}, runs of *, [REDACTED] and the listed placeholder words.
+  `$Kd93...` and `$lower_case` are no longer placeholders (refused as
+  possible secrets)."
+- Fix: the same whole-shape test in `redaction.py`, `redact.ts`,
+  `secret_member.jq` (and its copies in the pre-tool-use hook and the
+  audit skill) and the shell scan's URL rule (and its four copies).
+- Tests: 8 vectors in `credentials.json`, run by Python, TypeScript and
+  the hooks: `member_value_starting_with_dollar`,
+  `member_value_lower_case_variable`, `member_value_starting_with_star`,
+  `pair_value_starting_with_brace`,
+  `member_value_starting_with_angle_or_bracket` and
+  `url_password_starting_with_dollar` fail on aca40e9c's code; the
+  controls `placeholder_shapes_not_held` and
+  `url_password_placeholder_upper_variable` pass there.
 
-### 11. A user or cookie option given as list items is refused but not redacted (low; needs a decision)
+### 11. A user or cookie option given as list items was refused but not redacted (low)
 
 In data, `["curl", "-u", "alice:<pw>"]` and `["curl", "-b", "sid=..."]`
-are refused (the flag is read with the next item, decision of 30
-November), but redaction reads each item on its own, so audit details,
-the adapter's call records and evidence metadata keep the password or
-cookie.
+were refused (the flag is read with the next item, decision of 30
+November), but redaction read each item on its own, so audit details, the
+adapter's call records and evidence metadata kept the password or cookie.
 
 - Probe: `CoordinationAuditLog().record` with such an argv kept the
   password; `redactJson` gave no pointers; the text form was redacted.
-- Not fixed. PR #235 stated, under the maintainer's decisions of 30
-  November and 1 December, that redaction does not replace a value only
-  the joined reading finds, and that the user and cookie options keep the
-  text rules. Whether redaction should read the join too waits for the
-  maintainer.
+- Decision (the maintainer, 3 December 2026): "redaction reads a
+  credential-carrying flag together with the next list item, as the
+  refusal rule does."
+- Fix: `Redactor._flag_value` (Python) and the array walk of `redactJson`
+  (TypeScript) redact a list's string after a flag of the option rules as
+  the text `<flag> <value>` is, then on its own. The hooks only refuse
+  (their records keep a digest of the input), and their scan already reads
+  the pair. The statements that the joined reading was the refusal rule's
+  only (SECURITY.md, the redactors' module docs, CHANGELOG) now say both
+  read it.
+- Tests: `list_flag_user_option_redacted` and
+  `list_flag_cookie_option_redacted` in `redact.json` fail on aca40e9c's
+  code in Python and TypeScript; the control
+  `list_flag_value_holds_nothing` (and `credential_option_values`) pass
+  there.
 
 ### Documentation
 

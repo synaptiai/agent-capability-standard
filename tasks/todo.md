@@ -230,9 +230,9 @@ group (decision 23 (b)). Every defect, fix and test is recorded in
 | 9 | 11 | 11 | 11 | 0 | 6 | 5 |
 | **All** | 197 | 176 | 151 | 9 | 114 | 28 |
 
-148 of the 151 are fixed, each with a test that fails on the code before
-the fix; three of round 9's (#3 and #10, medium, and #11, low) wait for a
-maintainer decision (`progress/SECURITY-LOOP.md`, round 9). Rounds 1 to 5
+All 151 are fixed, each with a test that fails on the code before the
+fix (round 9's #3, #10 and #11 after the maintainer's decisions of 3
+December 2026). Rounds 1 to 5
 and round 9 had an independent verifier per finding; rounds 6 to 8 had
 one reviewer, who reproduced each finding.
 

@@ -155,7 +155,7 @@ The adapter is a safety layer on a tool-calling host ([Standard 1.2.0 §5.18](..
 | Glob | search | low | No | No |
 | Grep | search | low | No | No |
 | LS | observe | low | No | No |
-| WebFetch | retrieve | low | No | No |
+| WebFetch | retrieve (under a destination policy, its `url` must be allowed: F504) | low | No | No |
 | WebSearch | search | low | No | No |
 | **Write** | **mutate** | **high** | **Yes** | **Yes** |
 | **Edit** | **mutate** | **high** | **Yes** | **Yes** |
@@ -1244,7 +1244,14 @@ command whose classification includes `send` (one that transmits, one the
 mapper does not recognise, an interpreter, a push or publish) is refused
 too, since a command line names no destination the adapter reads: under a
 destination policy, Bash runs only the commands the mapper shows to be
-local (the read-only ones, `rm`, `mv`, `git stash`, ...).
+local (the read-only ones, `rm`, `mv`, `git stash`, ...). A `WebFetch`
+call stays a read (no checkpoint, no approval), but its `url` names the
+host it asks and carries what the model put in it, so while a policy is in
+force that URL must be one the policies allow, matched as a send's
+destination is, else the call is refused with F504; with no policy in
+force nothing changes. `WebSearch` asks the provider Claude Code uses, not
+a host the model names, and is not checked; `ReadMcpResourceTool` asks the
+MCP server its configuration names.
 
 ```python
 class GroundedAgentAdapter:

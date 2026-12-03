@@ -821,6 +821,16 @@ def call_action_record(entry: dict[str, Any], scope: str) -> dict[str, Any] | No
     return record
 
 
+# Claude Code's built-in tools that read from a host the model names, with
+# the JSON Pointer of that host's URL in their input: while a destination
+# policy is in force, the URL must be one the policies allow (section
+# 4.4.2; the maintainer's decision of 3 December 2026). WebSearch is not
+# here: it asks the search provider Claude Code uses, a host the model does
+# not choose. ReadMcpResourceTool asks the MCP server its configuration
+# names; what that server does with the URI is the server's binding.
+_READ_DESTINATIONS: dict[str, str] = {"WebFetch": "/url"}
+
+
 @dataclass
 class GroundedAgentAdapter:
     """
@@ -1111,6 +1121,10 @@ class GroundedAgentAdapter:
             refusal = self._direct_destination_refusal(mapping, tool, call, args)
             if refusal is not None:
                 return refusal
+        if tool in _READ_DESTINATIONS:
+            refusal = self._read_destination_refusal(mapping, tool, call, args)
+            if refusal is not None:
+                return refusal
         senders = self.mapper.invoked_senders(mapping)
         if not senders:
             return None
@@ -1123,6 +1137,39 @@ class GroundedAgentAdapter:
             f"layer does not see a tool's nested calls, so it cannot tell where "
             f"they go and no destination policy in force can allow them "
             f"(STANDARD 1.2.0 §4.4.2, §5.18.4)",
+        )
+
+    def _read_destination_refusal(
+        self, mapping: ToolMapping, tool: str, call: str | None, args: Any
+    ) -> str | None:
+        """:meth:`_destination_refusal` for a built-in tool that reads from a
+        host the model names (:data:`_READ_DESTINATIONS`: ``WebFetch``'s
+        ``url``). It stays a read, with no checkpoint or approval, but the
+        request it makes carries what the model put in the URL (its query
+        string) to that host, so while a destination policy is in force the
+        URL must be one the policies allow, matched as a send's destination
+        is (the maintainer's decision of 3 December 2026)."""
+        found, value = _json_pointer(args, _READ_DESTINATIONS[tool])
+        if not found or not isinstance(value, str):
+            return self._refuse(
+                ErrorCode.CONSTRAINT_VIOLATED,
+                mapping,
+                tool,
+                call,
+                f"{tool} reads from a host the call names, and this layer cannot "
+                f"tell which: its argument at {_READ_DESTINATIONS[tool]!r} is not "
+                f"a string, so no destination policy in force can allow it "
+                f"(STANDARD 1.2.0 §4.4.2)",
+            )
+        if _core.destination_allowed(self._destinations, value):
+            return None
+        return self._refuse(
+            ErrorCode.CONSTRAINT_VIOLATED,
+            mapping,
+            tool,
+            call,
+            f"{tool} reads from a URL the destination policies in force do not "
+            f"allow (STANDARD 1.2.0 §4.4.2)",
         )
 
     def _direct_destination_refusal(

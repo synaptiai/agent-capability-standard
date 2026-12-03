@@ -38,7 +38,7 @@ def acs_name: (ascii_downcase as $n | any(acs_names[]; . as $s | $n | endswith($
 def acs_is($words): (ascii_downcase | IN($words[])) or (utf8bytelength != length and test("\\A(" + ($words | join("|")) + ")\\z"; "i"));
 def acs_scalar: (type == "string" and length >= 4 and . != "[REDACTED]") or type == "number";
 def acs_placeholder: type == "string"
-  and (((.[0:1] | IN("$", "<", "{", "*", "[")) and (contains("\n") | not))
+  and (test("\\A(\\$\\{[A-Za-z_][A-Za-z0-9_]*\\}|\\$[A-Z_][A-Z0-9_]*|<[^<>\\r\\n]+>|\\{\\{[^\\r\\n]*\\}\\}|\\*+|\\[REDACTED\\])\\z")
        or (ascii_downcase | IN("password", "passwd", "pwd", "pass", "secret", "token")));
 def acs_option_prefix: explode | length == 0
   or ((.[0] | IN(45, 95) | not) and (.[-1] | IN(45, 95))

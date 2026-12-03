@@ -92,8 +92,10 @@
  * string that follows an option named for a credential (`--password`,
  * `--api-key`, `--db-token`: the option rules' credential options, in any
  * case) is a secret member's value too (`["mysql", "--password",
- * "<secret>"]`); the values of the user and cookie options are read by the
- * text rules. A secret
+ * "<secret>"]`); the value of a user or cookie option (`-u`, `--user`,
+ * `--proxy-user`, `-b`, `--cookie`) is read by the text rules together with
+ * the option, as `<option> <value>` (`["curl", "-u", "alice:<secret>"]`
+ * keeps `alice:[REDACTED]`). A secret
  * member's value is redacted whole when it is a string of four characters or
  * more or a number, and when it is an array or an object, each such string
  * and number in it is. Booleans and null are kept. Not read as a pair: one
@@ -120,7 +122,8 @@
  * longer prefixes anywhere, glued after a letter or digit too, and `sk-`
  * only where a token starts, since its two letters end words such as `task`
  * and `risk`), a signed URL's signature as above, the
- * password of a URL's userinfo unless it is a placeholder, an
+ * password of a URL's userinfo unless it is a placeholder (read as a whole
+ * shape, {@link PLACEHOLDER_SHAPE}), an
  * `Authorization` or `Proxy-Authorization` header's value of 8 or more token
  * characters mixing letters and digits, with no scheme or after any scheme
  * (`ApiKey`, `SSWS`, ...), a command's user option's password
@@ -843,6 +846,19 @@ export function redactJson(value: Json, secrets: readonly string[] = []): { valu
           pointers.push(here);
           return MARKER;
         }
+        if (typeof item === 'string' && i > 0 && listFlag(v[i - 1]!)) {
+          // A string after a flag of the option rules (`-u`, `-b`,
+          // `--password`, ...), redacted as the text `<flag> <value>` is, as
+          // the refusal rule reads it (`["curl", "-u", "alice:<secret>"]`
+          // keeps `alice:[REDACTED]`; the maintainer's decision of 3
+          // December 2026), and then on its own.
+          const prefix = `${v[i - 1] as string} `;
+          const joined = redactWith(prefix + item, values, DEFAULT_PATTERNS);
+          const tail = joined.startsWith(prefix) ? joined.slice(prefix.length) : item;
+          const text = redactWith(tail, values, DEFAULT_PATTERNS);
+          if (text !== item) pointers.push(here);
+          return text;
+        }
         return walk(item, here, itemSecret);
       });
     }
@@ -961,7 +977,15 @@ const USER_OPTION_VALUE = new RegExp(`${USER_OPTION}(?<value>[^${NOT_WS}"'\\\\]{
 // name empty or not), unless it is a placeholder (`password`, `<password>`,
 // `${DB_PASSWORD}`, `****`).
 const URL_PASSWORD = new RegExp(`${SCHEME}:(?:\\\\*/){2}[^${NOT_WS}/:@]*:(?<value>[^${NOT_WS}/@]+)@`, 'g');
-const PLACEHOLDER = /^(?:[$<{*[].*|password|passwd|pwd|pass|secret|token)$/i;
+// A placeholder is read as a whole shape (the maintainer's decision of 3
+// December 2026): `${NAME}`, `$NAME` with NAME in upper case letters, digits
+// and underscores (`$DB_PASSWORD`), `<...>`, `{{...}}`, a run of `*`,
+// `[REDACTED]`, or one of the listed words in any letter case. A value that
+// only starts like one (`$Kd93...`, `$lower_case`) is not one. Python's
+// `_PLACEHOLDER` and the hooks read the same.
+const PLACEHOLDER_SHAPE = /^(?:\$\{[A-Za-z_][A-Za-z0-9_]*\}|\$[A-Z_][A-Z0-9_]*|<[^<>\r\n]+>|\{\{[^\r\n]*\}\}|\*+|\[REDACTED\])$/;
+const PLACEHOLDER_WORD = /^(?:password|passwd|pwd|pass|secret|token)$/i;
+const PLACEHOLDER = { test: (v: string): boolean => PLACEHOLDER_SHAPE.test(v) || PLACEHOLDER_WORD.test(v) };
 // An Authorization or Proxy-Authorization header's value, with no scheme or
 // after one of the five: 8 or more token characters with letters and digits
 // ...

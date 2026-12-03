@@ -2081,7 +2081,12 @@ secret-member` (inside a single-quoted shell string, so the file holds no
 single quote) and kept equal by the same tests: a value of 4 or more
 characters, or a number, that is not a placeholder under a member named
 for a credential, the value of a `{"name": "Authorization", "value": ...}`
-pair, or the second of a `["Cookie", ...]` tuple. A member is named for a
+pair, or the second of a `["Cookie", ...]` tuple. A placeholder is read
+as a whole shape (`acs_placeholder`, and the scan's rule for a URL's
+password): `${NAME}`, `$NAME` in upper case letters, digits and
+underscores, `<...>`, a template in double braces, a run of `*`,
+`[REDACTED]`, or one of the words `password`, `passwd`, `pwd`, `pass`,
+`secret`, `token`; `$Kd93...` and `$lower_case` are refused. A member is named for a
 credential when its name ends in a credential name or in the plural of one
 other than bare `token` and `key` (`passwords`, `secrets`, `credentials`,
 `api_keys`, `private_keys`; not `tokens`, `max_tokens` or `keys`). A

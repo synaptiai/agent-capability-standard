@@ -709,7 +709,8 @@ that works with v2.0.0, each linked to its entry under Upgrading.
     read together with the string after it, as one text, so a command
     given as an array of arguments is refused as its text is:
     `["curl", "-u", "alice:<secret>"]` and `["curl", "-b",
-    "sid=<value>"]` are refused. Redaction does not replace those values.
+    "sid=<value>"]` are refused, and redaction reads them the same way:
+    `alice:[REDACTED]` and `[REDACTED]` are kept.
   - In a list, the string after an option named for a credential
     (`--password`, `--passphrase`, `--api-key`, `--token`, `--secret`, in
     any letter case) is a secret member's value: it is redacted, and
@@ -984,6 +985,12 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   valid. With `check_outputs=False` the profiles' minimum confidence reads
   an output that fails the contract elsewhere, so a `confidence` below the
   minimum or not a number from 0 to 1 is refused with F504.
+- Python SDK, WebFetch under a destination policy (Changed, security round
+  9): while `allowed_destinations` or a profile's policy is in force, a
+  `WebFetch` call whose `url` the policies do not allow (matched as a
+  send's destination) is refused with F504, as is one with no `url`. It
+  stays a read, with no checkpoint or approval, and nothing changes with no
+  policy in force. Add the hosts the agent may fetch from to the policy.
 
 **Python SDK: evidence, workflows and coordination.**
 
@@ -1205,6 +1212,18 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   `--password` after them are refused. The TypeScript redactor reads a
   lone surrogate inside a value as one character and replaces the value
   whole, as Python does.
+- Placeholders and list flags (Changed, security round 9): a credential
+  value is a placeholder only as a whole shape, `${NAME}`, `$NAME` in upper
+  case letters, digits and underscores (`$DB_PASSWORD`), `<...>`, a
+  template in double braces, a run of `*`, `[REDACTED]` or one of the
+  listed words; a value that only starts like one (`$Kd93...`,
+  `$lower_case`, `*Kd93...`, `{Kd93...}`) is refused under a secret member,
+  in a name/value pair and as a URL's password, in Python, TypeScript and
+  the plugin's hooks. Write a lower-case variable reference in upper case,
+  or as `${name}`. Redaction reads a list's string after `-u`, `-U`,
+  `--user`, `--proxy-user`, `-b`, `--cookie` or a credential option with
+  that flag, as the refusal rule does, so `["curl", "-u", "alice:<pw>"]`
+  is recorded as `alice:[REDACTED]`.
 
 **Reference validator and executor.**
 
@@ -3431,6 +3450,13 @@ that works with v2.0.0, each linked to its entry under Upgrading.
     caller's object at each call, so a tool added, swapped in or made not
     enumerable afterwards ran as a nested call without the plain-tool
     checks.
+  - The SDK adapter let a `WebFetch` call reach any host while a
+    destination policy was in force.
+  - The placeholder test read only a value's first character, so a
+    credential starting with `$`, `<`, `{`, `*` or `[` was stored by
+    persist in data and URLs.
+  - Redaction kept a password or cookie given as a list item after `-u`
+    or `-b`, which the refusal rule refused.
 
 ## [v2.0.0] — 2026-10-29
 
