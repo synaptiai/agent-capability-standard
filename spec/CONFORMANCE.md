@@ -263,13 +263,15 @@ normative for the class:
   layer computes. Schema: `tests/conformance/bindings/schema/fixture.schema.json`.
   Nine of them check offered tools and host actions (§5.18.2, a SHOULD) and
   need the `offered_tools` feature.
-- **Call-sequence fixtures**, `tests/conformance/calls/*.json` (33): one
-  layer scope with bindings, optionally a destination policy in force, then
+- **Call-sequence fixtures**, `tests/conformance/calls/*.json` (34): one
+  layer scope with bindings, optionally a destination policy and a grounding
+  policy in force, then
   calls and events (a boundary, an expired
   checkpoint or decision), each call with the outcome a conforming layer
   gives it, `run`, a refusal code, or the code of a refused output (a call
   that ran and `returns` an output that breaks its capability's output
-  contract, R402, §5.18.10). Schema:
+  contract, R402, §5.18.10, or that a grounding policy refuses, F505,
+  §5.20). Schema:
   `tests/conformance/calls/schema/fixture.schema.json`. A fixture's `needs`
   names a feature a layer may lack: `unbound_calls`, `nested_calls`,
   `recorded_approval`; its `without`, a feature a layer must lack to play

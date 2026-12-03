@@ -228,12 +228,15 @@ group (decision 23 (b)). Every defect, fix and test is recorded in
 | 7 | 6 | 6 | 2 | 0 | 1 | 1 |
 | 8 | 6 | 6 | 4 | 0 | 3 | 1 |
 | 9 | 11 | 11 | 11 | 0 | 6 | 5 |
-| **All** | 197 | 176 | 151 | 9 | 114 | 28 |
+| 10 | 15 | 15 | 14 | 0 | 7 | 7 |
+| **All** | 212 | 191 | 165 | 9 | 121 | 35 |
 
-All 151 are fixed, each with a test that fails on the code before the
-fix (round 9's #3, #10 and #11 after the maintainer's decisions of 3
-December 2026). Rounds 1 to 5
-and round 9 had an independent verifier per finding; rounds 6 to 8 had
+Of the 165, 164 are fixed, each with a test that fails on the code before
+the fix (round 9's #3, #10 and #11 after the maintainer's decisions of 3
+December 2026). Round 10's #1 (a permission prompt tool's changed
+arguments) is fixed in its record only; preventing the call awaits a
+maintainer decision. Rounds 1 to 5, 9 and 10 had an independent verifier
+per finding; rounds 6 to 8 had
 one reviewer, who reproduced each finding.
 
 *Not converged.* Rounds 1 to 5 stopped at the five-round cap, not because
@@ -254,7 +257,8 @@ reviewer, a reproducing test per finding), and do not count toward
 convergence (the maintainer's rule of 30 November 2026). Round 9 ran the
 full method (six finders, one independent verifier per finding) on every
 layer outside shell reading at a09b5db0 and confirmed 6 medium defects
-and 5 low, so those layers have not converged. The pattern of rounds 1 to 5 says the
+and 5 low; round 10 ran it again at 6a4bd0ae and confirmed 7 medium
+defects and 7 low, so those layers have not converged. The pattern of rounds 1 to 5 says the
 text-reading layers (the hooks and the Bash classifier) will keep yielding
 edge cases. The structural answer is to classify fewer forms: refuse or
 take the worst case for anything outside a small grammar, rather than model

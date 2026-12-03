@@ -991,6 +991,30 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   send's destination) is refused with F504, as is one with no `url`. It
   stays a read, with no checkpoint or approval, and nothing changes with no
   policy in force. Add the hosts the agent may fetch from to the policy.
+- Python SDK, restores in another work tree (Fixed, security round 10):
+  `git stash pop|apply <commit>` is a `rollback` only in the git directory
+  and the work tree the checkpoint was taken in; a tree that shares the git
+  directory through a `.git` file or `core.worktree` gets a gated `mutate`.
+  The checkpoint recorder keeps `metadata["work_tree"]` beside
+  `metadata["git_dir"]` (`mapper.git_location`). `ToolCapabilityMapper.
+  is_checkpoint_commit` is now called with three arguments, the commit, the
+  git directory and the work tree (a host that sets it to a two-argument
+  function gets no rollback), and `CheckpointTracker.has_commit` takes
+  `work_tree=`. A checkpoint recorded before the upgrade, with no work
+  tree, restores nowhere: take a new one.
+- Python SDK, grounding, errors, logs and records (Fixed, security round
+  10): a grounding policy applies to a call that performs a capability it
+  requires as an additional capability (F505). A tool
+  `create_grounded_mcp_server` serves returns its own error result
+  redacted, and an error its handler raises as a redacted error result
+  instead of raising it; another server's error result is replaced at
+  PostToolUse with its redacted form. The adapter's log lines are redacted
+  (`grounded_agency.state.redaction.LOG_REDACTION`, on the loggers of the
+  adapter, its MCP server, mapper, checkpoint recorder and tracker and
+  evidence collector). A call that ran with other arguments, or under
+  another binding, than its PreToolUse hook checked (a permission prompt
+  tool's `updatedInput`) has a record naming the digest of what ran and
+  `ran_otherwise`.
 
 **Python SDK: evidence, workflows and coordination.**
 
@@ -1224,6 +1248,22 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   `--user`, `--proxy-user`, `-b`, `--cookie` or a credential option with
   that flag, as the refusal rule does, so `["curl", "-u", "alice:<pw>"]`
   is recorded as `alice:[REDACTED]`.
+- Redaction and the refusal rule (Fixed, security round 10): redaction
+  replaces what the refusal rule recognises, in Python and TypeScript. A
+  token after the percent escape of a character that is not an ASCII letter
+  or digit (`%22`, `%3A`, `%20`) is redacted; a value after its name,
+  option, `.netrc` keyword or `Bearer` across an escaped line break or tab
+  (`api_key:\n    <secret>` in JSON text) is redacted; an unquoted value
+  after a credential name that starts with `&`, `,` or `;`
+  (`DB_PASSWORD=&<secret>`, `password=&quot;<secret>&quot;`) is redacted
+  to a blank or a quote; curl's cookie option whose `=` is `\u003d` is
+  redacted; a signed URL's signature after `&amp;`, `&#38;` or `&#x26;` is
+  redacted and refused (the plugin's scan too); a private key header split
+  by a line break, and the credential on the line after an `Authorization`
+  scheme that ends its line, are refused by the Python and TypeScript rules
+  as by the plugin's scan, and redacted. `sk-` after a percent escape and a
+  `Bearer` token after a percent-encoded blank (`%20`) are refused by all
+  three.
 
 **Reference validator and executor.**
 
@@ -2019,6 +2059,12 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   checkpoint marker authorises nothing (F501, saying which repository): git
   cannot say whether it tracks the marker. Repair or remove that
   repository and take a checkpoint.
+- Plugin, restores in another work tree (Fixed, security round 10): the
+  pre-tool-use hook and the rollback skill's command hook count `git stash
+  pop|apply <commit>` as a rollback only where the call's work tree is the
+  project's and the project lies in it; in a tree a `.git` file or
+  `core.worktree` gives the project's git directory, the restore is a gated
+  `mutate` (F501 without a marker) and the skill refuses it (F503).
 
 **Standard Agents binding and TypeScript package.**
 
@@ -2279,6 +2325,17 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   not JSON is left out. `groundedTool` copies `invokes`, `flags` and
   `approval` when it defines the tool: a tool added to `invokes` later, or
   defined there as not enumerable, is not listed (F504).
+- Binding (Fixed, security round 10): a call of a tool a composite has a
+  pending invocation of is held to the composite's destination policies,
+  output rules and profiles as read after its last wait, so one started in
+  the same moment as the composite is held to them too. A nested call of a
+  plain tool runs with an inert copy of its arguments, the one the layer
+  checked and recorded. A grounding policy applies to a call that performs
+  a capability it requires as an additional capability, the composite's
+  policies on a nested call included (F505). `recorded_by.config_sha256`
+  covers the tool's own grounding policies and the destination policies in
+  force at the call, so records of calls decided under other policies
+  carry another digest.
 
 **Interoperability data.**
 
@@ -2317,7 +2374,7 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   `lintPromptTools` counts a classified tool only as its own capability, since the binding applies no classifier: a prompt
   whose only checkpoint route was a classified tool now gets V102.
 - Safety-layer conformance fixtures: 37 binding fixtures in
-  `tests/conformance/bindings/` and 33 call-sequence fixtures in
+  `tests/conformance/bindings/` and 34 call-sequence fixtures in
   `tests/conformance/calls/`, with their schemas and the statements of the
   two reference layers, generated by `scripts/gen_call_fixtures.py`
   (`--check` in CI). The Python SDK adapter and the Standard Agents binding
@@ -3457,6 +3514,46 @@ that works with v2.0.0, each linked to its entry under Upgrading.
     persist in data and URLs.
   - Redaction kept a password or cookie given as a list item after `-u`
     or `-b`, which the refusal rule refused.
+
+- Security round 10 (#142):
+  - Redaction kept a token right after a percent escape (`%22`, `%3A`,
+    `%20`), which the refusal rule refused; `sk-` after one, and a `Bearer`
+    token after `%20`, were refused by none of the three rules.
+  - Redaction kept a value separated from its name, option, `.netrc`
+    keyword or scheme by an escaped line break or tab (the JSON text of a
+    `.netrc`, a YAML file or a command), which the refusal rule refused.
+  - A signed URL's signature after `&amp;`, `&#38;` or `&#x26;` (a URL as
+    HTML writes it) was neither redacted nor refused.
+  - Redaction kept curl's cookie option whose `=` is written `\u003d`, and
+    a credential value whose first character is `&`, `,` or `;`, both
+    refused.
+  - The Python and TypeScript rules let a private key header split by a
+    line break, and a credential on the line after an `Authorization`
+    scheme, pass where the plugin's scan refused them; redaction kept that
+    credential.
+  - A restore of a recorded checkpoint into a tree that shares the
+    project's git directory (a `.git` file naming it, or `core.worktree`)
+    counted as a rollback, in the plugin's hook, the rollback skill and the
+    Python SDK.
+  - The SDK adapter chose grounding policies by a call's primary
+    capability only, and the binding did too; a tool bound with a required
+    capability as an additional one returned ungrounded output.
+  - A tool `create_grounded_mcp_server` serves returned its own error
+    result, and the error its handler raised, with secrets in them.
+  - The adapter's log lines named a tool as called, a registered secret in
+    its name included.
+  - A call that a permission prompt tool allowed with other arguments, or
+    that ran under a binding registered again meanwhile, was recorded as a
+    plain `ran` under the decision's digest.
+  - In the binding, a call started in the same moment as a composite could
+    take its nesting token while held to rules read before the token
+    existed: it sent to a host the composite's profiles refuse, and its
+    output escaped their minimum confidence.
+  - The binding handed a nested plain call the composite's own arguments
+    object, so a change after the checks reached the runtime while the
+    trace named the checked digest.
+  - The binding's configuration digest left out its destination and the
+    tool's grounding policies.
 
 ## [v2.0.0] — 2026-10-29
 

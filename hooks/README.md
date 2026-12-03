@@ -467,8 +467,12 @@ Then:
   of the project recorded `<commit>`, an entry
   `<git dir>/acs/checkpoints/commits/<commit>` that
   `posttooluse_take_checkpoint.sh` writes for each checkpoint it takes, and
-  the call runs in the project's repository (its `cwd`; a restore into
-  another repository or worktree restores other state). The entries are in
+  the call runs in the project's repository and its work tree (its `cwd`:
+  the same git directory, the same work tree as the project's, and the
+  project inside that work tree; a restore into another repository, a
+  worktree, or a tree a `.git` file or `core.worktree` gives the project's
+  git directory restores other state). The rollback skill's command hook
+  checks the same. The entries are in
   the project's git directory, outside the work tree: a clone, a checkout
   or an applied stash can put files in the work tree, `.claude/` included,
   but none there. Each holds the HMAC-SHA-256 of
@@ -2047,7 +2051,11 @@ escapes other encoders write for the characters its rules read decoded
 `\u002b`, `\u003c`, `\u003d` and `\u003e` as the character, PHP's `\/` as
 `/`, and an escaped line break or tab, `\n`, `\r` and `\t`, as a blank, so
 `sk-`, `-u` or `--password` after one is read as after a blank), as the
-SDK's and the TypeScript refusal rules do; and `secret_lines`
+SDK's and the TypeScript refusal rules do. It reads `sk-` after the percent
+or JSON escape of a character that is not an ASCII letter or digit (`%3A`,
+`\u0020`) as after the character, a `Bearer` token after a percent-encoded
+blank (`%20`), and a signed URL's signature after `&` as HTML writes it
+(`&amp;`, `&#38;`, `&#x26;`); and `secret_lines`
 first looks for a value the plugin holds itself (`secret_held`):
 `AUDIT_HMAC_KEY`'s value and `SECRET_HELD`, which the pre-tool-use hook sets
 to the project's checkpoint key (`<git dir>/acs/checkpoints/key`) for a

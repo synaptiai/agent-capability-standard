@@ -8622,3 +8622,337 @@ row, holds, `check_outputs=False`, `has_commit`),
 `docs/integrations/standard_agents.md` (a non-success result redacted
 whole; the listing read once), the module docs of `redaction.py` and
 `redact.ts`, and `CHANGELOG.md` (Fixed, and the Upgrading entries).
+
+## Round 10: full method on the non-shell layers
+
+Issue #142. The same scope as round 9: the Standard Agents binding and the
+package code it calls, the redactors and secret scans (Python, TypeScript,
+the shell scan and `secret_member.jq` with their copies), the SDK
+adapter's PreToolUse decision, permission callback, checkpoint recorder
+and tracker, and the plugin hooks' handling of their own records. It ran
+at 6a4bd0ae (main, after round 9's fixes). It counts toward convergence
+under the maintainer's rule of 30 November 2026.
+
+### Method
+
+Six finders, each with one lens, each reporting a defect with a
+reproduction and a severity. Their findings were deduplicated against
+every finding of rounds 1 to 9, so the round counts only new defects. One
+independent verifier per finding tried to refute it by reproducing it on a
+clean copy of 6a4bd0ae, with its own probe, and gave the severity used
+below. The lenses, with the findings each reported:
+
+1. **Approval timing** (1). A policy, binding, profile or input that
+   changes between the ask and the decision; approval expiry; approval
+   counting and re-use; approver roles; the SDK permission callback and the
+   binding's `approval.ts`.
+2. **Composites and nesting** (2). Nesting tokens, argument digests,
+   arguments the runtime rewrites or validates after the check, calls
+   outside an execution, queued and parallel calls, and a composite's
+   nested tool covered by the outer approval or destination policy
+   (`grounded.ts` `nestingState`, `decisionsCover`, `pendingRules`,
+   `findToken`, `invokePlain`, `queueTool`; `acs-core` `binding.ts`).
+3. **Profiles and effective flags** (2). Domain-profile flags, the
+   binding's lints (F506), grounding checks and minimum confidence,
+   destination policies (grammar, matching, encodings), the adapter's
+   effective flags.
+4. **Secret recognition** (6). Encodings, escapes, line breaks, glued and
+   split forms, member names, argument arrays, signed URLs, cookies and
+   headers; redaction against refusal, and Python, TypeScript and shell
+   against each other, on `tests/conformance/secrets/`.
+5. **Records and diagnostics** (3). The errors, refusals, trace entries,
+   call records, evidence records and audit records the binding, the
+   adapter and the hooks write.
+6. **Checkpoint state** (1). The SDK checkpoint recorder and the tracker's
+   state; the hooks' marker and commit entries under
+   `<git dir>/acs/checkpoints/`; links, resolved-path checks, bounded git
+   calls, git directories git refuses, `GIT_DIR` and worktrees; the
+   `layer_records` deny rules.
+
+| Reported | New | Confirmed | High | Medium | Low |
+|---|---|---|---|---|---|
+| 15 | 15 | 14 | 0 | 7 | 7 |
+
+The group has not converged: this round confirmed seven new medium
+defects. Confirmed means reproduced by the verifier with a severity other
+than none; one finding (#5) was reproduced but judged not a defect.
+
+Each defect was reproduced again on the fix branch before any change
+(main was still 6a4bd0ae), with copies of the verifiers' probes, under
+`timeout`, in scratch directories. Thirteen are fixed. #1 is fixed in its
+record only: preventing the call needs a maintainer decision (below).
+
+The redaction defects (#6 to #11) were one class: redaction lagged what
+the refusal rule recognises. Both vector files now carry the check: on
+every vector the refusal rule holds, the redacted value, its markers
+removed, holds nothing the refusal rule recognises, unless the vector
+names one of the two kinds redaction keeps (`kept_by_redaction`: `glued`,
+a token glued to a letter or digit or to the escape of one; `key_header`,
+a private key's header line). `tests/test_redaction.py` and
+`packages/acs-core/test/evidence.test.ts` run it over both files.
+
+### 1. A permission prompt tool's changed arguments ran unchecked (medium; record fixed, prevention needs a decision)
+
+With `permission_prompt_tool_name`, no permission callback is installed,
+and the adapter sees neither the prompt tool's answer nor the call
+between it and its run. An allow whose `updatedInput` changed the
+arguments ran with them: an `execute` approved on `{job: report}` ran
+`{job: drop-database}`, a WebFetch to a host the destination policy
+refuses ran, persist data holding a token was stored, and a binding
+registered again as `mutate` while the prompt was open ran with no
+checkpoint used. Each was recorded as a plain `ran` under the asked
+call's digest. The `can_use_tool` route refuses all of them.
+
+- Probe: the verifier's `v.py` (the wrapped PreToolUse hook on the model's
+  input, the PostToolUse hooks on the input that ran), on the prompt-tool
+  route and, as the control, on the callback route.
+- Fix (record): the PostToolUse recorder compares what ran with what the
+  PreToolUse hook checked (`_HookCheck`: the arguments' key and the
+  mapping). Where either differs, the outcome record (`ran` or `failed`)
+  names the §5.14 digest of what ran under the binding that ran and
+  `ran_otherwise` (`arguments`, `binding` or both), and a warning is
+  logged.
+- Open: nothing in the SDK runs between the prompt tool's answer and the
+  tool (`PermissionRequest` hooks run before the prompt), so preventing the
+  call needs the maintainer to choose how the adapter treats this route
+  (options in the pull request).
+- Tests: `test_tool_call_approval.py::TestWrapOptionsApproval::
+  test_a_call_that_ran_otherwise_is_recorded_as_it_ran` (arguments,
+  binding, both): all 3 fail on 6a4bd0ae's code; the control
+  `test_a_call_that_ran_as_checked_names_no_change` passes there.
+
+### 2. A parallel call that took a composite's token escaped its rules (medium)
+
+`check()` read `pendingRules` before its awaits and `findToken` after
+them. A composite whose invocation became pending during those awaits
+pushed a token the call then took, so the call was covered by the
+composite's approval and checkpoint but held to rules read before the
+token existed: a sibling `notify` sent to a host the composite's profiles
+refuse (10 of 10 runs), and a covered `label` output of 0.12 passed the
+composite's 0.9 minimum. The composite's own nested call was refused.
+
+- Probe: the verifier's `v_r10_2.test.ts` (race, relay alone, a sibling
+  started after 0 to 20 ticks) and the finder's output-rule probe.
+- Fix (`grounded.ts`): the rules, and the flags and person requirement
+  they raise, are read again after the call's last await, in the same
+  synchronous run as `findToken`.
+- Tests: `examples/standard_agents/test/round10.test.ts`, "a call that
+  takes a composite token is held to its rules": the race (ten runs) and
+  the minimum confidence fail on 6a4bd0ae's `grounded.ts`; the control
+  (the composite alone) passes there.
+
+### 3. A nested plain call ran with arguments changed after the check (low)
+
+`invokePlain` digested and checked the composite's own arguments object
+and handed the runtime that same object, so a change after the checks
+(with a runtime that reads arguments late), or a getter that gave the
+checks one value and the runtime another, sent to another host while the
+trace named the checked digest. Low: only the composite's own code can do
+it.
+
+- Probe: the verifier's `v103.test.ts` (a delayed runtime, a getter
+  flipping after 1 to 4 reads).
+- Fix (`grounded.ts`): `invokePlain` checks, records and invokes one inert
+  copy, the parse of the arguments' canonical JSON, taken before the
+  checks.
+- Tests: `round10.test.ts`, "a nested plain call runs with the arguments
+  the layer checked": `getter` and `changed` fail on 6a4bd0ae's
+  `grounded.ts`; the control passes there.
+
+### 4. A grounding policy skipped a capability performed as an additional one (medium)
+
+Both layers chose the grounding policies by a call's primary capability:
+a `retrieve` tool bound with `generate` as an additional capability
+returned an ungrounded, not-inferred output under a policy requiring
+`generate`. STANDARD 1.2.0 §5.21.3 makes each capability a call performs
+a C in turn. (The in-force row reads "a step whose capability it lists";
+the verifier noted that a one-line clarification would settle the reading.)
+
+- Probe: the verifier's `v.py` and `zz_verify.test.ts`.
+- Fix: `_output_fault` (`adapter.py`) and the binding's own policies, the
+  enclosing composites' and a nested plain call's (`grounded.ts`) select
+  every policy that requires any capability the call performs.
+- Tests: the call fixture `grounding_additional_capability` (new member
+  `grounding_policy` in the fixture schema; `refuse_output` may be F505),
+  played by `tests/test_call_fixtures.py` (served and another server's
+  tool) and `examples/standard_agents/test/calls.test.ts`; and
+  `round10.test.ts`, "a grounding policy applies to every capability a
+  call performs" (a nested grounded tool, a nested plain tool). All fail
+  on 6a4bd0ae's code; the controls (retrieve alone) pass there.
+
+### 5. With `check_outputs=False`, a result that is not one I-JSON object skipped the minimum confidence (reported, not confirmed)
+
+Reproduced, judged not a defect. A result with two text items, prose
+around the JSON or a duplicate member carries no output object, so it has
+no `confidence` member, and §5.21.3 leaves an output without one
+unchecked; the check that refuses a result with no readable output is
+R402, which `check_outputs=False` is documented to skip. A tool can always
+leave `confidence` out. No change.
+
+### 6. A token right after a percent escape was refused but not redacted (medium)
+
+`_after`/`after` read a word's start after a non-word character or its
+JSON escape, not after its percent escape (`%22`, `%3A`, `%20`), whose
+last character is a hex digit: a GitHub token in a URL's percent-encoded
+GraphQL variables, a Google key after `%3D` and an AWS key after `%20`
+were kept in audit records while the refusal rule refused them. `sk-`
+after a percent escape and a `Bearer` token after `%20` were refused by
+none of the three rules.
+
+- Fix: `_after`/`after` also start a word after the percent escape of a
+  character outside the class; the Python and TypeScript refusal rules
+  read `sk-` where a redaction token starts; `Bearer` reads a
+  percent-encoded blank (`%20`, `%09`, `%0A`, `%0D`) in all three; the
+  shell scan reads `sk-` after a percent or JSON escape of a non-word
+  character.
+- Tests: `percent_escaped_query_token`, `percent_escaped_nested_url_key`,
+  `token_after_percent_encoded_blank`,
+  `token_after_percent_escape_of_punctuation` (redaction and refusal),
+  `sk_after_percent_escape`, `bearer_after_percent_encoded_blank`; the
+  controls `token_after_percent_escape_of_a_letter_or_digit_kept`,
+  `sk_after_percent_escape_of_a_letter_not_read` and
+  `bearer_after_percent_escape_of_a_letter_not_read`.
+
+### 7. A value after an escaped line break or tab was refused but not redacted (medium)
+
+The redaction patterns put real whitespace between a name, option,
+`.netrc` keyword or scheme and its value, so in JSON text (`api_key:\n
+<value>`, `password\n<value>`, `--password\n<value>`, `api_key:\t"..."`)
+the value was kept, while the refusal rule, which decodes `\n`, `\r` and
+`\t` to a blank, refused it.
+
+- Fix: those separators read `_GAP`/`GAP`, whitespace or an escaped line
+  break or tab, in the patterns redaction and refusal share.
+- Tests: `json_text_value_after_escaped_line_break`.
+
+### 8. A signed URL in HTML text was neither redacted nor refused (low)
+
+The signature parameter was read after `?`, `&`, `%3F`, `%26` and their
+JSON escapes, not after `&amp;`, `&#38;` or `&#x26;`, so a SAS or SigV4
+URL in a page kept its signature in all three implementations.
+
+- Fix: those three join the parameter prefix in Python, TypeScript and the
+  shell scan (and its copies). Other HTML character references are not
+  decoded.
+- Tests: `signed_url_in_html`, `signed_url_after_html_ampersand_alone`.
+
+### 9. curl's cookie option with `=` as `=` was refused but not redacted (low)
+
+- Fix: the option's lookahead accepts `=` or its JSON escape (`_EQUALS`).
+- Tests: `cookie_option_equals_as_json_escape`.
+
+### 10. A credential value starting with `&`, `,` or `;` was refused but not redacted (low)
+
+The unquoted assignment rule ended a value at those characters, so a value
+starting with one matched nothing; `password=&quot;...&quot;` (R10-8's
+sub-case) fell under the same rule.
+
+- Fix: such a value is read to a blank or a quote, as the refusal rule
+  reads it.
+- Tests: `assignment_value_starting_with_punctuation`.
+
+### 11. A private key header or an `Authorization` scheme split by a line break: three rules disagreed (low)
+
+The shell scan, which reads a text with its line breaks as blanks, refused
+`-----BEGIN RSA\nPRIVATE KEY-----` and `Authorization: ApiKey\n<value>`;
+the Python and TypeScript rules let both pass, and redaction kept the
+value after `ApiKey`.
+
+- Fix: the refusal rules read a space or line break in the key header and
+  after any scheme, as the shell does; redaction reads the key header
+  across line breaks and replaces the credential on the line after a
+  scheme that ends its line.
+- Tests: `pem_header_split_by_line_break`,
+  `pem_header_split_by_carriage_return_and_line_break`,
+  `authorization_scheme_then_line_break`.
+
+On 6a4bd0ae's code, the new redaction vectors and the agreement check on
+them fail in Python and TypeScript (42 Python and shell cases, 34
+TypeScript), and the new refusal vectors that the old rules missed fail in
+Python, TypeScript and both shells; the controls pass there. Redaction
+time stays linear: runs of `\n`, `%20`, `&amp;`, `&` and key-header
+spaces of 1 MB take at most 6.2 s (about 2.5 times the time before), under
+the suite's 20 s bound.
+
+### 12. The binding's configuration digest left out its destination and grounding policies (low)
+
+`recorded_by.config_sha256` was computed once per tool from the
+annotation, the checkpoint maximum age and the profiles, so a send
+refused under a destination policy and the same send with none, or a tool
+with and without its own grounding policy, carried one digest. Low: the
+refusals were right; a monitor watching the digest missed the change.
+
+- Fix (`grounded.ts`): the digested settings hold the tool's own grounding
+  policies and the layer's destination policies in force at the call; the
+  digest is computed again when `configureLayer` changes them.
+- Tests: `round10.test.ts`, "the configuration digest names the rules a
+  call was held to": both fail on 6a4bd0ae's `grounded.ts`; the control
+  (the same policies give the same digest) passes there.
+
+### 13. A served tool's own error result and raised error kept secrets (medium)
+
+`_guarded` returned a tool's `is_error` result as built (`check_call_result`
+passes an error result), and an exception its handler raised went to the
+SDK, which hands the model `str(e)`: both kept a registered secret and a
+token. Another MCP server's error result passed at PostToolUse.
+
+- Fix (`mcp.py`, `adapter.py`): `_guarded` returns the error result
+  redacted, and an exception as an error result whose text is redacted,
+  not raised, chained or logged; the PostToolUse recorder replaces another
+  server's error result (`is_error` or `isError`) with its redacted form.
+  A success is left as it is, as in the binding. That Claude Code reports
+  an MCP error result to PostToolUse in that form was not confirmed against
+  the CLI.
+- Tests: `test_mcp_integration.py::TestErrorResultsAreRedacted` (through
+  the SDK's own server): the three refusal cases fail on 6a4bd0ae's code;
+  the control (a success) passes there.
+
+### 14. The adapter's log lines named a tool as called (low)
+
+"Checkpoint ... used by <tool>", "<tool> requires approval and the wrapped
+options have no can_use_tool callback" and the recorder's "taken by
+<tool>" kept a registered secret in an MCP tool's name, while records and
+decision reasons were redacted.
+
+- Fix: one choke point, `LOG_REDACTION` (`redaction.py`), a logging filter
+  that redacts each record's message with the default patterns and the
+  values registered with every adapter; the loggers of the adapter, its
+  MCP server, the mapper, the checkpoint recorder and tracker and the
+  evidence collector carry it.
+- Tests: `test_tool_call_approval.py::TestLogLinesAreRedacted`: all 3 fail
+  on 6a4bd0ae's code.
+
+### 15. A recorded checkpoint restored into another work tree (medium)
+
+Every check compared the git directory only. A `.git` file naming the
+project's git directory, or `core.worktree`, gives another tree the same
+git directory, so `git stash apply <commit>` there wrote the project's
+saved changes onto it as a rollback, with no checkpoint and no approval,
+in the plugin's hook, the rollback skill and the SDK.
+
+- Probe: the verifier's `v.sh` (hooks, real applies) and `test_v15.py`
+  (SDK).
+- Fix: the SDK recorder keeps the work tree beside the git directory
+  (`git_location`: `rev-parse --absolute-git-dir --show-toplevel`),
+  `has_commit` takes `work_tree=`, and `is_checkpoint_commit` takes the
+  commit, the git directory and the work tree; the hook's
+  `recorded_commit` and the rollback skill's command hook require the
+  call's work tree to be the project's and the project to lie in it.
+- Tests: `test_checkpoint_where_it_ran.py::TestARestoreIntoAnotherWorkTree`
+  (4), `test_hook_checkpoint_lifecycle.py::
+  test_a_restore_into_another_work_tree_is_gated` (2) and
+  `test_skill_hooks.py::...::test_rollback_refuses_another_work_tree`
+  (2 variants under `sh` and `bash`): all fail on 6a4bd0ae's code; round
+  9's linked-worktree tests and the restore in the project pass there.
+
+### Documentation
+
+`spec/SECURITY.md` (the forms redaction reads, the agreement with the
+refusal rule, the rollback row, the adapter's and binding's statements,
+and §5.5's statement that these layers have not converged), `hooks/README.md`
+(the scan and the rollback condition), `docs/integrations/claude_agent_sdk.md`
+(the rollback row, the prompt tool, errors and logs, grounding),
+`docs/integrations/standard_agents.md` (the digest, `invokePlain`, the
+rules read after the last wait, grounding), `spec/CONFORMANCE.md` (the
+call fixtures), the module docs of `redaction.py` and `redact.ts`, and
+`CHANGELOG.md` (Fixed, and the Upgrading entries).
