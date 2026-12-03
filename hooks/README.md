@@ -1029,12 +1029,21 @@ here, says what that does:
   repository's `excludedCommands`, `allowWrite` and network entries;
 - `--setting-sources` selects among the user, project and local sources;
   the CLI reference names no way to leave managed settings out;
-- a `--settings` file and the user's settings can still add
-  `excludedCommands` and `filesystem.allowWrite` entries: lists merge
-  across sources, and no managed setting locks these two. The hook reads
-  the user's file, but not a `--settings` file, so the reproduction in
-  [The boundary tests](#the-boundary-tests) (`excludedCommands` given with
-  `--settings`) is not ruled out by managed settings.
+- the setup's output does not carry the locks an administrator adds:
+  `network.allowManagedDomainsOnly` and
+  `filesystem.allowManagedReadPathsOnly` set to `true`, so that only
+  managed allowed domains, proxy ports and read paths count, and
+  `enableWeakerNestedSandbox`, `enableWeakerNetworkIsolation`,
+  `network.allowAllUnixSockets`, `network.allowLocalBinding`,
+  `allowAppleEvents` and `allowNestedUserNamespaces` set to `false`, which
+  a `--settings` file or the user's settings can otherwise turn on;
+- even then, a `--settings` file and the user's settings can still add
+  entries to the lists no managed setting locks, among them
+  `excludedCommands`, `filesystem.allowWrite`, `network.allowUnixSockets`
+  and `network.allowMachLookup`: lists merge across sources. The hook
+  reads the user's file, but not a `--settings` file, so the reproduction
+  in [The boundary tests](#the-boundary-tests) (`excludedCommands` given
+  with `--settings`) is not ruled out by managed settings.
 
 So the hooks still do not verify the effective configuration as §5.18.3
 requires, and they do not claim class SL.
@@ -2151,8 +2160,9 @@ gives the reasons. Tracked items are in
   are not visible to a hook. Tracked: a host feature request, not yet
   filed ([RFC-0011](../spec/RFC-0011-shell-like-tools-and-os-boundary.md),
   open question 3). Until then, managed settings narrow these sources but
-  do not stop a `--settings` file from adding an excluded command or a
-  writable path. Accepted until then.
+  do not stop a `--settings` file from adding an excluded command, a
+  writable path or another entry to a list no managed setting locks.
+  Accepted until then.
 - **Claude Code started in the home directory** reads
   `~/.claude/settings.json` as the project's settings too. Accepted: there
   the layer's settings belong in managed settings or the environment

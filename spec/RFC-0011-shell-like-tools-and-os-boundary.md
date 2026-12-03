@@ -619,8 +619,8 @@ its shell-like tools the worst case and takes checkpoints by another route.
    hooks do not claim class SL. Managed settings do not close the gap
    alone: Claude Code's sandboxing documentation (read on 2026-12-03)
    says a `--settings` file and the user's settings can still add
-   `excludedCommands` and `filesystem.allowWrite` entries, which no
-   managed setting locks. The Python adapter does not have this gap: it
+   entries to lists that no managed setting locks, `excludedCommands` and
+   `filesystem.allowWrite` among them. The Python adapter does not have this gap: it
    supplies the `--settings` value itself and reads the other sources the
    CLI loads.
 4. **The plugin's checkpoint route.** The plugin takes checkpoints only

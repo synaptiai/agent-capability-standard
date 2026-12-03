@@ -3054,8 +3054,9 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   properties of §5.18.3; the plugin will ask Claude Code to give hooks the
   effective sandbox configuration, and `hooks/README.md` and
   `spec/SECURITY.md` §5.5 describe managed settings as the setup until
-  then, with the case they do not cover (a `--settings` file can still add
-  excluded commands and write paths); the plugin's MCP server will gain a
+  then, with the locks an administrator adds and the case they do not
+  cover (a `--settings` file can still add excluded commands, write paths
+  and other unlocked list entries); the plugin's MCP server will gain a
   checkpoint tool in a minor release after 3.0.0.
 - `spec/ROADMAP.md`: the domain profile item is now dependencies between
   catalogs and profiles (#79), the formal verification item is proofs of
