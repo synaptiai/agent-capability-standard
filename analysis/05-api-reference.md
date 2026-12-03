@@ -663,8 +663,8 @@ The module defines 15 static tool-to-capability mappings:
 | `Edit` | `mutate` | EXECUTE | high | Yes | Yes |
 | `MultiEdit` | `mutate` | EXECUTE | high | Yes | Yes |
 | `NotebookEdit` | `mutate` | EXECUTE | high | Yes | Yes |
-| `Task` | `delegate` | COORDINATE | medium | No | No |
-| `Skill` | `invoke` | COORDINATE | medium | No | No |
+| `Task`, `Agent` | `delegate`, and Bash's worst case: `mutate` and `send` | COORDINATE, EXECUTE | high | Yes | Yes |
+| `Skill` | `invoke`, and Bash's worst case: `mutate` and `send` | COORDINATE, EXECUTE | high | Yes | Yes |
 | `AskUser` | `inquire` | COORDINATE | low | No | No |
 | `TodoRead` | `recall` | REMEMBER | low | No | No |
 | `TodoWrite` | `persist` | REMEMBER | low | Yes | No |
