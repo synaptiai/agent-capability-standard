@@ -907,8 +907,10 @@ options = adapter.wrap_options(base_options)
 ```python
 @dataclass
 class GroundedAgentConfig:
-    # Path to capability ontology
-    ontology_path: str = "schemas/capability_ontology.yaml"
+    # Path to capability ontology. Default: get_default_ontology_path(),
+    # the copy the package carries (grounded_agency/_data/schemas/), else
+    # schemas/ beside the package, else schemas/ under the working directory
+    ontology_path: str = get_default_ontology_path()
 
     # If True, block mutations without checkpoint
     # If False, log warning but allow (outside class SL); False needs

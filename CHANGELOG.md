@@ -1066,6 +1066,18 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   (the `X-Amz-Signature`, `X-Goog-Signature`, `sig` or `Signature` query
   parameter) is a default pattern; a host that cites URLs signed another
   way adds a pattern (`Redactor(patterns=[*DEFAULT_PATTERNS, ...])`).
+- <a id="upgrade-package-data"></a>Python SDK: the package carries its
+  data, and reads it first. The default ontology
+  (`GroundedAgentConfig.ontology_path`, `get_default_ontology_path()`, and the
+  ontology the profiles, the grounding checks and the tool mapper load by
+  default) is `grounded_agency/_data/schemas/capability_ontology.yaml`, a copy
+  of `schemas/` inside the package; then `schemas/` beside the package; then
+  `schemas/` under the working directory. Before, an installed package
+  looked beside the package and then in the working directory, so it found
+  no ontology outside a checkout. A program that relied on the working
+  directory's `schemas/capability_ontology.yaml` being read by default now
+  gets the packaged one: pass `ontology_path` (and `schema_root`) to use
+  another. See [package data](#added-package-data) under Added.
 
 **Across components (validator, executor, Python SDK, binding).**
 
@@ -3046,6 +3058,25 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   domain profile. The FAQ, GROUNDED_AGENCY D.3 and the WHITEPAPER's
   adoption recommendation point at it, and their L2/L3 team milestones are
   removed.
+
+- <a id="added-package-data"></a>Python wheels and the sdist of
+  `grounded-agency`, built and tested on every push to `main` and on a pull
+  request that changes a file they are built from: Linux x86_64 and aarch64 (manylinux) and macOS x86_64 and arm64,
+  each installed in a fresh environment outside the checkout and run through
+  a smoke test (the default ontology, the bundled reference catalog and
+  domain profiles, and a workflow run) on Python 3.14, and on 3.15 for Linux
+  x86_64 and macOS arm64. The wheel carries the data the package reads at
+  run time: the capability ontology, the schemas it references, the domain
+  profiles and the workflow catalogs, under `grounded_agency/_data/schemas/`,
+  which `tools/sync_skill_schemas.py` copies from `schemas/` (`--check`
+  fails on any difference). `get_default_schema_root()` names that
+  directory's parent, the root the ontology's `$ref`s resolve against.
+  `release.yml` builds and tests them before it creates a Release, attaches
+  them to it, and publishes them to PyPI by trusted publishing. It refuses a
+  package whose `pyproject.toml` version and `__version__` differ; a release
+  that keeps a version already on PyPI uploads nothing and says so in its
+  job summary, and a pre-release tag publishes nothing to PyPI. The package is not on PyPI yet: its first release
+  there is 0.2.0, with plugin 3.0.0.
 
 ### Changed
 - RFC-0011 open questions 2 to 4 are decided (#216, #217, #218): the

@@ -103,6 +103,27 @@ python tools/validate_benchmark_deps.py
 python tools/sync_skill_schemas.py          # write what changed
 python tools/sync_skill_schemas.py --check  # CI: fail on drift
 ```
+It also writes `grounded_agency/_data/schemas/`, the data the Python package
+carries in its wheel: a byte-for-byte copy of every `.yaml` and `.json` file
+under `schemas/`, at the same path. Every file there is generated; do not edit
+it. The package reads that copy first (`get_default_ontology_path()`), so
+after editing anything under `schemas/`, run the sync before the tests.
+
+### Build and test a wheel
+```bash
+maturin build --release --out dist          # pip install maturin; the wheel for this machine
+bash .github/scripts/test_wheel.sh dist     # one wheel in dist/: installs it outside the checkout, runs scripts/wheel_smoke.py
+```
+`.github/workflows/wheels.yml` does this for every platform the release
+publishes (Linux x86_64 and aarch64, macOS x86_64 and arm64) and for the
+sdist; `ci.yml` and `release.yml` both call it. It names CI's Rust toolchain
+in its own `env` (a called workflow does not get the caller's). `release.yml`
+and every push to `main` always build the wheels. A pull request builds them
+only when it changes a file they are built from, or one that builds or tests
+them: the list `WHEEL_INPUTS` in `ci.yml`'s job `wheel-changes` (a directory
+ends with `/`). Otherwise the job "Python wheels" is skipped. A new input to
+the wheels or the sdist goes in that list and in `WHEEL_INPUTS` in
+`tests/test_ci_workflows.py`.
 
 ### Regenerate the runtime conformance fixtures
 ```bash
@@ -465,9 +486,10 @@ python tools/sync_skill_schemas.py
 This regenerates `skills/<name>/schemas/output_schema.yaml` from the ontology
 (removing orphaned generated ones), regenerates the skill-bundled
 `skills/*/reference/workflow_catalog.yaml` copies from
-`schemas/workflow_catalog.yaml` with their schema paths rewritten, and keeps the
-vendored schema copies in sync. `--check` fails on drift (CI); `--dry-run` lists
-what would change.
+`schemas/workflow_catalog.yaml` with their schema paths rewritten, keeps the
+vendored schema copies in sync, and copies `schemas/` into the Python package
+(`grounded_agency/_data/schemas/`). `--check` fails on drift (CI); `--dry-run`
+lists what would change.
 
 Then regenerate the Standard Agents binding's ontology table and annotation
 schema, and the strict JSON Schema rendering, which list every capability:
@@ -482,14 +504,26 @@ When creating a new release, update the version in `.claude-plugin/plugin.json` 
 
 A version change also updates the Versions table in `spec/ROADMAP.md` (and its sentence "Plugin X implements Standard Y"); a Standard or ontology version change also updates `meta.agent_capability_standard` in `schemas/interop/oasf_mapping.yaml` and the header of `docs/integrations/oasf_coverage.md`; a Python package version change updates both `pyproject.toml` and `__version__` in `grounded_agency/__init__.py`. `tests/test_version_lines.py` fails otherwise.
 
-Give the release its `## [vX.Y.Z] — date` section in `CHANGELOG.md`, then push an annotated tag `vX.Y.Z` on `main`. `.github/workflows/release.yml` publishes the GitHub Release with that section as its notes (a `-suffix` tag is a pre-release). Where the tag cannot be pushed, run the workflow by hand on `main` with the tag as its input: it creates the annotated tag on `main`'s head, then publishes the Release. It refuses a tag that does not match `plugin.json` or has no section, or (run by hand) one that already exists. GitHub refuses a release body over 125,000 characters: for a longer section the notes are the section's opening paragraph, its "Before you upgrade" list and a link to the full section in `CHANGELOG.md` at the tag, and the script fails when that is still too long or the section has no such list; check first with:
+Give the release its `## [vX.Y.Z] — date` section in `CHANGELOG.md`, then push an annotated tag `vX.Y.Z` on `main`. `.github/workflows/release.yml` then:
+1. refuses a tag that does not match `plugin.json` or has no section, or (run by hand) one that already exists, and refuses a package whose `pyproject.toml` version and `grounded_agency.__version__` differ;
+2. builds the Python wheels (Linux x86_64 and aarch64, macOS x86_64 and arm64) and the sdist and tests each one (`wheels.yml`);
+3. publishes the GitHub Release with that section as its notes and the wheels and sdist attached (a `-suffix` tag is a pre-release);
+4. publishes the wheels and sdist to PyPI as `grounded-agency`, by trusted publishing from the job `publish-pypi` in the environment `pypi`, with build provenance attestations. A release that changes the package raises its version (both lines above). One that keeps a version already on PyPI uploads nothing: the job `pypi-version` passes and its job summary says the package was not republished. Any answer from PyPI other than found (200) or not found (404) fails the run. A pre-release tag publishes nothing to PyPI. A failed upload is re-run alone (re-run that job); files already uploaded are skipped.
+
+Nothing is published and no tag is created unless every check and wheel test passes. Where the tag cannot be pushed, run the workflow by hand on `main` with the tag as its input: it creates the annotated tag on `main`'s head once the wheels pass, then publishes the same way. GitHub refuses a release body over 125,000 characters: for a longer section the notes are the section's opening paragraph, its "Before you upgrade" list and a link to the full section in `CHANGELOG.md` at the tag, and the script fails when that is still too long or the section has no such list; check first with:
 ```bash
 python scripts/release_notes.py vX.Y.Z
 ```
 
+One-time setup before the first release that publishes to PyPI:
+- in this repository, the GitHub environment `pypi` (*Settings → Environments*). If it limits the branches and tags that may deploy, it must allow `main` (a run by hand) and the tags `v*`;
+- on PyPI, in the organization `synapti`, a pending trusted publisher for the project `grounded-agency`: owner `synaptiai`, repository `agent-capability-standard`, workflow `release.yml`, environment `pypi`. The first upload creates the project.
+
 The plugin release that carries the renamed skills (`/capability-gap-analysis`,
 `/digital-twin-sync-loop`, ACS-59) changes two slash commands, so under
-SemVer it is a plugin MAJOR version (3.0.0). The TypeScript package has its
+SemVer it is a plugin MAJOR version (3.0.0). That release publishes the
+Python package to PyPI for the first time, as `grounded-agency` 0.2.0 (its two
+version lines change in that release). The TypeScript package has its
 own tag, `acs-core-vX.Y.Z` on `main` (its version in
 `packages/acs-core/package.json`), which `.github/workflows/publish-npm.yml`
 publishes.

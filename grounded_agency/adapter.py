@@ -128,6 +128,10 @@ SAFETY_HOOK_TIMEOUT_S: float = 60.0
 # A call argument an `acs:` anchor can cite (a §5.3 identifier).
 _IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_-]*")
 
+# The ontology the package carries, relative to the package directory:
+# tools/sync_skill_schemas.py copies schemas/ to _data/schemas/.
+BUNDLED_ONTOLOGY = Path("_data", "schemas", "capability_ontology.yaml")
+
 
 # How many calls' PreToolUse records the adapter keeps (_HookCheck): a call
 # the host never decides nor reports back (a permission rule of its own
@@ -243,34 +247,19 @@ def _find_ontology_path() -> str:
     path substitution attacks.
 
     Priority:
-    1. Package-relative path (for installed package)
-    2. Project-relative path (for development)
+    1. The copy the package carries (``grounded_agency/_data/schemas/``,
+       generated from ``schemas/`` by ``tools/sync_skill_schemas.py``), so
+       an installed wheel finds its own data wherever it runs
+    2. ``schemas/`` beside the package (a checkout without that copy)
+    3. ``schemas/`` under the working directory
     """
-    # Try package-relative path first
-    try:
-        # Python 3.9+ importlib.resources approach
-        from importlib.resources import as_file, files
-
-        package_path = files("grounded_agency").joinpath(
-            "../schemas/capability_ontology.yaml"
-        )
-        # Check if it exists
-        with as_file(package_path) as path:
-            if path.exists():
-                resolved = path.resolve(strict=True)
-                return str(resolved)
-    except ImportError, FileNotFoundError, TypeError, OSError:
-        pass
-
-    # Fallback: look relative to this file
     module_dir = Path(__file__).resolve().parent
-    for relative in [
-        "../schemas/capability_ontology.yaml",  # Development layout
-        "schemas/capability_ontology.yaml",  # Alternative layout
-    ]:
-        candidate = (module_dir / relative).resolve()
-        if candidate.exists():
-            return str(candidate)
+    for candidate in (
+        module_dir / BUNDLED_ONTOLOGY,
+        module_dir.parent / "schemas" / "capability_ontology.yaml",
+    ):
+        if candidate.is_file():
+            return str(candidate.resolve())
 
     # Final fallback: assume cwd-relative (original behavior)
     return str(Path("schemas/capability_ontology.yaml").resolve())
@@ -338,6 +327,16 @@ def get_default_ontology_path() -> str:
     if _DEFAULT_ONTOLOGY_PATH is None:
         _DEFAULT_ONTOLOGY_PATH = _find_ontology_path()
     return _DEFAULT_ONTOLOGY_PATH
+
+
+def get_default_schema_root() -> str:
+    """The directory the default ontology's ``$ref`` paths are relative to:
+    the directory above the default ontology's. In an installed package it
+    is ``grounded_agency/_data``, which holds the data the package carries
+    under ``schemas/``: the workflow catalogs (``schemas/workflow_catalog.yaml``,
+    ``schemas/workflows/``), the domain profiles (``schemas/profiles/``) and
+    the schemas the ontology and catalogs reference."""
+    return str(Path(get_default_ontology_path()).parent.parent)
 
 
 @dataclass(slots=True)

@@ -1,0 +1,97 @@
+# Manufacturing Domain Profile
+# Calibrated for industrial automation, production monitoring, and quality control.
+#
+# Status: applied where a host, a safety layer or a validator applies it
+# (Standard v1.2 §5.21); see "Status of Domain Profiles" in
+# docs/domains/README.md.
+
+domain: manufacturing
+version: "2.0.0"
+standard: "1.2.0"
+ontology: "2.2.0"
+description: |
+  Profile for manufacturing and industrial automation environments.
+  Emphasizes safety-critical operations, sensor data reliability,
+  and regulatory compliance (ISO, OSHA, FDA where applicable).
+
+trust_weights:
+  # Hardware sources (highest trust)
+  plc_system: 0.95        # Programmable Logic Controllers
+  scada_system: 0.93      # Supervisory Control and Data Acquisition
+  hardware_sensor: 0.92   # Direct sensor readings
+  mes_api: 0.90           # Manufacturing Execution System
+
+  # Enterprise sources
+  erp_system: 0.85        # Enterprise Resource Planning
+  quality_system: 0.88    # Quality Management System (QMS)
+  maintenance_system: 0.85 # CMMS data
+
+  # Human sources
+  operator_note: 0.75     # Production operator observations
+  engineer_assessment: 0.82 # Engineering evaluations
+  inspector_report: 0.88  # Quality inspector reports
+
+  # External sources
+  supplier_data: 0.70     # Supplier-provided specifications
+  vendor_manual: 0.80     # Equipment documentation
+  regulatory_standard: 0.95 # ISO/OSHA/FDA standards
+
+trust_model_reviewed: true
+trust_model_reviewed_at: "2026-02-03"
+
+risk_thresholds:
+  auto_approve: low       # Only low-risk actions auto-approved
+  require_review: medium  # Medium+ requires human review
+  require_human: high     # High-risk requires human execution
+  block_autonomous:
+    - mutate              # Never autonomous state changes
+    - send                # Never autonomous external communications
+
+checkpoint_policy:
+  # Standard v1.2 §5.21: capability ids or "*". From 1.0.0's labels:
+  # before_actuator_command and before_maintenance_action -> execute;
+  # before_process_change, before_quality_decision and before_parameter_update
+  # -> mutate; during_batch_processing (medium_risk) -> "*".
+  execute: always
+  mutate: always
+  "*": medium_risk
+
+evidence_policy:
+  required_anchor_types:
+    # §6.5 kinds: sensor_reading -> sensor; system_log -> log;
+    # operator_confirmation -> human_note; plus the kinds of domain_sources.
+    # timestamp is not a kind.
+    - log
+    - sensor
+    - human_note
+    - api
+    - record
+  minimum_confidence: 0.85  # High confidence required for manufacturing
+  require_grounding:
+    - predict               # Predictions must be grounded
+    - detect                # Detections must have evidence
+    - classify              # Classifications need justification
+    - plan                  # Plans require traceable reasoning
+
+domain_sources:
+  - name: PLC/SCADA
+    type: sensor
+    default_trust: 0.94
+  - name: Quality System
+    type: database
+    default_trust: 0.88
+  - name: MES
+    type: api
+    default_trust: 0.90
+  - name: Operator Input
+    type: human
+    default_trust: 0.75
+  - name: Equipment Logs
+    type: system_log
+    default_trust: 0.90
+
+workflows:
+  - production_line_monitoring
+  - quality_control_loop
+  - predictive_maintenance
+  - supply_chain_sync

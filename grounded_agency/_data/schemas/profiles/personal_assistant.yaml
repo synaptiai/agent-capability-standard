@@ -1,0 +1,93 @@
+# Personal Assistant Domain Profile
+# Calibrated for task management, scheduling, communication, and information research.
+#
+# Status: applied where a host, a safety layer or a validator applies it
+# (Standard v1.2 §5.21); see "Status of Domain Profiles" in
+# docs/domains/README.md.
+
+domain: personal-assistant
+version: "2.0.0"
+standard: "1.2.0"
+ontology: "2.2.0"
+description: |
+  Profile for personal productivity assistants.
+  Emphasizes user preference learning, communication safety,
+  and balanced autonomy with user oversight.
+
+trust_weights:
+  # User sources (highest trust)
+  user_explicit: 0.98     # Direct user instruction
+  user_preference: 0.92   # Learned user preferences
+  user_calendar: 0.95     # User's own calendar data
+
+  # System sources
+  email_system: 0.88      # Email metadata (not content trust)
+  calendar_api: 0.90      # Calendar service data
+  task_system: 0.88       # Task management system
+  contact_database: 0.85  # Contact information
+
+  # External sources
+  web_search: 0.60        # Internet search results
+  news_feed: 0.55         # News aggregation
+  public_api: 0.70        # Public APIs (weather, maps, etc.)
+  third_party_app: 0.65   # Third-party integrations
+
+  # Inferred sources
+  pattern_inference: 0.72 # Inferred from user patterns
+  context_inference: 0.68 # Inferred from context
+
+trust_model_reviewed: true
+trust_model_reviewed_at: "2026-02-03"
+
+risk_thresholds:
+  auto_approve: low       # Low-risk can be auto-approved
+  require_review: medium  # Medium requires user confirmation
+  require_human: high     # High-risk requires explicit user action
+  block_autonomous:
+    - send                # Never send communications autonomously
+    - mutate              # Never modify external systems autonomously
+
+checkpoint_policy:
+  # Standard v1.2 §5.21: capability ids or "*". From 1.0.0's labels:
+  # before_send_message and before_data_share -> send; before_schedule_change
+  # -> mutate; before_delegation -> delegate; before_purchase -> execute.
+  send: always
+  mutate: always
+  delegate: always
+  execute: always
+
+evidence_policy:
+  required_anchor_types:
+    # §6.5 kinds: user_instruction -> human_note; system_data -> record; plus
+    # the kinds of domain_sources. timestamp is not a kind.
+    - human_note
+    - api
+    - record
+  minimum_confidence: 0.75  # Moderate confidence for personal tasks
+  require_grounding:
+    - send                  # Communications need clear user intent
+    - delegate              # Delegations need explicit approval
+    - predict               # Predictions about user intent
+
+domain_sources:
+  - name: User Voice/Text
+    type: human
+    default_trust: 0.98
+  - name: Calendar Service
+    type: api
+    default_trust: 0.90
+  - name: Email Service
+    type: api
+    default_trust: 0.88
+  - name: Web Search
+    type: api
+    default_trust: 0.60
+  - name: Task Manager
+    type: database
+    default_trust: 0.88
+
+workflows:
+  - schedule_management
+  - information_research
+  - task_delegation
+  - communication_drafting
