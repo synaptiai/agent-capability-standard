@@ -1126,8 +1126,9 @@ class TestSyncSkillSchemas:
             "schemas/workflow_catalog.yaml",
             *module.WORKFLOW_CATALOG_TRANSITIVE_DEPS,
         ):
-            (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy(ROOT / rel, tmp_path / rel)
+            for copy in (rel, f"grounded_agency/_data/{rel}"):
+                (tmp_path / copy).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy(ROOT / copy, tmp_path / copy)
         shutil.copytree(ROOT / "skills", tmp_path / "skills")
         return tmp_path
 
@@ -1313,6 +1314,34 @@ class TestSyncSkillSchemas:
             text = path.read_text()
             assert "$ref" not in text, path.relative_to(ROOT)
             assert "STANDARD v1.2 §4.1.2" in text, path.relative_to(ROOT)
+
+    def test_package_data_is_kept_a_copy_of_the_sources(self, tmp_path: Path) -> None:
+        """grounded_agency/_data/schemas/ is schemas/ byte for byte: a stale
+        copy, a missing one and a file with no source each fail --check, and
+        a sync writes, repairs and removes them."""
+        root = self._tree(tmp_path)
+        bundle = root / "grounded_agency" / "_data"
+        stale = bundle / "schemas" / "capability_ontology.yaml"
+        stale.write_text(stale.read_text() + "# stale\n")
+        missing = bundle / "schemas" / "event_schema.yaml"
+        missing.unlink()
+        extra = bundle / "schemas" / "retired.yaml"
+        extra.write_text("kept: false\n")
+
+        check = self._sync(root, "--check")
+        assert check.returncode == 1
+        for path in (stale, missing, extra):
+            assert str(path.relative_to(root)) in check.stdout
+        assert self._sync(root).returncode == 0
+        assert self._sync(root, "--check").returncode == 0
+        assert not extra.exists()
+        sources = sorted(
+            p.relative_to(root) for p in (root / "schemas").rglob("*") if p.is_file()
+        )
+        copies = sorted(p.relative_to(bundle) for p in bundle.rglob("*") if p.is_file())
+        assert copies == sources
+        for rel in sources:
+            assert (bundle / rel).read_bytes() == (root / rel).read_bytes()
 
     def test_crlf_checkout_is_not_drift(self, tmp_path: Path) -> None:
         root = self._tree(tmp_path)
