@@ -163,8 +163,14 @@ class TestAdapterRestore:
     async def test_only_the_recorded_commit_restores_without_approval(
         self, asking_adapter: GroundedAgentAdapter
     ) -> None:
+        from grounded_agency.capabilities.mapper import absolute_git_dir
+
+        # Taken in this process's repository (the call has no cwd), as the
+        # recorder keeps it (security round 9 #2).
+        git_dir = absolute_git_dir(None)
+        assert git_dir is not None
         asking_adapter.checkpoint_tracker.create_checkpoint(
-            ["*"], "git stash create", metadata={"commit": SHA}
+            ["*"], "git stash create", metadata={"commit": SHA, "git_dir": git_dir}
         )
         # Restoring the checkpoint: a rollback, no approval, nothing used.
         assert await self._pre(asking_adapter, f"git stash apply {SHA}", "r1") == {}
