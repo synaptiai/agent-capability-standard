@@ -366,21 +366,30 @@ function refusal(
 }
 
 /**
- * A refusal or failure the layer returns with every secret in its `error`
- * and its diagnostic replaced (STANDARD 1.2.0 §6.7: no secret in a
- * diagnostic or a returned Error message): the default patterns, the
- * secrets registered layer-wide and `secrets`. Every result a grounded
- * call or a composite's nesting state returns that is not a success passes
- * through it: a nested call's refusal names the tool a composite's code
- * invoked, a name its arguments or a prompt can choose, and a call's own
- * may quote a store's error, an output member or the arguments shown.
+ * A refusal or failure the layer returns with every secret in it replaced
+ * (STANDARD 1.2.0 §6.7: no secret in a diagnostic or a returned Error
+ * message): the default patterns, the secrets registered layer-wide and
+ * `secrets`. Every member but `status` is read: a string (`error`,
+ * `error_code`, `result`, `stack`) as text, any other JSON value
+ * (`error_data`, `attachments`) member by member; a member that is not
+ * JSON (a function, binary data) cannot be read and is left out. Every
+ * result a grounded call or a composite's nesting state returns that is
+ * not a success passes through it: a nested call's refusal names the tool
+ * a composite's code invoked, a name its arguments or a prompt can choose;
+ * a call's own may quote a store's error, an output member or the
+ * arguments shown; and a tool's own error result (a nested plain tool's, a
+ * control tool's) can carry a stack trace or a response body that quotes a
+ * credential.
  */
 function redactedRefusal(result: ToolResult, secrets: readonly string[]): ToolResult {
   const values = [...secrets, ...layerSecrets()];
-  const out: ToolResult = { ...result };
-  if (typeof out.error === 'string') out.error = redactText(out.error, values);
-  if (out.error_data !== undefined) out.error_data = redactJson(out.error_data as Json, values).value as typeof out.error_data;
-  return out;
+  const out: Record<string, unknown> = { status: result.status };
+  for (const [key, value] of Object.entries(result)) {
+    if (key === 'status' || value === undefined) continue;
+    if (typeof value === 'string') out[key] = redactText(value, values);
+    else if (iJsonProblem(value, { integers: false }) === null) out[key] = redactJson(value as Json, values).value;
+  }
+  return out as unknown as ToolResult;
 }
 
 /** The name each tool defined here states for itself; see `statedName`. */
@@ -1354,11 +1363,23 @@ export function groundedTool<C extends CapabilityId, Args extends ToolArgs>(
   const { name, capability, domain } = options;
   const additional = options.additional_capabilities ?? [];
   const capabilities: CapabilityId[] = [capability, ...additional];
-  const own = effectiveFlagsOf(capabilities, options.flags);
+  // What classifies the tool is read once, here: the tools it lists (their
+  // enumerable own entries), its declared flags and approval policy, each
+  // copied and frozen. The flags, approval, plain-tool bindings and `uses`
+  // computed from them, and the listing the nesting state checks a nested
+  // call against, are then the same: a tool added to, swapped in or made
+  // non-enumerable in `options.invokes` after this is not listed (F504),
+  // and a change to `options.flags` or `options.approval` changes nothing
+  // (security round 9 #6).
+  const declaredFlags: GroundedToolOptions<C, Args>['flags'] =
+    options.flags === undefined ? undefined : Object.freeze({ ...options.flags });
+  const own = effectiveFlagsOf(capabilities, declaredFlags);
   if (own.warnings.length > 0) {
     throw new Error(`groundedTool '${name}': ${own.warnings.join('; ')}; a tool definition may not declare weaker flags`);
   }
-  const invokes = options.invokes ?? {};
+  const invokes: Readonly<Record<string, object>> = Object.freeze(
+    Object.fromEntries(Object.entries(options.invokes ?? {})),
+  );
   const invokeNames = Object.keys(invokes);
   let flags = own.flags;
   // Whether an applied profile requires a person for the call (§5.21.3).
@@ -1370,7 +1391,7 @@ export function groundedTool<C extends CapabilityId, Args extends ToolArgs>(
   // The approval a call needs (§5.18.7): the tool's own, joined with that of
   // each tool it invokes, transitively, since its approval covers their
   // nested calls (§5.18.4).
-  const declaredPolicy = options.approval ?? {};
+  const declaredPolicy: ApprovalPolicy = Object.freeze({ ...(options.approval ?? {}) });
   const problems = policyProblems(declaredPolicy);
   if (problems.length > 0) {
     throw new Error(`groundedTool '${name}': ${problems.join('; ')} (STANDARD 1.2.0 §5.14)`);
@@ -1436,7 +1457,7 @@ export function groundedTool<C extends CapabilityId, Args extends ToolArgs>(
       });
       person ||= raised.person;
     };
-    for (const c of capabilities) raise(c, { ...options.flags, risk });
+    for (const c of capabilities) raise(c, { ...declaredFlags, risk });
     for (const performed of nested) raise(performed.capability, { risk: performed.risk });
   }
   const minimums = applied.map((p) => p.policy.minimum_confidence).filter((m): m is number => m !== null);
@@ -1513,11 +1534,11 @@ export function groundedTool<C extends CapabilityId, Args extends ToolArgs>(
     capability,
     layer: CAPABILITIES[capability].layer,
     ...(domain !== undefined ? { domain } : {}),
-    ...(options.flags !== undefined && Object.keys(options.flags).length > 0 ? { flags: options.flags } : {}),
+    ...(declaredFlags !== undefined && Object.keys(declaredFlags).length > 0 ? { flags: declaredFlags } : {}),
     ...(additional.length > 0 ? { additional_capabilities: additional } : {}),
     ...(invokeNames.length > 0 ? { invokes: invokeNames } : {}),
     ...(pointer !== undefined ? { destination: pointer } : {}),
-    ...(options.approval !== undefined && Object.keys(options.approval).length > 0
+    ...(Object.keys(declaredPolicy).length > 0
       ? {
           approval: {
             ...(declaredPolicy.min_approvers !== undefined ? { min_approvers: declaredPolicy.min_approvers } : {}),
@@ -1555,7 +1576,7 @@ export function groundedTool<C extends CapabilityId, Args extends ToolArgs>(
    * that takes no token is so held to them for its nested calls too.
    */
   const raisedFor = (profiles: readonly BindingProfiles[]): { flags: SafetyFlags; person: boolean } => {
-    let joined = raisedBy(profiles, capabilities, { ...options.flags, risk });
+    let joined = raisedBy(profiles, capabilities, { ...declaredFlags, risk });
     for (const performed of nested) {
       const more = raisedBy(profiles, [performed.capability], { risk: performed.risk });
       joined = { flags: joinFlags(joined.flags, more.flags), person: joined.person || more.person };
