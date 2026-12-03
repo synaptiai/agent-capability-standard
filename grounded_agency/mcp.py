@@ -27,8 +27,11 @@ from typing import Any
 from .adapter import GroundedAgentAdapter
 from .capabilities.bindings import _MEMBERS
 from .errors import Severity, text_form
+from .state.redaction import LOG_REDACTION
 
 logger = logging.getLogger("grounded_agency.mcp")
+# Each line it logs is redacted (section 6.7): a tool name may hold a secret.
+logger.addFilter(LOG_REDACTION)
 
 # The legacy flat keys, still accepted.
 _LEGACY_FLAGS: tuple[str, ...] = (
@@ -296,7 +299,11 @@ def _guarded(tool: Any, full_name: str, adapter: GroundedAgentAdapter, cls: Any)
     """``tool`` with a handler that refuses (R407) a call the adapter's
     layer did not allow, and checks the result of a call that ran
     (:meth:`GroundedAgentAdapter.check_call_result`: the output contract,
-    R402; grounding, F505; a minimum confidence, F504)."""
+    R402; grounding, F505; a minimum confidence, F504). The tool's own
+    error result, and the error its handler raises, reach the session
+    redacted (STANDARD 1.2.0 section 6.7): the error is returned as an
+    error result, its text redacted, and not raised further, so the SDK
+    does not hand the model its unredacted text."""
     handler = tool.handler
     adapter._register_grounded_tool(full_name)
 
@@ -317,11 +324,19 @@ def _guarded(tool: Any, full_name: str, adapter: GroundedAgentAdapter, cls: Any)
                 ],
                 "is_error": True,
             }
-        result: dict[str, Any] = await handler(args)
+        try:
+            result: dict[str, Any] = await handler(args)
+        except Exception as e:
+            # Not chained, logged or raised with its text: the text may
+            # hold a secret (section 6.7).
+            text, _ = adapter.redactor.redact_text(
+                f"{full_name} failed: {type(e).__name__}: {e}"
+            )
+            return {"content": [{"type": "text", "text": text}], "is_error": True}
         refusal = adapter.check_call_result(full_name, args, result, call)
         if refusal is not None:
             return {"content": [{"type": "text", "text": refusal}], "is_error": True}
-        return result
+        return adapter._redacted_error_result(result) or result
 
     wrapped = cls(
         name=tool.name,

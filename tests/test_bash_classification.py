@@ -75,7 +75,7 @@ def _gated(mapping: ToolMapping) -> bool:
 def test_single_command_stash_classes(
     mapper: ToolCapabilityMapper, command: str, capability: str
 ) -> None:
-    mapper.is_checkpoint_commit = lambda c, _g: c == SHA
+    mapper.is_checkpoint_commit = lambda c, _g, _w: c == SHA
     mapping = _bash(mapper, command)
     assert mapping.capability_id == capability
     assert mapping.capabilities == (capability,)
@@ -85,7 +85,7 @@ def test_single_command_stash_classes(
 def test_rollback_needs_a_checkpoint_taken_earlier(
     mapper: ToolCapabilityMapper,
 ) -> None:
-    mapper.is_checkpoint_commit = lambda c, _g: c == SHA
+    mapper.is_checkpoint_commit = lambda c, _g, _w: c == SHA
     mapping = _bash(mapper, f"git stash apply {SHA}")
     assert mapping.prerequisites == frozenset({"checkpoint"})
     assert not mapping.requires_checkpoint
@@ -113,7 +113,7 @@ def test_rollback_needs_a_checkpoint_taken_earlier(
 def test_restoring_anything_but_a_recorded_checkpoint_is_gated(
     mapper: ToolCapabilityMapper, command: str
 ) -> None:
-    mapper.is_checkpoint_commit = lambda c, _g: c == SHA
+    mapper.is_checkpoint_commit = lambda c, _g, _w: c == SHA
     mapping = _bash(mapper, command)
     assert mapping.capabilities == ("mutate",), command
     assert _gated(mapping), command
@@ -163,14 +163,18 @@ class TestAdapterRestore:
     async def test_only_the_recorded_commit_restores_without_approval(
         self, asking_adapter: GroundedAgentAdapter
     ) -> None:
-        from grounded_agency.capabilities.mapper import absolute_git_dir
+        from grounded_agency.capabilities.mapper import git_location
 
         # Taken in this process's repository (the call has no cwd), as the
-        # recorder keeps it (security round 9 #2).
-        git_dir = absolute_git_dir(None)
-        assert git_dir is not None
+        # recorder keeps it: its git directory (security round 9 #2) and its
+        # work tree (security round 10).
+        location = git_location(None)
+        assert location is not None
+        git_dir, work_tree = location
         asking_adapter.checkpoint_tracker.create_checkpoint(
-            ["*"], "git stash create", metadata={"commit": SHA, "git_dir": git_dir}
+            ["*"],
+            "git stash create",
+            metadata={"commit": SHA, "git_dir": git_dir, "work_tree": work_tree},
         )
         # Restoring the checkpoint: a rollback, no approval, nothing used.
         assert await self._pre(asking_adapter, f"git stash apply {SHA}", "r1") == {}
@@ -723,7 +727,7 @@ class TestPartialClone:
         """`git stash create` and `git stash apply <checkpoint>` read only
         objects the local state holds (a probe fetched nothing for either):
         a checkpoint stays possible in a partial clone."""
-        mapper.is_checkpoint_commit = lambda c, _g: c == SHA
+        mapper.is_checkpoint_commit = lambda c, _g, _w: c == SHA
         cwd = str(partial_clone)
         created = mapper.map_tool("Bash", {"command": "git stash create"}, cwd)
         assert created.capabilities == ("checkpoint",)

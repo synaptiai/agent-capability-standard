@@ -76,7 +76,7 @@ from .state.evidence_store import (
     EvidenceStoreProtocol,
 )
 from .state.rate_limiter import RateLimitConfig, RateLimiter
-from .state.redaction import DEFAULT_REDACTOR, Redactor
+from .state.redaction import DEFAULT_REDACTOR, LOG_REDACTION, Redactor
 from .state.snapshots import FileSnapshotStore
 from .utils.project_settings import refused_project_env
 from .utils.sandbox import (
@@ -105,6 +105,8 @@ if TYPE_CHECKING:
     from .query import CostSummary
 
 logger = logging.getLogger("grounded_agency.adapter")
+# Each line it logs is redacted (section 6.7): a tool name may hold a secret.
+logger.addFilter(LOG_REDACTION)
 
 # The Claude Code permission modes in which this adapter relies on a
 # PreToolUse "ask" reaching a person through can_use_tool (or the
@@ -954,6 +956,8 @@ class GroundedAgentAdapter:
         # evidence are redacted with it, and persist and audit calls whose
         # data holds a credential are refused (§5.18.10).
         self.redactor = Redactor(self.config.secret_values)
+        # The layer's log lines are redacted with its secrets too.
+        LOG_REDACTION.add(self.redactor)
         # The tracker enforces the layer's maximum age on every checkpoint,
         # one taken through its own API or read back from its state file
         # included (STANDARD 1.2.0 section 5.18.6). Its checkpoints are
@@ -992,11 +996,11 @@ class GroundedAgentAdapter:
         self._started_at = now()
         started_at = self._started_at
         # `git stash pop|apply <commit>` is a rollback only for a commit a
-        # checkpoint of this scope recorded, run in the git directory that
-        # checkpoint was taken in (section 5.18.3).
-        self.mapper.is_checkpoint_commit = lambda commit, git_dir: (
+        # checkpoint of this scope recorded, run in the git directory and
+        # the work tree that checkpoint was taken in (section 5.18.3).
+        self.mapper.is_checkpoint_commit = lambda commit, git_dir, work_tree: (
             self.checkpoint_tracker.has_commit(
-                commit, since=started_at, git_dir=git_dir
+                commit, since=started_at, git_dir=git_dir, work_tree=work_tree
             )
         )
         self._state_lock = threading.Lock()
@@ -1276,7 +1280,19 @@ class GroundedAgentAdapter:
         capability = mapping.capability_id if mapping is not UNCLASSIFIED_TOOL else None
         if not capability:
             return None
-        policies = [p for p in self._grounding if p.requires(capability)]
+        # Each capability the call performs, its additional ones too, is a
+        # C in turn (STANDARD 1.2.0 section 5.21.3): a policy that requires
+        # any of them applies to the call's output.
+        required = [
+            c
+            for c in mapping.capabilities
+            if any(p.requires(c) for p in self._grounding)
+        ]
+        policies = [
+            p
+            for p in self._grounding
+            if any(p.requires(c) for c in mapping.capabilities)
+        ]
         if not policies and minimum is None:
             return None
         bound = [
@@ -1291,7 +1307,7 @@ class GroundedAgentAdapter:
             message = (
                 f"{tool}'s result holds no {capability} output (section 5.18.9), "
                 "so nothing grounds it, and a grounding policy requires "
-                f"{capability} (section 5.20)"
+                f"{required[0]} (section 5.20)"
             )
         else:
             for policy in policies:
@@ -1444,6 +1460,19 @@ class GroundedAgentAdapter:
             return None
         return self._result_fault(tool, args, _mcp_tool_result(response))
 
+    def _redacted_error_result(self, result: Any) -> dict[str, Any] | None:
+        """An MCP tool's error result (``is_error``) with every secret in it
+        replaced (STANDARD 1.2.0 section 6.7: a returned error carries no
+        secret, as the Standard Agents binding redacts a non-success
+        result), or None when it is not an error result or holds nothing to
+        replace. A success is the tool's output and is left as it is."""
+        if not isinstance(result, dict) or not (
+            result.get("is_error") is True or result.get("isError") is True
+        ):
+            return None
+        redacted, pointers = self.redactor.redact(result)
+        return redacted if pointers else None
+
     def _refuses_host_result(self, tool: str, args: Any, response: Any) -> bool:
         """Whether the PostToolUse hook refuses this result: the checkpoint
         recorder's test (a call whose output is refused takes no
@@ -1460,6 +1489,7 @@ class GroundedAgentAdapter:
         *,
         call: str | None,
         checkpoint_id: str | None = None,
+        **details: Any,
     ) -> str:
         """Refuse the output of a call that has run (sections 5.18.10,
         5.20): its outcome is a failure with the code, recorded against the
@@ -1476,6 +1506,7 @@ class GroundedAgentAdapter:
             outcome="failed",
             reason=reason,
             checkpoint_id=checkpoint_id,
+            **details,
         )
         if call is not None:
             with self._state_lock:
@@ -1933,6 +1964,42 @@ class GroundedAgentAdapter:
             cwd,
             boundary=self._kept_boundary(tool_name, call),
         )
+
+    def _ran_otherwise(
+        self,
+        checked: _HookCheck | None,
+        tool_name: str,
+        tool_input: Any,
+        mapping: ToolMapping,
+    ) -> dict[str, Any]:
+        """What a call's record says when it ran with other arguments, or
+        under another binding, than those its PreToolUse hook checked (a
+        permission prompt tool's ``updatedInput``, another hook's, or a
+        binding registered again while the call waited): the digest of what
+        ran (section 5.18.7, the arguments shown under the binding that
+        ran) and ``ran_otherwise``, which of the two changed, so no record
+        names a decision on one digest for a call that ran on another.
+        Logged at WARNING. Empty when the call ran as checked."""
+        if checked is None:
+            return {}
+        changed = []
+        if checked.args_key != _args_key(tool_input):
+            changed.append("arguments")
+        if checked.mapping is not None and checked.mapping != mapping:
+            changed.append("binding")
+        if not changed:
+            return {}
+        try:
+            digest: str | None = self._shown_digest(tool_name, mapping, tool_input)
+        except ValueError, TypeError:
+            digest = None
+        name, _ = self.redactor.redact_text(tool_name)
+        logger.warning(
+            "%s ran with %s other than those its PreToolUse hook checked",
+            name,
+            " and a ".join(changed),
+        )
+        return {"digest": digest, "ran_otherwise": changed}
 
     def _kept_boundary(self, tool_name: str, call: str | None) -> bool | None:
         """For a Bash call, whether the boundary held when the PreToolUse
@@ -3419,6 +3486,9 @@ class GroundedAgentAdapter:
             holder = tool_use_id or input_data.get("tool_use_id")
             if holder:
                 self._forget_call(holder)
+            # What the PreToolUse hook checked of the call, before
+            # _call_dir forgets it.
+            checked = self._hook_check(holder)
             call_dir = self._call_dir(holder, input_data)
             tool_name = input_data.get("tool_name", "")
             tool_input = input_data.get("tool_input", {})
@@ -3440,6 +3510,7 @@ class GroundedAgentAdapter:
                             "Checkpoint %s used by %s", checkpoint_id, tool_name
                         )
                 mapping = self._ran_mapping(tool_name, tool_input, call_dir, holder)
+                otherwise = self._ran_otherwise(checked, tool_name, tool_input, mapping)
                 tool_response = input_data.get("tool_response")
                 try:
                     fault = self._host_result_fault(
@@ -3458,7 +3529,7 @@ class GroundedAgentAdapter:
                     None
                     if fault is None
                     else self._fail_call(
-                        *fault, call=holder, checkpoint_id=checkpoint_id
+                        *fault, call=holder, checkpoint_id=checkpoint_id, **otherwise
                     )
                 )
                 is_error = refusal is not None
@@ -3479,9 +3550,25 @@ class GroundedAgentAdapter:
                         mapping,
                         holder,
                         checkpoint_id=checkpoint_id,
+                        **otherwise,
                     )
                 if refusal is not None:
                     return _replace_result(refusal)
+                # Another MCP server's error result reaches the session
+                # redacted, as a served tool's does (section 6.7).
+                if tool_name.startswith("mcp__"):
+                    redacted = self._redacted_error_result(
+                        _mcp_tool_result(tool_response)
+                    )
+                    if redacted is not None and isinstance(
+                        redacted.get("content"), list
+                    ):
+                        return {
+                            "hookSpecificOutput": {
+                                "hookEventName": "PostToolUse",
+                                "updatedMCPToolOutput": redacted["content"],
+                            }
+                        }
             except Exception as e:
                 logger.error("Post-call recorder failed: %s", e)
                 # Fail closed (section 5.18.8): a result this layer checks,

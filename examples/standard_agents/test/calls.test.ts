@@ -62,6 +62,7 @@ interface Fixture {
   needs?: string[];
   without?: string[];
   destination_policy?: string[];
+  grounding_policy?: CapabilityId[];
   bindings: Binding[];
   sequence: Step[];
 }
@@ -106,7 +107,7 @@ class Runner {
   readonly scripts = new Map<string, Call>();
   readonly nestedOutcomes = new Map<Call, string>();
 
-  constructor(bindings: Binding[]) {
+  constructor(bindings: Binding[], grounding?: CapabilityId[]) {
     for (const b of bindings) this.bindings.set(b.tool, b);
     const built = new Map<string, Invocable>();
     const build = (name: string): Invocable => {
@@ -126,6 +127,8 @@ class Runner {
           // The record's pointer, as the binding states it in the annotation.
           ...(b.destination !== undefined ? { destination: b.destination } : {}),
           approval: policyOf(b),
+          // A grounding policy in force in the scope (§5.20), on every tool.
+          ...(grounding !== undefined ? { grounding: { require: grounding } } : {}),
           description: name,
           args: z.object({}).passthrough(),
           now: () => this.clock,
@@ -237,7 +240,7 @@ describe("the binding's conformance statement", () => {
 
 describe('call-sequence fixtures', () => {
   it('reads all of them', () => {
-    expect(CASES).toHaveLength(33);
+    expect(CASES).toHaveLength(34);
   });
 
   afterEach(() => resetLayer());
@@ -249,7 +252,7 @@ describe('call-sequence fixtures', () => {
     const present = (fixture.without ?? []).filter((n) => FEATURES.has(n));
     skip(present.length > 0, `the fixture is for a layer without ${present.join(', ')}`);
     if (fixture.destination_policy !== undefined) configureLayer({ destinations: [fixture.destination_policy] });
-    const runner = new Runner(fixture.bindings);
+    const runner = new Runner(fixture.bindings, fixture.grounding_policy);
     for (const [index, step] of fixture.sequence.entries()) {
       if ('boundary' in step) {
         runner.t.newExecution();

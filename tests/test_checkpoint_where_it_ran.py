@@ -488,6 +488,86 @@ class TestARestoreInAnotherWorktree:
         assert not tracker.has_commit(sha, git_dir="/x/.git/worktrees/wt2")
 
 
+class TestARestoreIntoAnotherWorkTree:
+    """Security round 10: a work tree that shares the project's git
+    directory (a `.git` file naming it, or `core.worktree`) is another tree:
+    `git stash apply <commit>` there writes the project's saved changes onto
+    it, which restores other state (section 5.18.3). A restore counts as a
+    rollback only in the git directory and the work tree the checkpoint was
+    taken in."""
+
+    def _decide(self, pre: Any, command: str, cwd: Path) -> Any:
+        out = asyncio.run(
+            pre(
+                {
+                    "tool_name": "Bash",
+                    "tool_input": {"command": command},
+                    "cwd": str(cwd),
+                    "tool_use_id": "toolu_restore",
+                },
+                "toolu_restore",
+                None,
+            )
+        )
+        return out.get("hookSpecificOutput", {}).get("permissionDecision")
+
+    def test_the_recorder_keeps_the_work_tree(
+        self, tmp_path: Path, outside: Path
+    ) -> None:
+        project, _, adapter, _, _ = TestARestoreInAnotherWorktree()._taken(tmp_path)
+        active = adapter.checkpoint_tracker.get_active_checkpoint()
+        assert active is not None
+        assert active.metadata["work_tree"] == git(
+            project, "rev-parse", "--show-toplevel"
+        )
+
+    def test_a_tree_whose_git_file_names_the_projects_git_dir_is_gated(
+        self, tmp_path: Path, outside: Path
+    ) -> None:
+        project, _, adapter, pre, printed = TestARestoreInAnotherWorktree()._taken(
+            tmp_path
+        )
+        command = f"git stash apply {printed}"
+        sub = project / "sub"
+        sub.mkdir()
+        (sub / ".git").write_text(f"gitdir: {project / '.git'}\n")
+        there = adapter.mapper.map_tool("Bash", {"command": command}, str(sub))
+        assert "rollback" not in there.capabilities
+        assert there.requires_checkpoint and there.requires_approval
+        assert self._decide(pre, command, sub) == "deny"
+
+    def test_a_core_worktree_elsewhere_is_gated(
+        self, tmp_path: Path, outside: Path
+    ) -> None:
+        project, _, adapter, pre, printed = TestARestoreInAnotherWorktree()._taken(
+            tmp_path
+        )
+        command = f"git stash apply {printed}"
+        assert self._decide(pre, command, project) is None  # control
+        elsewhere = tmp_path / "elsewhere"
+        elsewhere.mkdir()
+        git(project, "config", "core.worktree", str(elsewhere))
+        there = adapter.mapper.map_tool("Bash", {"command": command}, str(project))
+        assert "rollback" not in there.capabilities
+        assert self._decide(pre, command, project) == "deny"
+
+    def test_a_checkpoint_with_no_work_tree_restores_nowhere(
+        self, tracker: CheckpointTracker
+    ) -> None:
+        sha = "b" * 40
+        tracker.create_checkpoint(
+            ["*"], "no work tree", metadata={"commit": sha, "git_dir": "/x/.git"}
+        )
+        assert not tracker.has_commit(sha, git_dir="/x/.git", work_tree="/x")
+        tracker.create_checkpoint(
+            ["*"],
+            "taken",
+            metadata={"commit": sha, "git_dir": "/x/.git", "work_tree": "/x"},
+        )
+        assert tracker.has_commit(sha, git_dir="/x/.git", work_tree="/x")
+        assert not tracker.has_commit(sha, git_dir="/x/.git", work_tree="/x/sub")
+
+
 class TestSiblings:
     def test_a_repository_git_on_path_takes_none(
         self, tmp_path: Path, outside: Path, tracker: CheckpointTracker

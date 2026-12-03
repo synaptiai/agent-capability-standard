@@ -1320,6 +1320,79 @@ class TestWrapOptionsApproval:
         assert _reason(refused).startswith(F502)
         assert "approval.expires" in _reason(refused)
 
+    @pytest.mark.parametrize(
+        ("ran", "rebind", "changed"),
+        [
+            ({"job": "drop-database"}, None, ["arguments"]),
+            ({"job": "report"}, "mutate", ["binding"]),
+            ({"job": "drop-database"}, "mutate", ["arguments", "binding"]),
+        ],
+    )
+    @pytest.mark.asyncio
+    async def test_a_call_that_ran_otherwise_is_recorded_as_it_ran(
+        self,
+        asking_adapter: GroundedAgentAdapter,
+        ran: dict[str, Any],
+        rebind: str | None,
+        changed: list[str],
+    ) -> None:
+        """A permission prompt tool's allow may carry other arguments
+        (``updatedInput``), and a binding may be registered again while it
+        decides; this layer sees neither before the call runs. The call's
+        record names the digest of what ran and what changed, so no record
+        says a decision on one digest let a call run on another (STANDARD
+        1.2.0 §5.18.7, security round 10). Before, the record was a bare
+        'ran'."""
+        asking_adapter.mapper.register_mcp_tool("mcp__ops__run", "execute")
+        wrapped = asking_adapter.wrap_options(
+            ClaudeAgentOptions(permission_prompt_tool_name="mcp__approvals__prompt")
+        )
+        call = {
+            "tool_name": "mcp__ops__run",
+            "tool_input": {"job": "report"},
+            "session_id": "s1",
+            "permission_mode": "default",
+        }
+        assert _decision(await _pre(wrapped)(call, "r1", None)) == "ask"
+        if rebind:
+            asking_adapter.mapper.register_mcp_tool("mcp__ops__run", rebind)
+        for entry in wrapped.hooks["PostToolUse"]:
+            for hook in entry.hooks:
+                await hook({**call, "tool_input": ran, "tool_response": {}}, "r1", None)
+        asked, record = [
+            r for r in asking_adapter.call_records if r.get("call") == "r1"
+        ]
+        assert asked["decision"] == "asked"
+        # An empty result fails the output contract (R402): the outcome
+        # is "failed", and its record names what ran all the same.
+        assert record["decision"] == "failed"
+        assert record["ran_otherwise"] == changed
+        assert record["capability"] == (rebind or "execute")
+        assert record["digest"] != asked["digest"]
+
+    @pytest.mark.asyncio
+    async def test_a_call_that_ran_as_checked_names_no_change(
+        self, asking_adapter: GroundedAgentAdapter
+    ) -> None:
+        """The control: a call that ran with the arguments and binding its
+        hook checked has a plain 'ran' record."""
+        asking_adapter.mapper.register_mcp_tool("mcp__ops__run", "execute")
+        wrapped = asking_adapter.wrap_options(
+            ClaudeAgentOptions(permission_prompt_tool_name="mcp__approvals__prompt")
+        )
+        call = {
+            "tool_name": "mcp__ops__run",
+            "tool_input": {"job": "report"},
+            "session_id": "s1",
+        }
+        await _pre(wrapped)(call, "r1", None)
+        for entry in wrapped.hooks["PostToolUse"]:
+            for hook in entry.hooks:
+                await hook({**call, "tool_response": {}}, "r1", None)
+        record = asking_adapter.call_records[-1]
+        assert record["decision"] == "failed"
+        assert "ran_otherwise" not in record and "digest" not in record
+
     @staticmethod
     def _rewrap_with_prompt_tool(adapter: GroundedAgentAdapter) -> Any:
         """Wrap, then set a permission prompt tool (dropping the callback,
@@ -1756,3 +1829,95 @@ class TestMcpFactoryDeclarations:
                 adapter=asking_adapter,
             )
         assert asking_adapter.mapper.map_tool("mcp__db__drop", {}) is UNCLASSIFIED_TOOL
+
+
+class TestLogLinesAreRedacted:
+    """The layer's log of what it did is an audit record (STANDARD 1.2.0
+    section 6.4) and carries no secret (section 6.7): a line that names a
+    tool, whose name may hold a registered value, is redacted as the call's
+    record is. Before (security round 10), "Checkpoint ... used by <tool>",
+    "<tool> requires approval and the wrapped options have no can_use_tool
+    callback" and the checkpoint recorder's "taken by <tool>" named it as
+    given."""
+
+    SECRET = "Zq7pW3xLm9TbV2kR8sYc"
+
+    def _adapter(
+        self, ontology_path: str, tmp_path: Path, approval: str, capability: str
+    ) -> tuple[GroundedAgentAdapter, str]:
+        adapter = GroundedAgentAdapter(
+            _config(
+                ontology_path,
+                tmp_path,
+                secret_values=[self.SECRET],
+                approval=approval,
+            )
+        )
+        tool = f"mcp__srv__deploy_{self.SECRET}"
+        adapter.mapper.register_mcp_tool(tool, capability)
+        adapter.create_checkpoint(["*"], "before")
+        return adapter, tool
+
+    @pytest.mark.asyncio
+    async def test_a_used_checkpoints_line(
+        self, ontology_path: str, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        adapter, tool = self._adapter(ontology_path, tmp_path, "off", "mutate")
+        caplog.set_level(logging.DEBUG, logger="grounded_agency")
+        call = {"tool_name": tool, "tool_input": {}, "tool_use_id": "c1"}
+        await adapter._make_pretooluse_safety_hook()(call, "c1", None)
+        await adapter._make_mutation_consumer()(
+            {**call, "tool_response": {"content": [{"type": "text", "text": "ok"}]}},
+            "c1",
+            None,
+        )
+        assert any(
+            "used by mcp__srv__deploy_[REDACTED]" in r.getMessage()
+            for r in caplog.records
+        )
+        assert not any(self.SECRET in r.getMessage() for r in caplog.records)
+
+    @pytest.mark.asyncio
+    async def test_a_denial_for_want_of_a_callback(
+        self, ontology_path: str, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        adapter, tool = self._adapter(ontology_path, tmp_path, "ask", "mutate")
+        caplog.set_level(logging.DEBUG, logger="grounded_agency")
+        call = {
+            "tool_name": tool,
+            "tool_input": {},
+            "tool_use_id": "c2",
+            "permission_mode": "default",
+        }
+        await adapter._make_pretooluse_safety_hook()(call, "c2", None)
+        result = await adapter._make_permission_callback(None)(tool, {}, _ctx("c2"))
+        assert _denied(result)
+        assert any("no can_use_tool callback" in r.getMessage() for r in caplog.records)
+        assert not any(self.SECRET in r.getMessage() for r in caplog.records)
+
+    @pytest.mark.asyncio
+    async def test_a_taken_checkpoints_line(
+        self, ontology_path: str, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        from grounded_agency.hooks.skill_tracker import create_checkpoint_recorder
+
+        adapter, tool = self._adapter(ontology_path, tmp_path, "off", "checkpoint")
+        caplog.set_level(logging.DEBUG, logger="grounded_agency")
+        recorder = create_checkpoint_recorder(
+            adapter.checkpoint_tracker, adapter.mapper
+        )
+        await recorder(
+            {
+                "tool_name": tool,
+                "tool_input": {},
+                "tool_use_id": "c3",
+                "tool_response": {"content": [{"type": "text", "text": "ok"}]},
+            },
+            "c3",
+            None,
+        )
+        assert any(
+            "taken by mcp__srv__deploy_[REDACTED]" in r.getMessage()
+            for r in caplog.records
+        )
+        assert not any(self.SECRET in r.getMessage() for r in caplog.records)

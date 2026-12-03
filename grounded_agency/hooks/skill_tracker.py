@@ -20,14 +20,17 @@ import subprocess
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
-from ..capabilities.mapper import ToolCapabilityMapper, absolute_git_dir
+from ..capabilities.mapper import ToolCapabilityMapper, git_location
 from ..state.checkpoint_tracker import CheckpointTracker
+from ..state.redaction import LOG_REDACTION
 from ..utils.git import SAFE_GIT_OPTIONS, safe_git_environment
 
 if TYPE_CHECKING:
     from .._types import HookCallback, HookContext
 
 logger = logging.getLogger("grounded_agency.hooks.skill_tracker")
+# Each line it logs is redacted (section 6.7): a tool name may hold a secret.
+logger.addFilter(LOG_REDACTION)
 
 # A commit id as `git stash create` prints it (SHA-1 or SHA-256).
 _COMMIT = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
@@ -254,12 +257,14 @@ def create_checkpoint_recorder(
                 metadata["source"] = "git stash create"
                 metadata["commit"] = commit
                 # Where it was taken: a restore counts as a rollback only in
-                # the same git directory (section 5.18.3; linked worktrees
-                # share one object store). None where git gives none, and
-                # then no restore counts.
-                git_dir = await asyncio.to_thread(absolute_git_dir, cwd)
-                if git_dir is not None:
-                    metadata["git_dir"] = git_dir
+                # the same git directory and work tree (section 5.18.3;
+                # linked worktrees share one object store, and a `.git` file
+                # or core.worktree gives another tree the same git
+                # directory). None where git gives neither, and then no
+                # restore counts.
+                location = await asyncio.to_thread(git_location, cwd)
+                if location is not None:
+                    metadata["git_dir"], metadata["work_tree"] = location
                 metadata["untracked_not_captured"] = True
                 scope: Any = ["*"]
             else:

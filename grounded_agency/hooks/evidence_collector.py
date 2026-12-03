@@ -15,12 +15,14 @@ from typing import TYPE_CHECKING, Any
 from .. import _core
 from ..capabilities.mapper import UNCLASSIFIED_TOOL, ToolCapabilityMapper
 from ..state.evidence_store import EvidenceAnchor, EvidenceStoreProtocol
-from ..state.redaction import DEFAULT_REDACTOR, Redactor
+from ..state.redaction import DEFAULT_REDACTOR, LOG_REDACTION, Redactor
 
 if TYPE_CHECKING:
     from .._types import HookCallback, HookContext
 
 logger = logging.getLogger("grounded_agency.hooks.evidence_collector")
+# Each line it logs is redacted (section 6.7): a tool name may hold a secret.
+logger.addFilter(LOG_REDACTION)
 
 
 def response_digest(response: Any, redactor: Redactor = DEFAULT_REDACTOR) -> str | None:

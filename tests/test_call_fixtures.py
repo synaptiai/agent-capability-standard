@@ -42,6 +42,7 @@ from claude_agent_sdk import (
 from grounded_agency import (
     GroundedAgentAdapter,
     GroundedAgentConfig,
+    GroundingPolicy,
     ToolCapabilityMapper,
 )
 from grounded_agency.errors import Severity
@@ -219,7 +220,7 @@ def test_the_statement_matches_the_adapter(
 
 
 def test_there_are_fixtures() -> None:
-    assert len(CASES) == 33
+    assert len(CASES) == 34
 
 
 def _output(capability: str, adapter: GroundedAgentAdapter, n: int) -> dict[str, Any]:
@@ -420,6 +421,11 @@ async def test_call_fixture(
             ontology_path=ontology_path,
             checkpoint_dir=str(tmp_path / ".cp"),
             allowed_destinations=fixture.get("destination_policy"),
+            grounding=(
+                (GroundingPolicy(require=frozenset(fixture["grounding_policy"])),)
+                if "grounding_policy" in fixture
+                else ()
+            ),
         ),
         clock=clock,
     )

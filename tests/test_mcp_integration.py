@@ -13,6 +13,7 @@ import json
 from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -1751,3 +1752,124 @@ class TestOtherServersOutputs:
             assert "mcp__ext__find" not in caplog.text
             adapter._warn_unchecked_output(adapter.mapper.map_tool("Grep", {}), "Grep")
             assert "Grep" in caplog.text
+
+
+class TestErrorResultsAreRedacted:
+    """A served tool's own error result, and the error its handler raises,
+    reach the session redacted, as the Standard Agents binding redacts a
+    non-success result (STANDARD 1.2.0 section 6.7): a returned error carries
+    no secret. So does another server's error result at PostToolUse. Before
+    (security round 10), the error result was returned as built and the
+    exception went up to the SDK, which handed the model its text; a
+    success is the tool's output and is left as it is."""
+
+    REGISTERED = "Zq7pW3xLm9TbV2kR8sYc"
+    # A GitHub-format token, built here so no file holds one.
+    TOKEN = "gh" + "p_" + "a1B2" * 9
+
+    def _adapter(self, ontology_path: str, tmp_path: Path) -> GroundedAgentAdapter:
+        return GroundedAgentAdapter(
+            GroundedAgentConfig(
+                ontology_path=ontology_path,
+                checkpoint_dir=str(tmp_path / ".checkpoints"),
+                secret_values=[self.REGISTERED],
+                approval="off",
+            )
+        )
+
+    async def _served_call(
+        self,
+        adapter: GroundedAgentAdapter,
+        monkeypatch: pytest.MonkeyPatch,
+        handler: Callable[[dict[str, object]], Any],
+    ) -> str:
+        """The text the SDK's own server delivers for one allowed call of a
+        served search tool whose handler is ``handler``."""
+        import claude_agent_sdk
+        from claude_agent_sdk import tool
+
+        from grounded_agency.mcp import create_grounded_mcp_server
+
+        @tool("find", "Searches.", {"q": str})
+        async def find(args: dict[str, object]) -> dict[str, object]:
+            return await handler(args)
+
+        find.metadata = {"capability": "search"}  # type: ignore[attr-defined]
+        build = claude_agent_sdk.build_tool_server
+        captured: dict[str, Any] = {}
+
+        def capture(name: str, version: str, tools: object, run_tool: object) -> object:
+            captured["run_tool"] = run_tool
+            return build(name, version, tools, run_tool)  # type: ignore[arg-type]
+
+        monkeypatch.setattr(claude_agent_sdk, "build_tool_server", capture)
+        create_grounded_mcp_server(
+            name="srv", version="1.0.0", tools=[find], adapter=adapter
+        )
+        hook = adapter._make_pretooluse_safety_hook()
+        payload = {
+            "tool_name": "mcp__srv__find",
+            "tool_input": {"q": "x"},
+            "tool_use_id": "c1",
+        }
+        assert await hook(payload, "c1", None) == {}
+        delivered = (await captured["run_tool"]("find", {"q": "x"})).model_dump(
+            by_alias=True, exclude_none=True
+        )
+        return json.dumps(delivered)
+
+    @pytest.mark.asyncio
+    async def test_a_served_tools_error_result_is_redacted(
+        self, ontology_path: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        async def fails(args: dict[str, object]) -> dict[str, object]:
+            text = f"upstream 401 for key {self.REGISTERED}; token {self.TOKEN}"
+            return {"content": [{"type": "text", "text": text}], "is_error": True}
+
+        text = await self._served_call(
+            self._adapter(ontology_path, tmp_path), monkeypatch, fails
+        )
+        assert self.REGISTERED not in text and self.TOKEN not in text
+        assert "upstream 401 for key [REDACTED]" in text
+
+    @pytest.mark.asyncio
+    async def test_the_error_a_served_tool_raises_is_redacted(
+        self, ontology_path: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        async def raises(args: dict[str, object]) -> dict[str, object]:
+            raise RuntimeError(f"auth failed key={self.REGISTERED} token {self.TOKEN}")
+
+        text = await self._served_call(
+            self._adapter(ontology_path, tmp_path), monkeypatch, raises
+        )
+        assert self.REGISTERED not in text and self.TOKEN not in text
+        assert "RuntimeError: auth failed" in text
+
+    @pytest.mark.asyncio
+    async def test_a_success_is_left_as_it_is(
+        self, ontology_path: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The control: an output the tool returns is its output."""
+        found = {"results": [self.TOKEN], "evidence_anchors": [], "confidence": 1}
+
+        async def finds(args: dict[str, object]) -> dict[str, object]:
+            return {"content": [{"type": "text", "text": json.dumps(found)}]}
+
+        text = await self._served_call(
+            self._adapter(ontology_path, tmp_path), monkeypatch, finds
+        )
+        assert self.TOKEN in text
+
+    @pytest.mark.asyncio
+    async def test_another_servers_error_result_is_redacted(
+        self, ontology_path: str, tmp_path: Path
+    ) -> None:
+        adapter = self._adapter(ontology_path, tmp_path)
+        adapter.mapper.register_mcp_tool("mcp__ext__find", capability_id="search")
+        error = {
+            "content": [{"type": "text", "text": f"bad key {self.REGISTERED}"}],
+            "is_error": True,
+        }
+        results = await TestOtherServersOutputs._call(adapter, "mcp__ext__find", error)
+        replaced = TestOtherServersOutputs._replaced(results)
+        assert replaced == [[{"type": "text", "text": "bad key [REDACTED]"}]]
