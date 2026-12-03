@@ -423,13 +423,15 @@ findings file and the PVC review, checked against the tree.
         (two F503 fixtures, an approved step that fails, a version-1
         restore), which are already in Upgrading;
   - [ ] the README badges;
-  - [ ] delete the "not yet published" clauses in the install
-        documentation.
+  - [ ] delete the "not yet published" clauses and their "until then"
+        sentences in the install documentation and the CHANGELOG entry
+        (`git grep -n "not yet published" -- '*.md' ':!tasks'`).
 - [ ] Tag `v3.0.0`.
 - [ ] Install `grounded-agency` from PyPI and check it.
 - [ ] npm: dry run, token, publish, then install and check.
 - [ ] Marketplace pull request.
-- [ ] Close #77 and #56; comment on #83 and #113.
+- [ ] Close #77 and #56; comment on #83 (it stays open for Go and Java)
+      and #113.
 - [ ] Check the live site.
 
 ## Round 2: fix our side, pull request, merge

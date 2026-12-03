@@ -480,7 +480,7 @@ async with ClaudeSDKClient(options) as client:
 
 See [docs/integrations/claude_agent_sdk.md](docs/integrations/claude_agent_sdk.md) for the full integration guide.
 
-**Install the Python package:** it is published to PyPI as `grounded-agency`, with prebuilt wheels for Linux (x86_64, aarch64) and macOS (x86_64, arm64), starting with its first published version, which is not yet published. Until then, install it from a clone; the install compiles its Rust core, so it needs Python >= 3.14 and Rust >= 1.88:
+**Install the Python package:** `pip install "grounded-agency[sdk]"`. It is published to PyPI as `grounded-agency`, with prebuilt wheels for Linux (x86_64, aarch64) and macOS (x86_64, arm64), starting with its first published version, which is not yet published. Until then, install it from a clone; the install compiles its Rust core, so it needs Python >= 3.14 and Rust >= 1.88:
 
 ```bash
 git clone https://github.com/synaptiai/agent-capability-standard.git
