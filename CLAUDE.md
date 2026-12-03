@@ -117,7 +117,13 @@ bash .github/scripts/test_wheel.sh dist     # one wheel in dist/: installs it ou
 `.github/workflows/wheels.yml` does this for every platform the release
 publishes (Linux x86_64 and aarch64, macOS x86_64 and arm64) and for the
 sdist; `ci.yml` and `release.yml` both call it. It names CI's Rust toolchain
-in its own `env` (a called workflow does not get the caller's).
+in its own `env` (a called workflow does not get the caller's). `release.yml`
+and every push to `main` always build the wheels. A pull request builds them
+only when it changes a file they are built from, or one that builds or tests
+them: the list `WHEEL_INPUTS` in `ci.yml`'s job `wheel-changes` (a directory
+ends with `/`). Otherwise the job "Python wheels" is skipped. A new input to
+the wheels or the sdist goes in that list and in `WHEEL_INPUTS` in
+`tests/test_ci_workflows.py`.
 
 ### Regenerate the runtime conformance fixtures
 ```bash

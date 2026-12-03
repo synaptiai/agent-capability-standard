@@ -210,6 +210,134 @@ def test_the_upload_runs_only_when_the_version_is_new() -> None:
     assert jobs["publish-pypi"]["if"] == "needs.pypi-version.outputs.publish == 'true'"
 
 
+# What the wheels and the sdist are built from (pyproject.toml's [tool.maturin]
+# and readme, the sdist's schemas/ and skills/, the license files), what
+# generates the package data, and what builds and tests them. A pull request
+# that changes none of these skips the wheel jobs.
+WHEEL_INPUTS = [
+    "grounded_agency/",
+    "core/",
+    "schemas/",
+    "skills/",
+    "pyproject.toml",
+    "constraints.txt",
+    "README.md",
+    "LICENSE",
+    "NOTICE",
+    "tools/sync_skill_schemas.py",
+    ".github/workflows/wheels.yml",
+    ".github/workflows/ci.yml",
+    ".github/workflows/release.yml",
+    ".github/scripts/test_wheel.sh",
+    "scripts/wheel_smoke.py",
+]
+
+
+def test_the_wheel_inputs_are_the_build_inputs() -> None:
+    job = CI["jobs"]["wheel-changes"]
+    (step,) = [s for s in steps(job) if s.get("id") == "changes"]
+    assert step["env"]["WHEEL_INPUTS"].split() == WHEEL_INPUTS
+    for entry in WHEEL_INPUTS:
+        assert (ROOT / entry).exists(), entry
+
+
+def decide(
+    tmp_path: Path, event: str, changed: list[str], moved: dict[str, str] | None = None
+) -> str:
+    """Run ci.yml's wheel-changes step in a repository whose pull request
+    head changes ``changed`` from its base and moves each file of ``moved``
+    (present in the base) to its value; return the step's ``build``
+    output."""
+    job = CI["jobs"]["wheel-changes"]
+    (step,) = [s for s in steps(job) if s.get("id") == "changes"]
+    repo = tmp_path / "repo"
+    repo.mkdir(parents=True)
+
+    def git(*args: str) -> str:
+        return subprocess.run(
+            ["git", "-c", "user.name=t", "-c", "user.email=t@t", *args],
+            cwd=repo,
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+
+    git("init", "-q")
+    (repo / "base.txt").write_text("base\n")
+    for source in moved or {}:
+        (repo / source).parent.mkdir(parents=True, exist_ok=True)
+        (repo / source).write_text("moved unchanged\n")
+    git("add", "-A")
+    git("commit", "-q", "-m", "base")
+    base = git("rev-parse", "HEAD")
+    for name in changed:
+        (repo / name).parent.mkdir(parents=True, exist_ok=True)
+        (repo / name).write_text("changed\n")
+    for source, target in (moved or {}).items():
+        (repo / target).parent.mkdir(parents=True, exist_ok=True)
+        git("mv", source, target)
+    git("add", "-A")
+    git("commit", "-q", "--allow-empty", "-m", "head")
+    head = git("rev-parse", "HEAD")
+    outputs = tmp_path / "outputs"
+    outputs.write_text("")
+    env = {
+        **os.environ,
+        **{k: str(v) for k, v in step["env"].items() if "${{" not in str(v)},
+        "EVENT": event,
+        "BASE": base,
+        "HEAD": head,
+        "GITHUB_OUTPUT": str(outputs),
+    }
+    subprocess.run(
+        ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", step["run"]],
+        cwd=repo,
+        env=env,
+        check=True,
+        timeout=60,
+    )
+    (line,) = [x for x in outputs.read_text().splitlines() if x.startswith("build=")]
+    return line.removeprefix("build=")
+
+
+def test_a_pull_request_builds_wheels_only_when_an_input_changes(
+    tmp_path: Path,
+) -> None:
+    cases = {
+        "docs": (["docs/guide.md", "site/src/x.ts"], "false"),
+        "package": (["grounded_agency/adapter.py"], "true"),
+        "core": (["docs/a.md", "core/src/lib.rs"], "true"),
+        "schemas": (["schemas/profiles/x.yaml"], "true"),
+        "skills": (["skills/plan/SKILL.md"], "true"),
+        "pyproject": (["pyproject.toml"], "true"),
+        "readme": (["README.md"], "true"),
+        "smoke": (["scripts/wheel_smoke.py"], "true"),
+        "workflow": ([".github/workflows/wheels.yml"], "true"),
+        "lookalike": (["schemas_old/x.yaml", "docs/pyproject.toml"], "false"),
+    }
+    for name, (changed, expected) in cases.items():
+        assert decide(tmp_path / name, "pull_request", changed) == expected, name
+
+
+def test_moving_a_file_out_of_the_package_builds_wheels(tmp_path: Path) -> None:
+    """A rename lists only its new path unless renames are split."""
+    moved = {"grounded_agency/old.py": "docs/old.py"}
+    assert decide(tmp_path, "pull_request", [], moved) == "true"
+
+
+def test_main_always_builds_wheels(tmp_path: Path) -> None:
+    assert decide(tmp_path, "push", ["docs/guide.md"]) == "true"
+    job = CI["jobs"]["python-wheels"]
+    assert job["needs"] == "wheel-changes"
+    assert job["if"] == "needs.wheel-changes.outputs.build == 'true'"
+
+
+def test_a_release_always_builds_wheels() -> None:
+    job = RELEASE["jobs"]["wheels"]
+    assert job["needs"] == "check"
+    assert "if" not in job
+
+
 def test_publish_runs_only_from_main_or_a_pushed_tag() -> None:
     release_job = RELEASE["jobs"]["check"]
     (publish_job,) = PUBLISH["jobs"].values()

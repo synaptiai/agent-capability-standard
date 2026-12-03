@@ -3060,8 +3060,8 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   removed.
 
 - <a id="added-package-data"></a>Python wheels and the sdist of
-  `grounded-agency`, built and tested on every pull request and push to
-  `main`: Linux x86_64 and aarch64 (manylinux) and macOS x86_64 and arm64,
+  `grounded-agency`, built and tested on every push to `main` and on a pull
+  request that changes a file they are built from: Linux x86_64 and aarch64 (manylinux) and macOS x86_64 and arm64,
   each installed in a fresh environment outside the checkout and run through
   a smoke test (the default ontology, the bundled reference catalog and
   domain profiles, and a workflow run) on Python 3.14, and on 3.15 for Linux
