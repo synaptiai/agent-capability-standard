@@ -3048,6 +3048,12 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   removed.
 
 ### Changed
+- The README, the quickstart, the Claude Agent SDK guide and the
+  TypeScript package's README say where the packages are published:
+  `grounded-agency` on PyPI, with prebuilt wheels for Linux (x86_64,
+  aarch64) and macOS (x86_64, arm64), and `@synaptiai/acs-core` on npm
+  from version 0.1.0. Both are not yet published; until then both are
+  built from a clone of the repository.
 - Plugin hooks: every directory the hooks create for the layer's records
   is mode 700 and every record file mode 600, whatever umask Claude Code
   started with; the project's own files are unchanged.

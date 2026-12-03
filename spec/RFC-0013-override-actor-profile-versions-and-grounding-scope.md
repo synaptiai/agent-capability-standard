@@ -309,7 +309,11 @@ alter no released version.
 
 1. Should a profile's trust model review become a structured record
    (reviewer role, date, stakeholders, notes) with a staleness warning, as
-   issue #164 part C asks, in 1.3.0?
+   issue #164 part C asks, in 1.3.0? Tracked in
+   [#164](https://github.com/synaptiai/agent-capability-standard/issues/164)
+   (part C).
 2. Should `requires_person` be settable per domain, through the profile,
    so that a high-risk domain's profile can require a person while the
-   deployment's trust model allows agents elsewhere?
+   deployment's trust model allows agents elsewhere? Tracked in
+   [#239](https://github.com/synaptiai/agent-capability-standard/issues/239),
+   for Standard 1.3.0.

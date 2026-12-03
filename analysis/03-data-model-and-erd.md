@@ -937,8 +937,8 @@ class ToolMapping:
 | `Edit` | mutate | high | Yes | Yes |
 | `MultiEdit` | mutate | high | Yes | Yes |
 | `NotebookEdit` | mutate | high | Yes | Yes |
-| `Task` | delegate | medium | No | No |
-| `Skill` | invoke | medium | No | No |
+| `Task`, `Agent` | delegate, and Bash's worst case: mutate and send | high | Yes | Yes |
+| `Skill` | invoke, and Bash's worst case: mutate and send | high | Yes | Yes |
 | `AskUser` | inquire | low | No | No |
 | `TodoRead` | recall | low | No | No |
 | `TodoWrite` | persist | low | Yes | No |

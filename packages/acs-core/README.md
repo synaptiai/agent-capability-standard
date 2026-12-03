@@ -23,6 +23,30 @@ Package 0.1.0 implements the Agent Capability Standard 1.2.0
 2.2.0. The package is versioned on its own line; see the
 [roadmap](../../spec/ROADMAP.md).
 
+## Install
+
+The package is published to npm as `@synaptiai/acs-core` starting with
+version 0.1.0, which is not yet published:
+
+```bash
+npm install @synaptiai/acs-core
+```
+
+```ts
+import { effectiveFlags } from '@synaptiai/acs-core';
+import { AcsCore } from '@synaptiai/acs-core/wasm';
+```
+
+Until then, build it from a clone of this repository, in
+`packages/acs-core/` (the WebAssembly build needs Rust; see
+[Develop](#develop)):
+
+```bash
+npm ci             # install the exact versions in package-lock.json
+npm run build:wasm # build core/ for wasm32-unknown-unknown into dist/acs_core.wasm
+npm run build      # compile to dist/ and bundle dist/documents.json
+```
+
 ## What it holds
 
 | Module | What |

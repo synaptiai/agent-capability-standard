@@ -330,26 +330,16 @@ findings file and the PVC review, checked against the tree.
      and Q30 are asked together in one clarifications issue, grouped by
      topic, after the maintainers first respond to #58 to #69 upstream.
      Drop from it any question their answers settle.
-2. **Release 3.0.0.**
-   - Versions: `plugin.json`, `pyproject.toml` and `__version__` (0.1.0;
-     the foundation design planned 0.2.0), and both `CITATION.cff` files
-     (still 1.1.0).
-   - Standard 1.2.0 released as Standard once it meets the release criteria
-     in spec/GOVERNANCE.md, "Standard versions" (1.1.0 becomes Supported);
-     the ROADMAP; CHANGELOG [Unreleased]
-     becomes `[v3.0.0]`, which `release.yml` requires; then the tag.
-   - The release notes must warn about the hooks' behaviour changes and
-     the 1.1 runs that end differently (two F503 fixtures, an approved
-     step that fails, a version-1 restore), which are already in Upgrading.
-   - Close issue #77, which the Candidate delivers; #83 stays open for Go
-     and Java.
+2. **Release 3.0.0.** Decided on 3 December 2026; the plan is in
+   "Release 3.0.0" below.
 3. **ACS-Q10** (attendance of a thread no trigger started): answered as
    guidance in the two guides and the findings file (#152). Open: whether
    the rule (attended when a person can answer within the request's
    `expires`) becomes a requirement, a candidate for a 1.3 RFC alongside
    the RFC questions of #151.
 4. **npm:** a tag `acs-core-v0.1.0` on main, with `NPM_PUBLISH_ENABLED` and
-   `NPM_TOKEN` set; otherwise the job is a dry run. The site's deploy has
+   `NPM_TOKEN` set; otherwise the job is a dry run. Planned in
+   "Release 3.0.0" below. The site's deploy has
    the same kind of gate (`SITE_DEPLOY_ENABLED` and the Cloudflare
    secrets).
 5. **The binding** has not run in a Standard Agents runtime.
@@ -371,6 +361,78 @@ findings file and the PVC review, checked against the tree.
    - The RFCs' open questions; RFC-0002 is still a Draft.
    - The 319-row mapping: done. The rows stay a 1.1.0 record, and each concern file lists the rows Standard 1.2.0 changes (#154).
    - Default redaction leaves an S3 presigned URL's `X-Amz-Signature`.
+
+## Release 3.0.0
+
+*Decisions (3 December 2026).*
+- RFC-0013 is accepted when its review window ends on 13 December 2026;
+  the maintainer approves the acceptance pull request.
+- Before the tag, full-method security rounds run on the non-shell layers
+  of #142 (six finders, one verifier per finding), starting with round 9,
+  until two rounds in a row confirm nothing of medium severity or higher.
+- Versions: plugin 3.0.0, Python package 0.2.0, npm package 0.1.0.
+- PyPI: `grounded-agency` under the PyPI organization `synapti`, by
+  trusted publishing (environment `pypi`). Wheels for Linux x86_64 and
+  aarch64 and macOS x86_64 and arm64, and an sdist. The wheel carries the
+  ontology, schemas, profiles and workflow catalogs, not the skills. CI
+  builds the wheels and smoke-tests them. `release.yml` publishes them on
+  the `v3.0.0` tag, after the wheels pass and after the GitHub Release is
+  created, with no gate.
+- npm: the tag `acs-core-v0.1.0` on the `v3.0.0` commit. The first run is
+  a dry run; the maintainer then adds `NPM_TOKEN` and
+  `NPM_PUBLISH_ENABLED`, and the run is repeated.
+- Marketplace: a pull request in `synaptiai/synapti-marketplace` that pins
+  the `v3.0.0` commit.
+- Issues: every open issue is triaged before the tag. At release, #77 and
+  #56 are closed and #83 and #113 get a comment.
+
+*Phase A (now).*
+- [ ] This pull request: the install documentation says where the
+      packages will be published, RFC-0013's open questions link #164
+      and #239, and this plan.
+- [ ] The wheels pull request.
+- [ ] Security rounds, from round 9, until two rounds in a row confirm
+      nothing of medium severity or higher.
+- [ ] Triage of all open issues.
+
+*Maintainer setup before the tag.*
+- [ ] GitHub environment `pypi`.
+- [ ] PyPI pending trusted publisher in the organization `synapti`:
+      project `grounded-agency`, owner `synaptiai`, repository
+      `agent-capability-standard`, workflow `release.yml`, environment
+      `pypi`.
+- [ ] npm token ready.
+
+*Phase B (13 December 2026).*
+- [ ] Accept RFC-0013.
+
+*Phase C (release day).*
+- [ ] Release pull request:
+  - [ ] plugin 3.0.0 and Python package 0.2.0 (`plugin.json`,
+        `pyproject.toml`, `__version__`);
+  - [ ] the roadmap;
+  - [ ] both `CITATION.cff` files;
+  - [ ] the 17 compliance headers to "Agent Capability Standard 1.2.0,
+        plugin 3.0.0" (count them with
+        `git grep -n 'Agent Capability Standard v2' -- docs/compliance`);
+  - [ ] Standard 1.2.0's status to Standard and 1.1.0's to Supported, as
+        spec/GOVERNANCE.md says;
+  - [ ] dated changelog sections (`[Unreleased]` becomes `[v3.0.0]`,
+        which `release.yml` requires); the release notes warn about the
+        hooks' behaviour changes and the 1.1 runs that end differently
+        (two F503 fixtures, an approved step that fails, a version-1
+        restore), which are already in Upgrading;
+  - [ ] the README badges;
+  - [ ] delete the "not yet published" clauses and their "until then"
+        sentences in the install documentation and the CHANGELOG entry
+        (`git grep -n "not yet published" -- '*.md' ':!tasks'`).
+- [ ] Tag `v3.0.0`.
+- [ ] Install `grounded-agency` from PyPI and check it.
+- [ ] npm: dry run, token, publish, then install and check.
+- [ ] Marketplace pull request.
+- [ ] Close #77 and #56; comment on #83 (it stays open for Go and Java)
+      and #113.
+- [ ] Check the live site.
 
 ## Round 2: fix our side, pull request, merge
 
