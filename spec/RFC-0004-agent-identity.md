@@ -235,7 +235,9 @@ not "distinct models or operators".
 
 ## Open questions
 - Whether a future MAJOR replaces `ActionRecord.actor` and
-  `ProvenanceRecord.agent` with identities outright.
+  `ProvenanceRecord.agent` with identities outright. For Standard 2.0.0
+  ([decision](../docs/reviews/2026-11-27_rfc-open-questions.md#rfc-0001-rfc-0003-and-rfc-0004)).
 - Whether a delegation should be refused up front when the assignee's
   attested `trust_class` is not acceptable (an `accept_trust_classes` for
-  the assignee, at delegation time).
+  the assignee, at delegation time). For Standard 1.3.0, in a new RFC on
+  delegation and inquiry ([decision](../docs/reviews/2026-11-27_rfc-open-questions.md#rfc-0001-rfc-0003-and-rfc-0004)).

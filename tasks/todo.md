@@ -358,9 +358,24 @@ findings file and the PVC review, checked against the tree.
 9. **Smaller items.**
    - The margins of the figure-gap runs.
    - The three workflows the digital-twin example copies.
-   - The RFCs' open questions; RFC-0002 is still a Draft.
    - The 319-row mapping: done. The rows stay a 1.1.0 record, and each concern file lists the rows Standard 1.2.0 changes (#154).
    - Default redaction leaves an S3 presigned URL's `X-Amz-Signature`.
+10. **The open questions of RFC-0001 to RFC-0010 (#151).** Decided on
+    3 December 2026; the decisions are in
+    `docs/reviews/2026-11-27_rfc-open-questions.md`, and each RFC's "Open
+    questions" section marks its questions.
+    - [ ] Record the decisions in the RFCs and the table, and file the new
+          issues (#151).
+    - RFCs to write for Standard 1.3.0, by working name: runs and
+      triggers; audit records; checkpoint and send; delegation and
+      inquiry; evidence and grounding; taint marking (#169); retention
+      (#173).
+    - For Standard 2.0.0: ten questions, listed in the table.
+    - New issues: #243 (RFC-0005 Q6), #244 (RFC-0006 A5), #245 (RFC-0006
+      B5 and RFC-0007 Q4), #246 (RFC-0008 Q7), #247 (RFC-0010 Q3), #248
+      (RFC-0010 Q4), #249 (RFC-0010 Q5).
+    - RFC-0002 is still a Draft; its tracking issue is #250, which records
+      the answer it intends to take for each of its six questions.
 
 ## Release 3.0.0
 

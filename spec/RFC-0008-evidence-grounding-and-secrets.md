@@ -317,24 +317,29 @@ memory, while redacting a word of prose in evidence costs little.
 
 1. **Secret inputs.** Should 1.3 let a workflow mark an input `secret`, so
    the executor keeps it out of its trace, records and snapshots, instead of
-   relying on hosts to add credentials where they are used?
+   relying on hosts to add credentials where they are used? For Standard
+   1.3.0, in the RFC on taint marking ([#169](https://github.com/synaptiai/agent-capability-standard/issues/169)).
 2. **Indefinite retention.** Should `audit.retention` accept a keyword for
    "keep until removed by hand", or is a durable store without retention
-   enough?
+   enough? For Standard 1.3.0, in the RFC on retention ([#173](https://github.com/synaptiai/agent-capability-standard/issues/173)).
 3. **Calibration.** Should a host be able to state, in a machine-readable
    field, how its confidences are calibrated, so a profile's
-   `minimum_confidence` can require calibrated ones?
+   `minimum_confidence` can require calibrated ones? Tracked in [#78](https://github.com/synaptiai/agent-capability-standard/issues/78).
 4. **Per-field grounding.** Should an anchor be able to say which output
    field it supports, for outputs that combine grounded and inferred parts?
+   For Standard 1.3.0, in a new RFC on evidence and grounding
+   ([decision](../docs/reviews/2026-11-27_rfc-open-questions.md#rfc-0008-evidence-grounding-and-secrets)).
 5. **Typed anchors in 2.0.** When the legacy forms are removed, should
    `evidence_anchors` become `minItems: 1` for capabilities whose outputs
    are always about external evidence, or stay grounding-policy driven?
+   For Standard 2.0.0 ([decision](../docs/reviews/2026-11-27_rfc-open-questions.md#rfc-0008-evidence-grounding-and-secrets)).
 6. **Waiting delegations.** Should a later version check the result of a
    waiting `delegate` against the delegate's own anchors (the event's
    `anchors`), now that a policy requiring `delegate` covers only
-   delegations that do not wait?
+   delegations that do not wait? For Standard 1.3.0, in a new RFC on delegation and inquiry
+   ([decision](../docs/reviews/2026-11-27_rfc-open-questions.md#rfc-0008-evidence-grounding-and-secrets)).
 7. **Plugin scan reach.** The `audit` skill's hook scans the command that
    appends the record; a record copied from an intermediate file is outside
    it, and the skill's procedure forbids that path. Should the plugin's
    global `PreToolUse` hook refuse any write to `.claude/audit/records.jsonl`
-   that does not carry the record as a literal?
+   that does not carry the record as a literal? Tracked in [#246](https://github.com/synaptiai/agent-capability-standard/issues/246).

@@ -2,7 +2,7 @@
 **Status:** Draft
 **Target:** A later Standard 1.x, after 1.2.0
 **Date:** 2026-08-29
-**Tracking issue:** [#104](https://github.com/synaptiai/agent-capability-standard/issues/104)
+**Tracking issue:** [#250](https://github.com/synaptiai/agent-capability-standard/issues/250)
 
 ## Summary
 The standard scores how authoritative a *data source* is (§8). It has no way to
@@ -235,18 +235,27 @@ it. Whichever is chosen, an untested MUST NOT is a comment.
   depend on this signal existing, so deferring inverts the dependency.
 
 ## Open questions
+Each intended answer below is the answer this RFC takes when it goes
+forward ([#250](https://github.com/synaptiai/agent-capability-standard/issues/250)).
+
 - ~~What is the minimal agent identity object, and does it reconcile with
   `AgentDescriptor` or supersede it?~~ Answered by RFC-0004: `agent_identity`,
   which `AgentDescriptor.identity()` produces; `trust_score` stays a
   discovery-ordering hint.
 - Does the standard define a session, or express windows in observations and
-  durations it already has?
+  durations it already has? Intended answer: windows are durations over
+  observations; the standard does not define a session, which every host
+  would have to agree on.
 - What relation joins a claim to the action it informed, so calibration is
-  computable?
+  computable? Intended answer: an action record's `anchors` cite the
+  `claim_id` of the provenance record it relied on; both fields exist.
 - Which `ActionRecord.status` values constitute delivery? Specifically: are
   `planned` and `approved` excluded as non-terminal, and is `rolled_back` a
   failure or a successful safety response? Without an answer, `delivery_score`
-  is not comparable between implementations.
+  is not comparable between implementations. Intended answer: `executed`
+  counts as delivered; `planned` and `approved` are excluded as not final;
+  `rolled_back` is counted on its own, neither as a failure nor as a
+  delivery.
 - ~~Does the agent identity object make `actor` type-discriminated, or does
   `ActionRecord` gain a separate field distinguishing agent actors from human
   ones? The standard already has a precedent to follow rather than invent:
@@ -258,8 +267,13 @@ it. Whichever is chosen, an untested MUST NOT is a comment.
   `ActionRecord.actor` live, given conformance fixtures are workflows and this
   is a world-state property? Partly answered by RFC-0004: the rule is in
   Standard v1.1 §5.17 (two records denote the same party exactly when their
-  identities' principals are equal), but no fixture tests it yet.
+  identities' principals are equal), but no fixture tests it yet. Intended
+  answer: the rule stays in §5.17; a fixture for it needs a world-state
+  fixture form, which this RFC defines if it needs the rule.
 - Should `adaptation_score` be specified now as a reserved optional field, or
-  omitted until the telemetry to compute it exists?
+  omitted until the telemetry to compute it exists? Intended answer: omit
+  it until that telemetry exists.
 - Is regression detection (a rolling decline over successive windows) a
-  standard-level field or a deployment-level alert?
+  standard-level field or a deployment-level alert? Intended answer: a
+  deployment-level alert; the standard gives the scores, and a deployment
+  chooses how to watch them.

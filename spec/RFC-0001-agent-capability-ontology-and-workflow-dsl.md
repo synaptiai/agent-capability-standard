@@ -50,6 +50,8 @@ carrying expected coercion suggestions, run by `scripts/run_conformance.py`.
 - Full theorem-proving (too heavy for adoption)
 
 ## Open questions
-- Standardizing multi-agent coordination protocol
-- Canonical adapters for common toolchains
+- Standardizing multi-agent coordination protocol. Declined
+  ([decision](../docs/reviews/2026-11-27_rfc-open-questions.md#rfc-0001-rfc-0003-and-rfc-0004)).
+- Canonical adapters for common toolchains. Declined
+  ([decision](../docs/reviews/2026-11-27_rfc-open-questions.md#rfc-0001-rfc-0003-and-rfc-0004)).
 

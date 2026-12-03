@@ -328,7 +328,7 @@ flowchart LR
   designs, should it be needed: an opaque `placement` hint on `delegate`
   attested in `effective`, as for `model_family`; or `placement: {require,
   prefer}` labels with a runtime failure when a host cannot meet
-  `require`.
+  `require`. Declined ([decision](../docs/reviews/2026-11-27_rfc-open-questions.md#rfc-0001-rfc-0003-and-rfc-0004)).
 - None further for the domain catalogs: the four under `schemas/workflows/`,
   which failed validation before this RFC, now pass in strict mode and are
   validated in CI.
