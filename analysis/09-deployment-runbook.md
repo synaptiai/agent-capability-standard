@@ -355,26 +355,16 @@ git push origin main --tags
 
 Use annotated tags (`-a`) for releases so they carry the tagger identity and message. Lightweight tags are acceptable only for pre-releases and release candidates.
 
-Pushing a `v*` tag runs `.github/workflows/release.yml`, which publishes the GitHub Release with the tag's `CHANGELOG.md` section as its notes (a tag with a `-suffix` is a pre-release). It refuses a tag that does not match `.claude-plugin/plugin.json` or has no section; `python scripts/release_notes.py vX.Y.Z` runs the same check locally. Where the tag cannot be pushed, run the workflow by hand (`workflow_dispatch`) on `main` with the tag as its input: it creates the annotated tag on `main`'s head and publishes the Release; it refuses a tag that already exists.
+Pushing a `v*` tag runs `.github/workflows/release.yml`. It refuses a tag that does not match `.claude-plugin/plugin.json` or has no `CHANGELOG.md` section (`python scripts/release_notes.py vX.Y.Z` runs the same check locally), and a package whose `pyproject.toml` version and `grounded_agency.__version__` differ. It then builds the Python wheels (Linux x86_64 and aarch64, macOS x86_64 and arm64) and the sdist and tests each one installed outside the checkout, publishes the GitHub Release with the tag's section as its notes and the wheels and sdist attached (a tag with a `-suffix` is a pre-release), and publishes the wheels and sdist to PyPI. Where the tag cannot be pushed, run the workflow by hand (`workflow_dispatch`) on `main` with the tag as its input: it creates the annotated tag on `main`'s head once the wheels pass, then publishes the same way; it refuses a tag that already exists.
 
 ### Step 12: Publish to PyPI
 
-```bash
-# Upload to PyPI (requires API token)
-twine upload dist/*
+The release workflow publishes `grounded-agency` to PyPI by trusted publishing, from its job `publish-pypi` in the GitHub environment `pypi`; no API token is used. It refuses a package version that is already on PyPI, and publishes nothing for a pre-release tag. A failed upload is re-run alone (re-run that job); files already uploaded are skipped. The one-time setup (the environment, and PyPI's pending trusted publisher) is in CLAUDE.md, under Releasing.
 
+```bash
 # Verify installation from PyPI
 pip install grounded-agency==0.2.0
 python -c "import grounded_agency; print(grounded_agency.__version__)"
-```
-
-For first-time publishing, configure `~/.pypirc` with your API token or use `twine upload --repository pypi dist/* --username __token__ --password pypi-<token>`.
-
-**Test PyPI (recommended for pre-releases):**
-
-```bash
-twine upload --repository testpypi dist/*
-pip install --index-url https://test.pypi.org/simple/ grounded-agency==0.2.0
 ```
 
 ### Step 13: Update Marketplace Listing

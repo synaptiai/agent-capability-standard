@@ -94,8 +94,9 @@ npm run check:axe
 - Adding a capability touches the ontology, a new skill, every capability
   count in the docs and the site's symbol list. Follow "Creating New
   Capabilities" in CLAUDE.md step by step.
-- After editing the ontology or the workflow catalog, run
-  `python tools/sync_skill_schemas.py` to regenerate the skill-local copies.
+- After editing anything under `schemas/`, run
+  `python tools/sync_skill_schemas.py` to regenerate the skill-local copies
+  and the Python package's copy (`grounded_agency/_data/schemas/`).
   After editing the ontology, also run
   `python scripts/gen_standard_agents_binding.py` and
   `python scripts/gen_capability_json_schemas.py`: CI checks their output.
