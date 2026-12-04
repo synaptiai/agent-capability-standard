@@ -13,6 +13,12 @@
 # with no approval. POSIX sh, so a hook started by sh runs it too; each name
 # it sets starts with acs_. A directory's name is read with an x printed
 # after it and taken off with the line break, as a name may end in one.
+# A function the environment exports under the name of a command this block
+# runs would run in its place (bash, as /bin/sh, imports them); they are
+# removed first (unset is a special built-in, which no function replaces in
+# POSIX mode), and the block runs no test command: bash cannot remove a
+# function named [.
+unset -f cd pwd printf command 2> /dev/null
 # The PATH the hook was given is kept, unnarrowed, in acs_given_path (and
 # ACS_HOOK_GIVEN_PATH across the restart under bash -p): the agent's commands
 # run with it, and the pre-tool-use hook reads it to classify them.
@@ -23,10 +29,11 @@ acs_project=${CLAUDE_PROJECT_DIR:-${CLAUDE_PLUGIN_ROOT:-$PWD}}
 case $acs_project in /*) ;; *) acs_project=./$acs_project ;; esac
 acs_project=$(cd -P -- "$acs_project" 2> /dev/null && pwd -P && printf x) && acs_project=${acs_project%??} || acs_project=
 acs_home=$(unset HOME; acs_tilde=~; case $acs_tilde in (/*) cd -P -- "$acs_tilde" 2> /dev/null && pwd -P && printf x ;; esac) && acs_home=${acs_home%??}
-case $acs_home/ in "$acs_project"/*) [ -z "$acs_home" ] || acs_project= ;; esac
+case $acs_home in "") ;; *) case $acs_home/ in "$acs_project"/*) acs_project= ;; esac ;; esac
 acs_rest=${PATH:-}:
 acs_path=
-while [ -n "$acs_rest" ]; do
+while :; do
+  case $acs_rest in "") break ;; esac
   acs_entry=${acs_rest%%:*}
   acs_rest=${acs_rest#*:}
   case $acs_entry in /*) ;; *) continue ;; esac
@@ -38,6 +45,9 @@ done
 PATH=${acs_path:-/dev/null}
 export PATH
 # END start-path
+# No bash outside the project: the call is blocked, not left to a Claude Code
+# that runs a call whose hook could not start.
+case $- in *p*) ;; *) command -v bash > /dev/null 2>&1 || { echo "R407 SAFETY_CHECK_FAILED: there is no bash in a directory of PATH outside the project, so the checkpoint hook cannot run and the call is blocked." >&2; exit 2; } ;; esac
 case $- in *p*) ;; *) exec bash -p "$0" "$@" ;; esac
 # Apply the checkpoint and approval rules of STANDARD 1.2.0 §5.18 to every
 # tool call, as a PreToolUse command hook (hooks.json routes every tool here,

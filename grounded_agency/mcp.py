@@ -177,10 +177,10 @@ def create_grounded_mcp_server(
     wrapped by :meth:`GroundedAgentAdapter.wrap_options` checks it, as it
     checks the result of a bound tool of any other MCP server. A result
     whose ``is_error`` is ``True`` is an error and is passed on; any other
-    value is checked. A result the session receives as an error (an
-    ``is_error`` other than ``False``, which the SDK reads as a boolean:
-    ``1`` and ``"true"`` are errors) is passed on with every secret in it
-    replaced.
+    value is checked. A result whose ``is_error`` is anything but absent,
+    ``None`` or ``False`` is passed on with every secret in it replaced:
+    the SDK reads the member as a lax boolean, so ``1`` and ``"true"``
+    reach the session as errors (``0`` and ``"false"`` are redacted too).
 
     Args:
         name: MCP server name.

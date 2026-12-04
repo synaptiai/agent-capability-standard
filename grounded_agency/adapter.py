@@ -1493,7 +1493,8 @@ class GroundedAgentAdapter:
         A result is redacted as an error unless its ``is_error`` and
         ``isError`` are absent, ``None`` or ``False``: the SDK reads the
         member as a lax boolean, so ``1``, ``"true"`` or ``"yes"`` reach the
-        session as an error."""
+        session as an error. A value it reads as false (``0``, ``"false"``)
+        is redacted too: the rule errs toward replacing."""
         if not isinstance(result, dict) or all(
             result.get(member) is None or result.get(member) is False
             for member in ("is_error", "isError")

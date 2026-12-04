@@ -37,7 +37,6 @@ import fnmatch
 import json
 import logging
 import os
-import shutil
 import subprocess
 import tempfile
 import threading
@@ -49,7 +48,12 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from ..layer_records import refused_repository
-from ..utils.git import SAFE_GIT_OPTIONS, git_dir_is_made, safe_git_environment
+from ..utils.git import (
+    SAFE_GIT_OPTIONS,
+    git_dir_is_made,
+    git_program,
+    safe_git_environment,
+)
 from ..utils.layer_dir import LayerDir, LinkedPathError, open_layer_dir
 from .redaction import DEFAULT_REDACTOR, LOG_REDACTION, Redactor
 
@@ -224,7 +228,7 @@ def _tracked_by_git(path: Path) -> bool:
     tracked, so the file is not trusted."""
     if not path.is_file():
         return False
-    git = shutil.which("git")
+    git = git_program()
     if git is None:
         return False
     where = str(path.parent)

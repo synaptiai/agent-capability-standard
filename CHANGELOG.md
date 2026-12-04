@@ -1021,8 +1021,9 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   control-only tool that `create_grounded_mcp_server` serves returns its
   error result, and an error its handler raises, redacted, as a bound
   tool does. A result whose `is_error` or `isError` is anything but absent,
-  `None` or `False` (`1`, `"true"`) is redacted as an error result, since
-  the SDK hands it to the session as one; its output is still checked as
+  `None` or `False` is redacted as an error result, since the SDK reads
+  the member as a lax boolean and hands `1` or `"true"` to the session as
+  one (`0` or `"false"` is redacted too); its output is still checked as
   before.
 - Python SDK, profiles (Fixed, security round 11): `AppliedProfiles`, and
   so the adapter, copies each profile before it checks it, and
@@ -2107,7 +2108,8 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   `bash` included. A `bash`, `jq`, `git` or other program found only under
   a relative `PATH` entry or in the project (an activated virtual
   environment) is no longer used by the hooks; install them in a system
-  directory.
+  directory. The Python SDK, likewise, looks `git` up only in absolute
+  `PATH` directories.
 - Plugin, names outside ASCII at the records (Fixed, security round 11):
   the pre-tool-use hook refuses (F504) a path that leads to the records
   through a letter outside ASCII the file system folds, and a name outside
@@ -3630,7 +3632,8 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   - Every plugin hook started `bash`, and the boundary hook `mkdir`, `mv`
     and `rm`, from the `PATH` it was given, and the skills' command hooks
     `jq` and `git`: a program the repository ships on a relative or
-    project `PATH` entry ran as the hook, outside the sandbox.
+    project `PATH` entry ran as the hook, outside the sandbox; the Python
+    SDK found `git` through a relative `PATH` entry too.
   - In the binding, a nested call of a grounded tool, and a queued call,
     ran with the composite's own arguments object, so a change after the
     checks sent to a refused host while the trace named the checked digest.

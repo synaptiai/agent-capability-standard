@@ -135,7 +135,9 @@ hook writes no marker and runs no git command. Claude Code started in the
 home directory reads `~/.claude/settings.json` as the project's too: there,
 set them in the environment instead.
 
-Each hook, and each skill's command hook, first keeps on `PATH` only the
+Each hook, and each skill's command hook, first removes any function the
+environment exports under the name of a command it runs before the restart
+(`cd`, `pwd`, `printf`, `command`), then keeps on `PATH` only the
 absolute directories outside the project directory (all of them where the
 project is the user's home directory, as the password database gives it,
 or holds it), before it runs any program: a relative entry

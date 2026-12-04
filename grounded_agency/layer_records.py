@@ -127,6 +127,22 @@ class LayerRecord:
     in_git_dir: bool = False
 
 
+def _git_program() -> str:
+    """The first ``git`` in an absolute directory of ``PATH``, or plain
+    ``git`` (which then fails to start where there is none): a relative
+    entry would find a program the repository ships (security round 11
+    #18)."""
+    for entry in os.environ.get("PATH", os.defpath).split(os.pathsep):
+        candidate = os.path.join(entry, "git")
+        if (
+            os.path.isabs(entry)
+            and os.path.isfile(candidate)
+            and os.access(candidate, os.X_OK)
+        ):
+            return candidate
+    return "/nonexistent/git"
+
+
 def _git_line(project: str, option: str, empty: bool = False) -> str | None:
     """git's one-line answer to ``git rev-parse <option>`` in ``project``,
     or None when the project is in no repository (or, with ``empty``, when
@@ -134,7 +150,7 @@ def _git_line(project: str, option: str, empty: bool = False) -> str | None:
     try:
         result = subprocess.run(
             [
-                "git",
+                _git_program(),
                 *_SAFE_GIT_OPTIONS,
                 "-C",
                 project,

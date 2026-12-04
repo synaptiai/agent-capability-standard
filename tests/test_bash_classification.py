@@ -754,7 +754,7 @@ class TestPartialClone:
     def test_without_git_it_is_the_worst_case(
         self, mapper: ToolCapabilityMapper, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.setattr(mapper_module.shutil, "which", lambda name: None)
+        monkeypatch.setattr(mapper_module, "git_program", lambda: None)
         assert mapper_module.git_may_fetch(None)
         assert _bash(mapper, "git status").capabilities == ("mutate", "send")
 

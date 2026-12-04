@@ -9462,7 +9462,11 @@ survived the boundary.
   rollback and send skills ran `jq` and `git` by the inherited `PATH`. The
   three hooks that read a setting narrowed `PATH` only after that restart.
   `hmac_sha256.sh` and `secret_scan.sh` are sourced and run with their
-  caller's `PATH`.
+  caller's `PATH`. The SDK found `git` with `shutil.which`, which takes a
+  relative `PATH` entry from the working directory: the mapper's
+  `git_location` and `absolute_git_dir`, the tracker, the recorder, the
+  boundary's checks and `layer_records` could run a repository's `git` in
+  the host's process.
 - Fix: one POSIX block, `start-path`, first in each of the four plugin
   hooks (before the restart, which now finds `bash` on the narrowed
   `PATH`) and first in each of the six skill command hooks: it keeps on
@@ -9473,14 +9477,26 @@ survived the boundary.
   `ACS_HOOK_GIVEN_PATH`), which the pre-tool-use and take hooks read to
   classify the agent's commands: a first version narrowed it before they
   read it, and CI's `test_command_programs.py` caught the relaxed
-  classification.
+  classification. The block removes any function the environment exports
+  under the name of a command it runs (`unset -f`, a special built-in no
+  function replaces in POSIX mode) and runs no `[` or `test`: where
+  `/bin/sh` is bash, it imports exported functions, and the block runs
+  before the restart under `bash -p`. With no `bash` left on the narrowed
+  `PATH`, the pre-tool-use hook blocks the call (R407).
 - Tests: `test_hook_start_path.py`: each plugin hook started as
   `hooks.json` starts it (4) and each skill command hook under `sh` and
   `bash` (10), with every common program shipped under a relative and a
   project `PATH` entry, run none of them, and the boundary hook ends the
   marker; all fail on dc2372ce's hooks and skills, as does the check that
   every copy of the block is the same. The control (the hooks with the
-  system's `PATH`) passes there.
+  system's `PATH`) passes there. An exported function named for a command
+  the block runs (6 names, 4 hooks) and a `PATH` with no `bash` outside the
+  project: 17 of those 25 fail on the block before its `unset -f`.
+  `test_checkpoint_where_it_ran.py::TestTheSdksGitIsNotTheRepositorys`:
+  the relative entry fails on dc2372ce's SDK (its `git` ran); the control
+  (an absolute entry) passes.
+- Fix (SDK): `utils.git.git_program()`, and `layer_records._git_program()`
+  for that standalone module, search only absolute `PATH` directories.
 
 ### Documentation
 

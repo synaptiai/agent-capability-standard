@@ -229,3 +229,54 @@ def test_the_programs_outside_the_project_still_run(tmp_path: Path) -> None:
     assert result.returncode == 2, (result.stdout, result.stderr)
     assert result.stderr.startswith("F501"), result.stderr
     assert not ran.exists()
+
+
+@pytest.mark.parametrize("hook", PLUGIN_HOOKS)
+@pytest.mark.parametrize("name", ["cd", "pwd", "printf", "[", "test", "command"])
+def test_a_function_the_environment_exports_does_not_run(
+    hook: str, name: str, tmp_path: Path
+) -> None:
+    """The block runs before the restart under bash -p, in the shell that
+    /bin/sh is, which may be bash and import exported functions: a function
+    under the name of a command the block runs is removed first, and the
+    block runs no test command (bash cannot remove a function named [)."""
+    project = tmp_path / "proj"
+    (project / ".claude").mkdir(parents=True)
+    ran = tmp_path / "ran.txt"
+    env = {
+        "PATH": "/usr/bin:/bin",
+        "HOME": str(tmp_path),
+        "CLAUDE_PROJECT_DIR": str(project),
+        f"BASH_FUNC_{name}%%": f'() {{ echo {name} >> "{ran}"; }}',
+    }
+    subprocess.run(
+        [str(HOOKS / hook)],
+        input="{}",
+        capture_output=True,
+        text=True,
+        cwd=project,
+        env=env,
+        timeout=60,
+    )
+    assert not ran.exists(), ran.read_text()[:200]
+
+
+def test_with_no_bash_outside_the_project_the_call_is_blocked(
+    tmp_path: Path,
+) -> None:
+    """With no bash left on the narrowed PATH, the pre-tool-use hook blocks
+    the call (R407) rather than fail to start."""
+    project, ran, env = _project(tmp_path)
+    env["PATH"] = f"{project}/venv/bin"
+    result = subprocess.run(
+        [str(HOOKS / "pretooluse_require_checkpoint.sh")],
+        input=json.dumps({"tool_name": "Read", "tool_input": {"file_path": "a"}}),
+        capture_output=True,
+        text=True,
+        cwd=project,
+        env=env,
+        timeout=60,
+    )
+    assert result.returncode == 2, (result.stdout, result.stderr)
+    assert result.stderr.startswith("R407 SAFETY_CHECK_FAILED: there is no bash")
+    assert not ran.exists()

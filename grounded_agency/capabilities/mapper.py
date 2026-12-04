@@ -29,7 +29,6 @@ import logging
 import os
 import re
 import shlex
-import shutil
 import subprocess
 import threading
 from collections.abc import Callable, Iterable, Mapping
@@ -39,7 +38,12 @@ from typing import TYPE_CHECKING, Any
 from ..errors import ErrorCode, Severity, ValidationError, text_form
 from ..remote_writes import binding_records as _remote_write_bindings
 from ..state.redaction import LOG_REDACTION
-from ..utils.git import SAFE_GIT_OPTIONS, git_dir_is_made, safe_git_environment
+from ..utils.git import (
+    SAFE_GIT_OPTIONS,
+    git_dir_is_made,
+    git_program,
+    safe_git_environment,
+)
 from ..utils.sandbox import CHECKED_PERMISSION_MODES
 from .registry import CapabilityNode, CapabilityRegistry
 
@@ -769,7 +773,7 @@ def absolute_git_dir(cwd: str | None = None) -> str | None:
     --absolute-git-dir`` prints it (its line break taken off), or None when
     git is not installed, finds none, or fails. A linked worktree's is its
     own (``.git/worktrees/<name>``), not the main checkout's."""
-    git = shutil.which("git")
+    git = git_program()
     if git is None:
         return None
     try:
@@ -791,7 +795,7 @@ def git_location(cwd: str | None = None) -> tuple[str, str] | None:
     restore of a checkpoint counts as a rollback only where both are the
     ones it was taken in (section 5.18.3): a work tree that shares the
     project's git directory is another tree."""
-    git = shutil.which("git")
+    git = git_program()
     if git is None:
         return None
     try:
@@ -820,7 +824,7 @@ def git_dir_may_be_content(cwd: str | None = None) -> bool:
     ``diff.<driver>.textconv`` for `git log -p`, `git show` and `git diff`).
     No repository there is a no; no git, or git failing in another way, a
     yes. The plugin's PreToolUse hook asks the same (git_dir_is_content)."""
-    git = shutil.which("git")
+    git = git_program()
     if git is None:
         return True
     try:
@@ -851,7 +855,7 @@ def git_may_fetch(cwd: str | None = None) -> bool:
     git does not answer (no git, no such directory, a configuration it
     cannot read) counts as yes. The plugin's PreToolUse hook asks the same
     question."""
-    git = shutil.which("git")
+    git = git_program()
     if git is None:
         return True
     where = _where(cwd)
@@ -910,7 +914,7 @@ def _repository_runs(cwd: str | None, hooks: tuple[str, ...]) -> bool:
     configuration sets a key of :data:`_PROGRAM_CONFIG`, or its hooks
     directory holds one of ``hooks``. No repository there is a no; no git,
     or git failing in another way, a yes."""
-    git = shutil.which("git")
+    git = git_program()
     if git is None:
         return True
     where = _where(cwd)
@@ -993,7 +997,7 @@ def git_filter_may_run(cwd: str | None = None) -> bool:
     count as none. No repository there is a no; no git, or git failing in
     another way, a yes. The plugin's PreToolUse hook asks the same
     (git_filter_runs)."""
-    git = shutil.which("git")
+    git = git_program()
     if git is None:
         return True
     where = _where(cwd)

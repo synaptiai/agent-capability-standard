@@ -15,7 +15,6 @@ import asyncio
 import logging
 import os
 import re
-import shutil
 import subprocess
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
@@ -23,7 +22,7 @@ from typing import TYPE_CHECKING, Any
 from ..capabilities.mapper import ToolCapabilityMapper, git_location
 from ..state.checkpoint_tracker import CheckpointTracker
 from ..state.redaction import LOG_REDACTION
-from ..utils.git import SAFE_GIT_OPTIONS, safe_git_environment
+from ..utils.git import SAFE_GIT_OPTIONS, git_program, safe_git_environment
 
 if TYPE_CHECKING:
     from .._types import HookCallback, HookContext
@@ -75,7 +74,7 @@ def _tree_is_head(cwd: Any) -> bool:
     that printed nothing saw. git runs as the layer runs it (no fsmonitor
     program, no hook, no external diff or textconv, and no filter the
     repository's own configuration names). Any failure answers no."""
-    git = shutil.which("git")
+    git = git_program()
     if git is None:
         return False
     where = cwd if isinstance(cwd, str) and cwd else os.getcwd()
