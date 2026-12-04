@@ -79,7 +79,7 @@ def _skill_commands(skill: str, event: str, matcher: str | None) -> list[str]:
 def _every_skill_command() -> list[str]:
     commands = []
     for skill in sorted({s for s, _, _ in SKILL_HOOKS}):
-        for event, groups in _frontmatter(skill).get("hooks", {}).items():
+        for groups in _frontmatter(skill).get("hooks", {}).values():
             for group in groups:
                 for hook in group["hooks"]:
                     if hook["type"] == "command":
