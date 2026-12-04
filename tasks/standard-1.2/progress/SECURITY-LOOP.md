@@ -9007,3 +9007,491 @@ and §5.5's statement that these layers have not converged), `hooks/README.md`
 rules read after the last wait, grounding), `spec/CONFORMANCE.md` (the
 call fixtures), the module docs of `redaction.py` and `redact.ts`, and
 `CHANGELOG.md` (Fixed, and the Upgrading entries).
+
+## Round 11: full method on the non-shell layers
+
+Issue #142. The same scope as rounds 9 and 10: the Standard Agents binding
+and the package code it calls, the redactors and secret scans (Python,
+TypeScript, the shell scan and `secret_member.jq` with their copies), the
+SDK adapter's PreToolUse decision, permission callback, checkpoint
+recorder and tracker, and the plugin hooks' handling of their own records.
+It ran at dc2372ce (main, after round 10's fixes). It counts toward
+convergence under the maintainer's rule of 30 November 2026.
+
+### Method
+
+Six finders, each with one lens, each reporting a defect with a
+reproduction and a severity. Their findings were deduplicated against
+every finding of rounds 1 to 10, so the round counts only new defects. One
+independent verifier per finding tried to refute it by reproducing it on a
+clean copy of dc2372ce, with its own probe, and gave the severity used
+below. The lenses, with the findings each reported:
+
+1. **Approval timing** (2). A policy, profile, binding or input that
+   changes between the ask and the decision; approval expiry; approval
+   counting and re-use; approver roles and `always_ask`; the SDK
+   permission callback and the binding's `approval.ts`.
+2. **Composites and nesting** (2). Nesting tokens, argument digests,
+   arguments changed or validated after the check, calls outside an
+   execution, queued and parallel calls, and a composite's nested tool
+   covered by the outer approval or destination policy.
+3. **Profiles and effective flags** (3). Profile-raised flags, the
+   binding's lints (F506), grounding and minimum confidence, destination
+   policies (grammar, matching, encodings, case, ports, userinfo, IDN,
+   trailing dots), the adapter's effective flags.
+4. **Secret recognition** (6). Encodings, escapes, line breaks, glued and
+   split forms, member names, argument arrays, signed URLs, cookies and
+   headers; whether `redaction.py`, `redact.ts` and the shell scan agree,
+   checked against `tests/conformance/secrets/`.
+5. **Records and diagnostics** (3). The errors, refusals, trace entries,
+   call records, evidence records and audit records the binding, the
+   adapter and the hooks write, and the adapter's served tools.
+6. **Checkpoint state** (2). The SDK checkpoint recorder and the tracker's
+   state; the hooks' marker and commit entries under
+   `<git dir>/acs/checkpoints/`; links, resolved-path checks, bounded git
+   calls, git directories git refuses, `GIT_DIR` and worktrees; the
+   `layer_records` deny rules.
+
+| Reported | New | Confirmed | High | Medium | Low |
+|---|---|---|---|---|---|
+| 18 | 18 | 17 | 0 | 5 | 12 |
+
+The group has not converged: this round confirmed five new medium defects
+(#1, #14, #15, #17, #18). Confirmed means reproduced by the verifier with a
+severity other than none; one finding (#6) was reproduced but judged not a
+defect.
+
+Each defect was reproduced again on the fix branch before any change
+(main was still dc2372ce), with copies of the verifiers' probes, under
+`timeout`, in scratch directories. Fifteen are fixed, each with a test
+that fails on dc2372ce's code; #2 and #13 ask for behaviour the Standard
+does not settle and await the maintainer's decision, and one reading of
+#12 (the shell scan's) is left for one too.
+
+### 1. A permission prompt tool passed through `extra_args` decided calls unchecked (medium)
+
+Round 10 #1 refused options that name `permission_prompt_tool_name`, but
+`extra_args={"permission-prompt-tool": "mcp__ops__approve"}` was wrapped
+with only a Bash boundary fault. The SDK passes `extra_args` after its own
+`--permission-prompt-tool stdio`, and the CLI 2.1.332 declares the option
+single-valued (the later value wins, read from its bundled source, not
+run), so the prompt tool decided every asked call and the permission
+callback, with its changed-argument, re-registration, expiry and
+checkpoint checks, never ran: an `execute` asked on `{job: report}` ran
+`{job: drop-database}`, recorded only as `ran_otherwise`.
+
+- Probe: the verifier's `p1.py` (the SDK's own `_build_command` on the
+  wrapped options) and `p2.py` (the consequence).
+- Routes: the CLI reads a prompt tool only from `--permission-prompt-tool`
+  (`--permission-prompts` chooses `host` or `none`; no settings key or
+  variable names one). Options reach that flag through
+  `permission_prompt_tool_name` and through an `extra_args` key, in any
+  spelling the SDK emits as the flag: with or without dashes, with
+  `=value` in the key and no value. A wrapper `cli_path` stays a Bash
+  boundary fault (host code, as before).
+- Fix (`adapter.py`): `_prompt_tool_routes` names both routes;
+  `wrap_options` raises `ValueError` (R407) for either, and the PreToolUse
+  hook refuses every call (R407) while options it wrapped name one, so a
+  change made after the wrap is refused too.
+- Tests: `test_tool_call_approval.py::TestWrapOptionsApproval::
+  test_a_prompt_tool_in_extra_args_is_refused` (4 spellings) and
+  `test_a_prompt_tool_set_after_the_wrap_refuses_every_call` (`extra_args`
+  and the field): all 6 fail on dc2372ce's `adapter.py`; the controls
+  `test_harmless_extra_args_are_wrapped`,
+  `test_options_without_a_prompt_tool_get_the_callback` and round 10's
+  refusal of the field pass there.
+
+### 2. An approver who had approved could not reject before the call ran (low, awaiting a decision)
+
+In the binding, `decideApproval` refuses any second decision by the same
+approver (`already_decided`, HTTP 409 at the endpoint) before it reads the
+decision, so an approver who approved and then rejects is refused, and the
+call runs counting that approval. The Standard does not settle it: §5.18.7
+("once any approver rejects, the request is rejected") is about a
+rejection racing another approver's approval, and no rule gives an
+approver the right to withdraw. The guide's sentence on `expires` ("a
+rejection is accepted until the request is used or expires") reads as if
+it did. Another approver can still reject. The SDK adapter (one decision
+per prompt) and the reference executor (no per-approver store) have no
+such case.
+
+- Not changed: the maintainer decides whether an approver may withdraw an
+  approval before the request is used (a rejection that closes the round),
+  or whether the guide says that an approver decides once.
+
+### 3. A nested grounded or queued call ran with arguments changed after its check (low)
+
+`invokeChecked` digested the token over the composite's own arguments
+object and handed the runtime that object; the nested grounded tool's
+checks read it and its code read it again, so a change in between, or a
+getter, sent to a host the destination policy refuses while the trace
+recorded the call as executed with the allowed digest. `queueTool` queued
+the composite's object too. The grounded sibling of round 10 #3. Low: only
+the composite's own code can do it.
+
+- Fix (`grounded.ts`): `invokeChecked` takes one inert copy (`inertCopy`,
+  the parse of the arguments' canonical JSON) before the token's digest,
+  and the digest, the tool's checks and record and its code read that
+  copy; `queueTool` queues a copy, and refuses arguments with no canonical
+  JSON when queued (R407, recorded).
+- Tests: `round11.test.ts`, "a nested grounded call runs with the
+  arguments the layer checked": `getter` and `changed` fail on dc2372ce's
+  `grounded.ts`; the controls (`none`, a refused destination given at the
+  call) pass there. "a queued call runs with the arguments it was queued
+  with": `changed while it runs` and the R407 case fail there; the control
+  passes.
+
+### 4. A composite's state reached the runtime's own `invokeTool` by a descriptor or the prototype (low)
+
+`nestingState` returned a Proxy of the runtime's state that trapped only
+`get`: `Object.getOwnPropertyDescriptor(state, 'invokeTool').value`, the
+prototype's method, `valueOf()` or `__proto__` ran an unlisted tool, or a
+listed plain send to a refused host, with no check and no record, and a
+frozen state made the Proxy's `get` throw. A tool's `secrets` and `seen`
+functions got the raw state. Low: only the composite's own code can take
+the route, on purpose.
+
+- Fix (`grounded.ts`): `guardedState`, a Proxy over an empty target of its
+  own that forwards every member but the two, states descriptors with the
+  value a read gives, has `Object.prototype` as its prototype, reads
+  `constructor` and `Object.prototype`'s names with itself as receiver,
+  and refuses to set, delete or define the two. The `secrets` and `seen`
+  functions get a view with neither.
+- Not changed: a control tool's `execute` gets the runtime's state (it has
+  no listing to bypass), and a thread handle (`getParentThread()`, then
+  `getChildThread(ref)`) may return this thread's state; both fall under
+  the guide's stated limit that the binding is no boundary against other
+  code in the thread, and "What `invokes` cannot bound" names the
+  thread-handle route.
+- Tests: `round11.test.ts`, "no route through a composite's state reaches
+  the runtime's own invokeTool or queueTool": an own-property, a frozen
+  (a TypeError there) and a class-instance state, and the `secrets` and
+  `seen` cases, fail on dc2372ce's `grounded.ts`; the control (the wrapped
+  methods still run a listed call) passes there.
+
+### 5. A checked domain profile was read again from the caller's objects (low)
+
+Python's `AppliedProfiles` kept a shallow `dict(p)` and the binding's
+`bindingProfiles` froze only the outer list; both computed flags lazily
+from the caller's nested objects and digested the documents live. A
+change after the check applied to capabilities not yet asked for (an
+emptied `block_autonomous` let a `search` run with no person), a mix no
+single profile states, moved `config_sha256`, and in Python applied a
+value the check refuses (V101). Low: only the host's own code holds the
+objects.
+
+- Fix (TypeScript, `profiles.ts`, `grounded.ts`): the documents are copied
+  when checked (`frozenJson`, their JSON round-trip, deep-frozen; the wasm
+  core reads its input through `JSON.stringify`, so the copy is what it
+  reads); the check, rules, flags and `documents` read the copy, and the
+  rules and flags are frozen copies; `groundedTool` snapshots the
+  documents it digests at definition, profiles built by hand included.
+- Fix (Python, `profiles.py`): `AppliedProfiles` copies each profile all
+  the way down before its check, computes flags from that copy, and
+  `documents` returns a copy, so `config_sha256` names the checked
+  documents.
+- Tests (Python): `test_profiles.py::TestCheckedProfilesAreTheAppliedOnes`:
+  a later change to the caller's profile, a change to the documents read
+  back, and the adapter's decision and digest after the change (3) fail on
+  dc2372ce's `profiles.py`; the control (a changed profile given anew
+  applies) passes there.
+- Tests (TypeScript): `round11.test.ts`, "a checked profile is the one
+  applied, whatever the caller changes later": flags, rules,
+  `config_sha256` and `config_sha256` of profiles built by hand fail on
+  dc2372ce's sources; the control passes there.
+
+### 6. With `strict_mode=False` and approval off, a destination holding a lone surrogate passed (reported, not confirmed)
+
+Reproduced, judged not a defect. `_core.destination_allowed` raises on a
+lone surrogate, and the PreToolUse hook's error path refuses with R407 in
+strict mode and logs in non-strict mode, as documented; with approval on,
+the call is asked (F502). `strict_mode=False` and `approval="off"` are each
+recorded in §5.5 as configuration the host chooses, outside class SL. The
+TypeScript package returns false for such a destination. No change.
+
+### 7. The lint missed profile-raised flags on a copy of a grounded tool (low)
+
+`computedFlags` was keyed by the definition object, so `lintAgentBindings`
+(F506) and `lintPromptTools` (V102) checked a copy (`{ ...tool }`,
+`Object.assign`) without the flags its profiles raise, though the copy
+runs the same wrapper, which refuses its calls (F502, F501). Low: the gate
+held; a stop or session action could follow a refused call.
+
+- Fix (`grounded.ts`): each `execute` wrapper maps to its definition, and
+  `computedFlags` and `statedName` read the definition's for a copy that
+  keeps it. A tool whose `execute` is another function is checked as a
+  tool not defined here, by the flags its record states.
+- Tests: `round11.test.ts`, "the lint checks a copy of a grounded tool as
+  its calls are checked": spread and assign, F506 for a raised approval
+  and F506 and V102 for a raised checkpoint, fail on dc2372ce's
+  `grounded.ts`; the controls (the definition, no raised flags, a
+  re-wrapped `execute`) pass there.
+
+### 8. curl's user option with `=` as its JSON escape was refused but not redacted (low)
+
+The refusal rules decode `=` before they read a command's user
+option, so `curl --user=alice:<password>` was refused, but the option
+separators of both redactors took only a literal `=` and kept the
+password; round 10 #9 had fixed only the cookie option's lookahead.
+
+- Fix: the option separators of the user and cookie options
+  (`_OPTION_SEPARATOR`, `_USER_OPTION_QUOTE_SEPARATOR` and their
+  TypeScript twins) read `=` or its JSON escape (`_EQUALS`).
+- Tests: `user_option_equals_as_json_escape` (`--user`, `--proxy-user`,
+  `-u`, `-U`, quoted or not): 3 cases fail on dc2372ce's redactors in each
+  language; 5 controls pass there.
+
+### 9. An unquoted credential value holding `&`, `,` or `;` kept its tail (low)
+
+The unquoted assignment rule ended a value at the first `&`, `,` or `;`
+and needed 4 characters before it, so it kept the tail of
+`DB_PASSWORD=k9#Lm&2pQ;...`, or the whole value when the part before was
+shorter (`password: Ab3,<secret>`). The refusal rule reads such a value to
+a blank or a quote.
+
+- Fix: such a value is read as the refusal rule reads it, to a blank or a
+  quote, `&`, `,` and `;` within it, as round 10 #10 read a value starting
+  with one; one that ends it stays, unless it closes an HTML character
+  reference. A query string's parameters after a credential go with it
+  (`query_token` is re-pinned): any rule that stops at `&` keeps what the
+  refusal rule recognises in `?access_token=<v>&callback=<12 letters and
+  digits>`, which already failed the agreement check on dc2372ce. Sibling:
+  a Cookie value after `=` or an unclosed quote kept `sid=<token>` after
+  `;`; it is read to the end of its line, as the refusal rule reads it.
+- Tests: `assignment_value_holding_punctuation`,
+  `query_parameters_after_a_credential_value` and five timing runs (7
+  cases fail on dc2372ce's redactors in each language, `query_token`
+  among them; 15 controls pass there);
+  `cookie_assignment_read_to_its_line_end` (3 fail there);
+  `test_idempotency.py::test_the_output_in_the_file_is_redacted`
+  re-pinned (`X-Amz-Credential` is a credential name).
+
+### 10. A credential after an `Authorization` scheme and an escaped tab was refused but not redacted (low)
+
+The any-scheme rule joined the scheme to the next word with real blanks
+only, and the line-end rule read an escaped `\n` or `\r` but not `\t`, so
+`Authorization: SSWS\t<credential>` in JSON text kept the credential.
+Sibling: a name/value pair whose value has no closing quote on its line
+read one word, keeping the credential after a scheme other than the five
+(and the whole value after `Bot`).
+
+- Fix: both rules read a blank within a line as a space, a tab or an
+  escaped tab (`_LINE_GAP`, not `_GAP`, which would take the next header's
+  name); the pair rule also reads the word after the first when it starts
+  with 8 token characters, after blanks or a line break, as the refusal
+  rule reads a value after any scheme.
+- Tests: `authorization_scheme_then_escaped_tab`,
+  `pair_value_after_any_scheme_with_no_closing_quote`: 6 cases fail on
+  dc2372ce's redactors in each language; 8 controls pass there.
+
+### 11. Length thresholds were counted in code points, UTF-16 units and bytes (low)
+
+Python counted code points, TypeScript UTF-16 units and the shell scan
+bytes, so a value holding a character past ASCII just under a threshold
+was refused by the shell (and by TypeScript past the Basic Multilingual
+Plane) and passed by Python; past a user option's or cookie option's name
+bound the reverse held. All three now count characters, as the rule says.
+
+- Fix: the TypeScript refusal rules and both name bounds read one
+  character at a time (`char()`, a surrogate pair one character); the
+  shell scan reads a text that holds a byte past ASCII with each UTF-8
+  continuation byte deleted, so every threshold counts characters while
+  its patterns stay the same and are still read byte by byte under
+  `LC_ALL=C`; `secret_held` counts a held value's 4 characters the same
+  way. The persist hook's comparison of what the rules read before and
+  after a call reads the values as written (`secret_values TEXT bytes`),
+  so two values that differ in one such character stay two.
+- Tests: `thresholds_count_characters`,
+  `thresholds_count_characters_at_the_threshold`,
+  `name_bounds_count_characters`, `test_a_held_value_counts_characters`,
+  the persist hook's `another_character` case and two multibyte runs in the
+  shell scan's linear-time test: the vectors fail on dc2372ce's shell scan
+  under `sh` and `bash` and, for the astral and name-bound cases, on its
+  TypeScript rules; the controls pass there.
+
+### 12. A Cookie header continued on the next line: the three rules disagreed (low)
+
+The shell scan, which reads a text with its line breaks read as blanks,
+refused `Cookie: theme=dark;\r\n sid=<token>`; the Python and TypeScript
+rules ended the value at the line break and passed it, and redaction kept
+the continued cookie.
+
+- Fix: the Python and TypeScript refusal rules read a Cookie value across
+  line breaks followed by a space, as the shell scan does; redaction reads
+  the lines that continue it, a line break followed by a space or a tab
+  (obs-fold).
+- Left for a decision: the shell scan still refuses a cookie, or prose, on
+  a later line that no blank starts (`Cookie: theme=dark` then
+  `sid=<token>`), which the other two pass. It errs toward refusal, in the
+  plugin only.
+- Tests: `cookie_header_continued_on_the_next_line`,
+  `cookie_header_continued_without_a_credential`: 2 cases fail on
+  dc2372ce's rules in each language; 16 controls pass there.
+
+A three-way run over 4050 generated cases (the finder's bases and
+transforms, and this round's): on dc2372ce, redaction kept what the
+refusal rule recognises in 630 Python and 630 TypeScript cases, Python and
+TypeScript disagreed on 38 and the shell and Python on 262; after the
+fixes, 0, 0, 0 and 51, all 51 the shell's reading left for a decision
+under #12. Redaction time at 1 MB stays within the suite's 20 s bound.
+
+### 13. Assignments written `=>` or `:=` were neither refused nor redacted (low, awaiting a decision)
+
+`['password' => '<value>']` (PHP), `password := "<value>"` (Go) and
+`password => <value>` pass all three implementations unredacted and
+unrefused: each reads only `:` or `=` before a value. The rule as
+documented lists those two separators, so no stated rule breaks; values
+the host holds or registered are still matched in any syntax.
+
+- Not changed: the maintainer decides whether `=>` and `:=` count as
+  assignments in all three refusal rules and both redactors (more text
+  refused and redacted), or whether the rule's description names them as
+  not read.
+
+### 14. A control-only served tool returned its error unredacted (medium)
+
+`create_grounded_mcp_server` served a `control: true` tool as it was, so
+round 10 #13's `_guarded` never wrapped it: its `is_error` result and the
+error its handler raised reached the model with a registered secret and a
+token. A PostToolUseFailure hook cannot replace that text.
+
+- Probe: the verifier's `probe.py` (the SDK's own server, `run_tool`).
+- Fix (`mcp.py`): a control-only tool with a callable handler is served
+  through `_redacting`, which returns its error result and raised error
+  redacted (`_raised_error`, shared with `_guarded`) and passes a success
+  as it is; no decision or output check applies to it.
+- Tests: `test_mcp_integration.py::TestErrorResultsAreRedacted::
+  test_a_control_tools_error_is_redacted` (result, raised) fails on
+  dc2372ce's code; the control `test_a_control_tools_success_is_left_as_it_is`
+  passes there.
+
+### 15. An evidence record's `tool` kept a secret in the tool's name (medium)
+
+Both Python stores redacted each anchor but built the record's context
+(`tool`, `call_id`, `run_id`, `frame`) as given, so a registered secret or
+a token in an MCP tool's name stayed in `record.tool`, the evidence
+notification and the JSONL line, while the anchor's ref read
+`tool:mcp__srv__[REDACTED]:...`.
+
+- Probe: the verifier's `probe.py` (the evidence collector as
+  `wrap_options` installs it, both stores).
+- Fix (`evidence_store.py`, `jsonl_evidence_store.py`): `_context` redacts
+  each name in it with the store's redactor. The binding's evidence already
+  used the redacted action.
+- Tests: `test_evidence_store.py::test_a_records_context_is_redacted`
+  (memory, JSONL) fails on dc2372ce's code; the control
+  `test_a_plain_records_context_is_kept` passes there.
+
+### 16. A served tool's error flagged `1` or `"true"` reached the model unredacted (low)
+
+`_redacted_error_result` and `_result_fault` tested `is_error is True`,
+but the SDK builds `CallToolResult.model_validate(...)`, whose lax boolean
+reads `1`, `"true"`, `"yes"` and `1.0` as true: such a result reached the
+session as an error, with its secrets, where the output check did not
+refuse it (an unbound tool, or `check_outputs=False`). Low: the tool's own
+handler sets the flag.
+
+- Fix (`adapter.py`): a result is redacted as an error unless its
+  `is_error` and `isError` are absent, `None` or `False`; only `True`
+  still skips the output checks (round 3), so the others are checked and
+  then redacted. The PostToolUse replacement of another server's result
+  uses the same test.
+- Tests: `TestErrorResultsAreRedacted::
+  test_an_error_flag_the_sdk_reads_as_true_is_redacted` (4 values) and
+  `test_another_servers_error_flag_read_as_true_is_redacted` (2) fail on
+  dc2372ce's code; the round 10 controls pass there.
+
+### 17. The records guard folded ASCII letters only (medium)
+
+`resolved_match` compared resolved paths with `grep -i` under
+`LC_ALL=C`, which folds ASCII letters only. APFS, case-insensitive, opens
+`checkpoint.ok` as `checkpoint.o` with the Kelvin sign (U+212A) and `acs`
+as `ac` with a long s (U+017F), so a repository that shipped
+`notes/m -> ../.claude/checkpoint.o<K>` or
+`notes/key -> ../.git/ac<S>/checkpoints/key` had a Write through it asked
+as an ordinary mutate: approved, it forged the marker (one checkpoint then
+covered two mutates), or replaced the key and entered a commit that the
+hook's own `recorded_commit` accepted, so `git stash apply` of it was a
+rollback with no checkpoint or approval. The jq text test folds these
+letters, so the direct spelling was refused.
+
+- Probe: the verifier's `probe.sh` and `probe2.sh` (a clone that ships
+  the links; the hook run on Write payloads), under `/bin/bash` 3.2 and
+  bash 5. A sweep of this volume: APFS opens the Kelvin sign as `k` and
+  the long s as `s`, and does not ignore zero-width code points or fold
+  fullwidth letters; HFS+ ignores some code points.
+- Fix (`pretooluse_require_checkpoint.sh`): no table of folds. A resolved
+  path that holds a byte outside ASCII is refused where a part of it that
+  exists is one of the records or a directory that holds them (`test
+  -ef`: device and inode), where a part outside ASCII is written directly
+  into such a directory (the project's `.claude` and
+  `.claude/checkpoints`, the git directory, its `acs/` and
+  `acs/checkpoints/`, which once made may be one of them), and where a
+  part at the top of the project spells `.claude` in its ASCII letters,
+  the others removed (HFS+). A name outside ASCII elsewhere is an ordinary
+  mutate.
+- Sibling (`skills/audit/SKILL.md`, edit hook): the path as written and as
+  reached is also read with its bytes outside ASCII removed, so
+  `.cl<U+200C>aude/audit/x` (the records' directory on HFS+) is refused.
+  No letter of `.claude/audit` has a fold outside ASCII on APFS.
+- Tests: `test_records_guard.py::TestLettersTheFileSystemFolds`: the six
+  links (marker, key, a commit entry, the checkpoints directory, the
+  audit head and a name in the git directory) and a folded `.claude` at
+  the top fail on dc2372ce's hook; the controls (`café.txt` at the top
+  and under `notes/`, a CJK name) pass there.
+  `test_skill_hooks.py::TestAuditCommandHook::
+  test_an_edit_of_a_name_hfs_reads_as_the_records_is_refused` (2 paths,
+  `sh` and `bash`) fails on dc2372ce's skill; the control with a name
+  outside ASCII passes there.
+
+### 18. The hooks ran programs from the `PATH` they were given (medium)
+
+`stop_end_checkpoints.sh` ran `mkdir`, `mktemp`, `mv` and `rm` by the
+inherited `PATH`: with a relative entry (`node_modules/.bin`, a leading
+colon) or a project directory on it, the repository's programs ran as the
+hook at every Stop, StopFailure, UserPromptSubmit, SessionStart and
+SessionEnd, outside the sandbox and with no approval, and the marker
+survived the boundary.
+
+- Audit of every hook (the finder named the boundary hook only): each of
+  the four plugin hooks starts with `exec bash -p "$0" "$@"` under
+  `/bin/sh`, and found `bash` by the inherited `PATH` before any narrowing,
+  so a repository's `bash` ran as every hook, the pre-tool-use hook
+  included, whose decision was then whatever that program returned (it
+  exited 0: the call ran). The six command hooks of the audit, persist,
+  rollback and send skills ran `jq` and `git` by the inherited `PATH`. The
+  three hooks that read a setting narrowed `PATH` only after that restart.
+  `hmac_sha256.sh` and `secret_scan.sh` are sourced and run with their
+  caller's `PATH`.
+- Fix: one POSIX block, `start-path`, first in each of the four plugin
+  hooks (before the restart, which now finds `bash` on the narrowed
+  `PATH`) and first in each of the six skill command hooks: it keeps on
+  `PATH` only the absolute directories outside the project, as
+  `hook_path` does (all of them where the project is the user's home
+  directory, or holds it, as the password database gives it). It keeps
+  the `PATH` the hook was given in `acs_given_path` (across the restart in
+  `ACS_HOOK_GIVEN_PATH`), which the pre-tool-use and take hooks read to
+  classify the agent's commands: a first version narrowed it before they
+  read it, and CI's `test_command_programs.py` caught the relaxed
+  classification.
+- Tests: `test_hook_start_path.py`: each plugin hook started as
+  `hooks.json` starts it (4) and each skill command hook under `sh` and
+  `bash` (10), with every common program shipped under a relative and a
+  project `PATH` entry, run none of them, and the boundary hook ends the
+  marker; all fail on dc2372ce's hooks and skills, as does the check that
+  every copy of the block is the same. The control (the hooks with the
+  system's `PATH`) passes there.
+
+### Documentation
+
+`spec/SECURITY.md` (the prompt-tool route, served tools' errors, evidence
+records, the profiles copied at the check, the binding's inert copies and
+guarded state, the forms redaction reads, the hooks' `PATH` and the
+records guard's reading of letters a file system folds, and §5.5's
+statement that these layers have not converged), `hooks/README.md` (the
+`PATH`, the folded letters, the scan), `docs/integrations/claude_agent_sdk.md`
+(the prompt tool, errors, evidence stores, profiles),
+`docs/integrations/standard_agents.md` (inert copies, the guarded state,
+profiles, the lint on copies), `CLAUDE.md` (the hooks), the module docs of
+`redaction.py` and `redact.ts`, and `CHANGELOG.md` (Fixed, and the
+Upgrading entries).

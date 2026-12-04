@@ -1289,6 +1289,20 @@ that works with v2.0.0, each linked to its entry under Upgrading.
 
 **Reference validator and executor.**
 
+- Redaction and the refusal rule (Fixed, security round 11): an unquoted
+  credential value is redacted to a blank or a quote, so the query or
+  connection-string parameters after a credential go with it
+  (`?user=7&access_token=<secret>&x=1` is recorded as
+  `?user=7&access_token=[REDACTED]`, and `?token=ab&page=2` as
+  `?token=[REDACTED]`). A Cookie value after `=` is redacted to the end of
+  its line. A Cookie or Set-Cookie header's lines that start with a space
+  or a tab are redacted with it, and the Python and TypeScript rules refuse
+  a credential-shaped cookie on a continuation line that starts with a
+  space. curl's user option whose `=` is `\u003d`, and a credential after
+  an `Authorization` scheme and an escaped tab, are redacted. A value with
+  a character past ASCII just under a length threshold is no longer
+  refused by the plugin's scan or, past the Basic Multilingual Plane, by
+  the TypeScript rules: all three count characters.
 - Reference executor: the saved state of a run that deferred steps holds two
   more members (`ahead`, and `parked` for a nested run that ended deferred);
   a state with deferrals that an earlier version saved still restores, but
@@ -3628,6 +3642,20 @@ that works with v2.0.0, each linked to its entry under Upgrading.
     so a caller's change reached uncached flags and `config_sha256`.
   - The binding's lint missed F506 and V102 for a copy of a grounded tool
     whose flags a domain profile raises.
+  - Redaction kept the password of curl's user option whose `=` is
+    written `\u003d`, which the refusal rule refused.
+  - Redaction kept the tail of an unquoted credential value holding `&`,
+    `,` or `;`, or the whole value when the part before it was short, and
+    kept a cookie after `;` in a Cookie value after `=`; all were refused.
+  - Redaction kept the credential after an `Authorization` scheme and an
+    escaped tab, and after a scheme in a name/value pair whose value has no
+    closing quote on its line.
+  - The three refusal rules counted a value's length in code points
+    (Python), UTF-16 units (TypeScript) and bytes (the plugin's scan); all
+    three now count characters.
+  - The Python and TypeScript rules let a Cookie header continued on the
+    next line pass where the plugin's scan refused it, and redaction kept
+    the continued cookie.
   - The records guard compared resolved paths in ASCII letters only, so a
     link to the marker or the checkpoint key spelled with a letter the file
     system folds (the Kelvin sign, a long s) was not refused.
