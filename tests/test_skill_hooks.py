@@ -2916,7 +2916,25 @@ class TestAuditCommandHook:
             assert result.returncode == 0, result.stderr
 
     @pytest.mark.parametrize(
-        "file_path", ["notes.md", "/work/app/README.md", "audit.md"]
+        "file_path",
+        [
+            # ZERO WIDTH NON-JOINER, which HFS+ ignores in a name.
+            ".cl\u200caude/audit/notes.md",
+            ".claude/au\u200cdit/x.md",
+        ],
+    )
+    def test_an_edit_of_a_name_hfs_reads_as_the_records_is_refused(
+        self, tmp_path: Path, shell: str, file_path: str
+    ) -> None:
+        """Security round 11 #17's sibling: the path is compared also with
+        its bytes outside ASCII removed, as HFS+ ignores some code points
+        in a name. Before, these were allowed."""
+        hook = command_hook("audit", "PreToolUse", AUDIT_EDIT_MATCHER)
+        result = run_command(hook, edit_call(file_path), tmp_path, shell)
+        assert_blocked(result, "an edit or a write of", F504)
+
+    @pytest.mark.parametrize(
+        "file_path", ["notes.md", "/work/app/README.md", "audit.md", "caf\u00e9.md"]
     )
     def test_an_edit_of_another_file_is_allowed(
         self, tmp_path: Path, shell: str, file_path: str

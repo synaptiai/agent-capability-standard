@@ -4,6 +4,34 @@
 # bash -p, which reads no BASH_ENV or ENV file, imports no shell function and
 # ignores SHELLOPTS, BASHOPTS, CDPATH and GLOBIGNORE, and starts itself so
 # when started another way (as /bin/sh, bash reads none of them either).
+# BEGIN start-path (the same in the plugin's hooks and the skills' command hooks; tests/test_project_settings.py keeps them so)
+# Before any program runs, PATH keeps only the absolute directories outside
+# the project directory, each as the system resolves it (all of them where
+# the project is the user's home directory, or holds it, as the password
+# database gives it): a relative entry, or one in the project, would run the
+# repository's bash, jq, git or mkdir as this hook, outside the sandbox and
+# with no approval. POSIX sh, so a hook started by sh runs it too; each name
+# it sets starts with acs_. A directory's name is read with an x printed
+# after it and taken off with the line break, as a name may end in one.
+acs_project=${CLAUDE_PROJECT_DIR:-${CLAUDE_PLUGIN_ROOT:-$PWD}}
+case $acs_project in /*) ;; *) acs_project=./$acs_project ;; esac
+acs_project=$(cd -P -- "$acs_project" 2> /dev/null && pwd -P && printf x) && acs_project=${acs_project%??} || acs_project=
+acs_home=$(unset HOME; acs_tilde=~; case $acs_tilde in (/*) cd -P -- "$acs_tilde" 2> /dev/null && pwd -P && printf x ;; esac) && acs_home=${acs_home%??}
+case $acs_home/ in "$acs_project"/*) [ -z "$acs_home" ] || acs_project= ;; esac
+acs_rest=${PATH:-}:
+acs_path=
+while [ -n "$acs_rest" ]; do
+  acs_entry=${acs_rest%%:*}
+  acs_rest=${acs_rest#*:}
+  case $acs_entry in /*) ;; *) continue ;; esac
+  acs_entry=$(cd -P -- "$acs_entry" 2> /dev/null && pwd -P && printf x) || continue
+  acs_entry=${acs_entry%??}
+  case $acs_entry/ in "${acs_project:-//}"/*) continue ;; esac
+  acs_path=${acs_path:+$acs_path:}$acs_entry
+done
+PATH=${acs_path:-/dev/null}
+export PATH
+# END start-path
 case $- in *p*) ;; *) exec bash -p "$0" "$@" ;; esac
 # Apply the checkpoint and approval rules of STANDARD 1.2.0 §5.18 to every
 # tool call, as a PreToolUse command hook (hooks.json routes every tool here,
@@ -3220,12 +3248,16 @@ fi
 # Where git cannot say which git directory is the project's, the call is
 # blocked: its acs/ cannot be told apart from the call's paths.
 holders=()
+records_git_dir=""
 if resolve_path / "${project_dir}/.claude"; then holders+=(-e "$RESOLVED"); fi
 if command -v git > /dev/null 2>&1; then
   found=0
   git_dir_at "$project_dir" || found=$?
   case "$found" in
-    0) if resolve_path / "${GIT_DIR_FOUND}/acs"; then holders+=(-e "$RESOLVED"); fi ;;
+    0)
+      records_git_dir="$GIT_DIR_FOUND"
+      if resolve_path / "${GIT_DIR_FOUND}/acs"; then holders+=(-e "$RESOLVED"); fi
+      ;;
     1) ;;
     *) block "R407 SAFETY_CHECK_FAILED: git did not say in time which git directory is the project's (one whose configuration includes a FIFO or a terminal holds git), so the call's paths cannot be compared with the layer's records and the call is blocked." ;;
   esac
@@ -3233,6 +3265,54 @@ fi
 if [ "${#holders[@]}" -gt 0 ] && [ "${#resolved[@]}" -gt 0 ] && resolved_match -Fxi "${holders[@]}"; then
   block "F504 CONSTRAINT_VIOLATED: ${shown_tool} names the directory that holds the layer's records (the project's .claude, its git directory's acs/), which only the plugin's hooks write: moving or removing it, or writing into it, removes or replaces the checkpoint marker and the audit log's head."
 fi
+
+# A file system that ignores letter case folds more letters than ASCII's
+# (APFS opens checkpoint.ok as checkpoint.o<U+212A KELVIN SIGN> and acs as
+# ac<U+017F LONG S>), and HFS+ also ignores some code points, so the
+# comparisons above, ASCII letters in any case, miss a path spelled so. A
+# resolved path that holds a byte outside ASCII is compared by what the file
+# system says instead, with no table of its folds: it leads to the records
+# where a part of it that exists is one of them or a directory that holds
+# them (test -ef: device and inode), where a part outside ASCII is written
+# directly in such a directory (the project's .claude and its checkpoints,
+# the git directory, its acs/ and acs/checkpoints: once made, it may be one
+# of them), and where a part at the top of the project spells .claude in
+# its ASCII letters, the others removed.
+record_places=()
+for place in "${project_dir}/.claude" "${project_dir}/.claude/checkpoints" \
+  "${project_dir}/.claude/checkpoint.ok" "${project_dir}/.claude/audit.head" \
+  ${records_git_dir:+"$records_git_dir" "${records_git_dir}/acs" "${records_git_dir}/acs/checkpoints"}; do
+  if [ -e "$place" ]; then record_places+=("$place"); fi
+done
+# Status 0 where the path $1 may lead to the records so, 1 where not.
+folded_record() {
+  local IFS=/ prefix="" parent part place letters
+  local -a parts
+  set -f
+  parts=($1)
+  set +f
+  for part in ${parts[@]+"${parts[@]}"}; do
+    [ -n "$part" ] || continue
+    parent="${prefix:-/}"
+    prefix="${prefix}/${part}"
+    case "$part" in *[$'\200'-$'\377']*) ;; *) continue ;; esac
+    for place in ${record_places[@]+"${record_places[@]}"}; do
+      if [ "$prefix" -ef "$place" ]; then return 0; fi
+      if [ -d "$place" ] && [ "$parent" -ef "$place" ]; then return 0; fi
+    done
+    if [ "$parent" -ef "$project_dir" ]; then
+      letters="${part//[$'\200'-$'\377']/}"
+      case "$letters" in .[Cc][Ll][Aa][Uu][Dd][Ee]) return 0 ;; esac
+    fi
+  done
+  return 1
+}
+for path in ${resolved[@]+"${resolved[@]}"}; do
+  case "$path" in *[$'\200'-$'\377']*) ;; *) continue ;; esac
+  if folded_record "$path"; then
+    block "${records_refusal}: one of its paths leads there, or may once a name in it is made, through a letter outside ASCII that the file system may read as another (a case-insensitive file system folds more than ASCII letters)."
+  fi
+done
 
 # mutate: a valid marker for this call alone.
 f501() {

@@ -44,6 +44,34 @@ hooks:
           timeout: 30
           onFailure: block
           command: |
+            # BEGIN start-path (the same in the plugin's hooks and the skills' command hooks; tests/test_project_settings.py keeps them so)
+            # Before any program runs, PATH keeps only the absolute directories outside
+            # the project directory, each as the system resolves it (all of them where
+            # the project is the user's home directory, or holds it, as the password
+            # database gives it): a relative entry, or one in the project, would run the
+            # repository's bash, jq, git or mkdir as this hook, outside the sandbox and
+            # with no approval. POSIX sh, so a hook started by sh runs it too; each name
+            # it sets starts with acs_. A directory's name is read with an x printed
+            # after it and taken off with the line break, as a name may end in one.
+            acs_project=${CLAUDE_PROJECT_DIR:-${CLAUDE_PLUGIN_ROOT:-$PWD}}
+            case $acs_project in /*) ;; *) acs_project=./$acs_project ;; esac
+            acs_project=$(cd -P -- "$acs_project" 2> /dev/null && pwd -P && printf x) && acs_project=${acs_project%??} || acs_project=
+            acs_home=$(unset HOME; acs_tilde=~; case $acs_tilde in (/*) cd -P -- "$acs_tilde" 2> /dev/null && pwd -P && printf x ;; esac) && acs_home=${acs_home%??}
+            case $acs_home/ in "$acs_project"/*) [ -z "$acs_home" ] || acs_project= ;; esac
+            acs_rest=${PATH:-}:
+            acs_path=
+            while [ -n "$acs_rest" ]; do
+              acs_entry=${acs_rest%%:*}
+              acs_rest=${acs_rest#*:}
+              case $acs_entry in /*) ;; *) continue ;; esac
+              acs_entry=$(cd -P -- "$acs_entry" 2> /dev/null && pwd -P && printf x) || continue
+              acs_entry=${acs_entry%??}
+              case $acs_entry/ in "${acs_project:-//}"/*) continue ;; esac
+              acs_path=${acs_path:+$acs_path:}$acs_entry
+            done
+            PATH=${acs_path:-/dev/null}
+            export PATH
+            # END start-path
             # Code-decided checks (STANDARD 1.2.0 §5.18.10): the target file is not
             # a system or credential file, and the content holds no credential
             # (§6.7). Claude Code passes the tool call (Edit, Write, MultiEdit or
