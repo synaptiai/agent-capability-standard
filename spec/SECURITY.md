@@ -376,7 +376,8 @@ The reference implementations enforce this by code:
   So redaction reads the forms the refusal rule decodes: an unquoted value
   after a credential name that starts with `&`, `,` or `;` is read to a
   blank or a quote (`DB_PASSWORD=&<secret>`, `password=&quot;<secret>&quot;`),
-  curl's cookie option whose `=` is `\u003d` (Gson) holds a cookie, and a
+  curl's cookie option whose `=` is `\u003d` (Gson) holds a cookie, a
+  user option whose `=` is `\u003d` keeps `user:[REDACTED]`, and a
   credential on the line after an `Authorization` scheme that ends its line
   is replaced.
 - The Python evidence store reads metadata nested too deep for it as JSON

@@ -64,7 +64,8 @@ and ``packages/acs-core/src/redact.ts`` holds the same ones) recognise:
   starts with ``&``, ``,`` or ``;`` to a blank or a quote, as the refusal
   rule reads it: ``DB_PASSWORD=&<secret>``);
 - a command's user option (``curl -u user:<secret>``, ``-uuser:...``,
-  ``--user``, ``-U``, ``--proxy-user``) and an option named for a
+  ``--user``, ``-U``, ``--proxy-user``, its value after blanks, ``=`` or
+  ``=`` as its JSON escape ``\\u003d``) and an option named for a
   credential with its value after blanks (``--password <secret>``,
   ``--api-key <secret>``, not another option), also as a list's items
   (``['-u', 'user:<secret>']``, as an exception's text quotes a command),
@@ -392,11 +393,12 @@ _PAIR_HEAD = (
     rf"{_GAP}*"
 )
 _PAIR_TEXT = rf"{_PAIR_HEAD}{_QUOTE}{_VALUE_SCHEME}"
-# What separates a command's option from its value: blanks, `=`, or the
-# next item of a list (`'-u', '...`, `"--token", "...`), the value quoted
-# or not.
+# What separates a command's option from its value: blanks, `=` (or its
+# JSON escape, as Gson writes it), or the next item of a list (`'-u',
+# '...`, `"--token", "...`), the value quoted or not.
 _OPTION_SEPARATOR = (
-    rf"(?:{_GAP}+(?:{_QUOTE})?|=(?:{_QUOTE})?|(?:{_QUOTE})?{_GAP}*,{_GAP}*{_QUOTE})"
+    rf"(?:{_GAP}+(?:{_QUOTE})?|{_EQUALS}(?:{_QUOTE})?"
+    rf"|(?:{_QUOTE})?{_GAP}*,{_GAP}*{_QUOTE})"
 )
 # The command-line flags the option rules below read, short and long, as
 # written (no other letter case): a command's user option (curl's `-u`,
@@ -420,7 +422,7 @@ _USER_OPTION = (
     rf"{_OPTION_SEPARATOR})[^{_NOT_WS}:\"'\\]{{0,256}}:"
 )
 # ... and the same option up to the quote its value opens with.
-_USER_OPTION_QUOTE_SEPARATOR = rf"(?:{_GAP}+|=|(?:{_QUOTE})?{_GAP}*,{_GAP}*)"
+_USER_OPTION_QUOTE_SEPARATOR = rf"(?:{_GAP}+|{_EQUALS}|(?:{_QUOTE})?{_GAP}*,{_GAP}*)"
 _USER_OPTION_NAME = (
     rf"{_after('A-Za-z0-9_-')}(?:{_USER_SHORT}{_USER_OPTION_QUOTE_SEPARATOR}?|{_USER_LONG}"
     rf"{_USER_OPTION_QUOTE_SEPARATOR})"

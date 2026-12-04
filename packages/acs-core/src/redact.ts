@@ -44,7 +44,8 @@
  * `hmac_key`, `credential`, ..., alone or ending a longer name, with `=` or
  * `:`, or `=` as its JSON escape `\u003d`) of four
  * characters or more, a command's user option (`curl -u user:<secret>`,
- * `--user`, `-U`, `--proxy-user`) and an option named for a credential
+ * `--user`, `-U`, `--proxy-user`, its value after blanks, `=` or `=` as its
+ * JSON escape `\u003d`) and an option named for a credential
  * with its value after blanks (`--password <secret>`, not another option),
  * also as a list's items (`['-u', 'user:<secret>']`), PEM and OpenPGP
  * private key bodies (a header split by a line break too; after a header
@@ -353,11 +354,11 @@ const PAIR_HEAD = `${QUOTED_SECRET_NAME}${GAP}*,${GAP}*(?:${QUOTE})?value(?:${QU
 const PAIR_TEXT = `${PAIR_HEAD}${QUOTE}${VALUE_SCHEME}`;
 
 /**
- * What separates a command's option from its value: blanks, `=`, or the
- * next item of a list (`'-u', '...`, `"--token", "...`), the value quoted or
- * not.
+ * What separates a command's option from its value: blanks, `=` (or its JSON
+ * escape, as Gson writes it), or the next item of a list (`'-u', '...`,
+ * `"--token", "...`), the value quoted or not.
  */
-const OPTION_SEPARATOR = `(?:${GAP}+(?:${QUOTE})?|=(?:${QUOTE})?|(?:${QUOTE})?${GAP}*,${GAP}*${QUOTE})`;
+const OPTION_SEPARATOR = `(?:${GAP}+(?:${QUOTE})?|${EQUALS}(?:${QUOTE})?|(?:${QUOTE})?${GAP}*,${GAP}*${QUOTE})`;
 
 /**
  * The command-line flags the option rules below read, short and long, as
@@ -385,7 +386,7 @@ const USER_OPTION =
   `${after('A-Za-z0-9_-')}(?:${USER_SHORT}${OPTION_SEPARATOR}?|${USER_LONG}${OPTION_SEPARATOR})` +
   `[^${NOT_WS}:"'\\\\]{0,256}:`;
 /** ... and the same option up to the quote its value opens with. */
-const USER_OPTION_QUOTE_SEPARATOR = `(?:${GAP}+|=|(?:${QUOTE})?${GAP}*,${GAP}*)`;
+const USER_OPTION_QUOTE_SEPARATOR = `(?:${GAP}+|${EQUALS}|(?:${QUOTE})?${GAP}*,${GAP}*)`;
 const USER_OPTION_NAME =
   `${after('A-Za-z0-9_-')}(?:${USER_SHORT}${USER_OPTION_QUOTE_SEPARATOR}?|${USER_LONG}` +
   `${USER_OPTION_QUOTE_SEPARATOR})`;
