@@ -445,25 +445,17 @@ that works with v2.0.0, each linked to its entry under Upgrading.
     classified again. A binding's `approval.expires` is applied: the
     permission callback refuses (F502) an allow that arrives later than
     that after the PreToolUse hook asked.
-  - With a `permission_prompt_tool_name` (no `can_use_tool`), the adapter
-    never sees a call allowed, so it cannot check the call's checkpoint
-    again then, nor when the decision came: a call that requires a
-    checkpoint (Write, Edit, a mutating Bash command, a `mutate` or `send`
-    tool) is refused with R407, and one whose binding sets
-    `approval.expires` with F502. Before, such a call was asked about and
-    ran on its checkpoint even when the prompt was answered after the
-    maximum age or a boundary. Pass a `can_use_tool` callback to run them.
-    On that route a call that requires approval of a tool
-    `create_grounded_mcp_server` serves (with `require_layer`) is refused
-    with R407 too: such a tool runs only a call the adapter saw allowed.
+  - `wrap_options()` refuses options that name a
+    `permission_prompt_tool_name` (`ValueError`; the maintainer's decision
+    of 4 December 2026, security round 10): with one, the adapter sees
+    neither the prompt tool's answer nor the call before it runs, so it
+    cannot check again arguments the answer changes, a binding registered
+    again while it decides, or a checkpoint at the allow. A host that set a
+    permission prompt tool must switch to a `can_use_tool` callback.
   - `wrap_options()` on options it already wrapped (Fixed): the safety hook
     is replaced by one built for the options now wrapped, so a
-    `permission_prompt_tool_name` or a `permission_mode` set between the
-    two wraps applies as if the options were wrapped once (R407 for a call
-    that requires a checkpoint and F502 for `approval.expires` on the
-    prompt-tool route). Before, the first wrap's hook stayed: with a prompt
-    tool added, a Write was asked about, held a checkpoint no callback
-    checked again, and ran after a boundary.
+    `permission_mode` set between the two wraps applies as if the options
+    were wrapped once.
   - The permission callback decides only on what the PreToolUse hook
     checked of the call (Fixed). The hook keeps, by `tool_use_id`, the
     digest of the input it checked, the call's directory and the time of
@@ -1015,9 +1007,9 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   (`grounded_agency.state.redaction.LOG_REDACTION`, on the loggers of the
   adapter, its MCP server, mapper, checkpoint recorder and tracker and
   evidence collector). A call that ran with other arguments, or under
-  another binding, than its PreToolUse hook checked (a permission prompt
-  tool's `updatedInput`) has a record naming the digest of what ran and
-  `ran_otherwise`.
+  another binding, than its PreToolUse hook checked (another hook's
+  `updatedInput` on a call Claude Code's own rules allow) has a record
+  naming the digest of what ran and `ran_otherwise`.
 
 **Python SDK: evidence, workflows and coordination.**
 
@@ -3414,10 +3406,6 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   allow-listed, by its exact name, with no option that writes, and it has no
   output redirection except to `/dev/null`, no subshell and no here-document.
   A quoted operator is now data: `grep -E "a|b" f` is read-only.
-- Python SDK: with a `permission_prompt_tool_name`, a call the prompt tool
-  denied kept the checkpoint reserved, so the next mutation was refused with
-  F501 for up to ten minutes. The adapter no longer reserves for a call it
-  asks about in that mode; the call takes the checkpoint once it has run.
 - Plugin hooks: the persist, rollback and send skills' command hooks exited 1,
   which Claude Code does not treat as a block; they now exit 2 with the reason
   on stderr. The audit hook logged only Skill calls, with their arguments; it
@@ -3549,8 +3537,8 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   - The adapter's log lines named a tool as called, a registered secret in
     its name included.
   - A call that a permission prompt tool allowed with other arguments, or
-    that ran under a binding registered again meanwhile, was recorded as a
-    plain `ran` under the decision's digest.
+    that ran under a binding registered again meanwhile, ran unchecked;
+    `wrap_options()` now refuses the prompt-tool route.
   - In the binding, a call started in the same moment as a composite could
     take its nesting token while held to rules read before the token
     existed: it sent to a host the composite's profiles refuse, and its

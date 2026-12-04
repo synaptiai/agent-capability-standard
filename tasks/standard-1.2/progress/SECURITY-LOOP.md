@@ -8679,8 +8679,8 @@ than none; one finding (#5) was reproduced but judged not a defect.
 
 Each defect was reproduced again on the fix branch before any change
 (main was still 6a4bd0ae), with copies of the verifiers' probes, under
-`timeout`, in scratch directories. Thirteen are fixed. #1 is fixed in its
-record only: preventing the call needs a maintainer decision (below).
+`timeout`, in scratch directories. All fourteen are fixed, #1 after the
+maintainer's decision of 4 December 2026.
 
 The redaction defects (#6 to #11) were one class: redaction lagged what
 the refusal rule recognises. Both vector files now carry the check: on
@@ -8691,7 +8691,7 @@ a token glued to a letter or digit or to the escape of one; `key_header`,
 a private key's header line). `tests/test_redaction.py` and
 `packages/acs-core/test/evidence.test.ts` run it over both files.
 
-### 1. A permission prompt tool's changed arguments ran unchecked (medium; record fixed, prevention needs a decision)
+### 1. A permission prompt tool's changed arguments ran unchecked (medium)
 
 With `permission_prompt_tool_name`, no permission callback is installed,
 and the adapter sees neither the prompt tool's answer nor the call
@@ -8715,18 +8715,28 @@ call's digest. The `can_use_tool` route refuses all of them.
   Bash's classification is read again after the call), and where the
   permission callback classified changed arguments again and allowed them,
   what it checked replaces what the hook kept.
-- Open: nothing in the SDK runs between the prompt tool's answer and the
-  tool (`PermissionRequest` hooks run before the prompt), so preventing the
-  call needs the maintainer to choose how the adapter treats this route
-  (options in the pull request).
+- Decision (the maintainer, 4 December 2026): "refuse the prompt-tool
+  route. `wrap_options` refuses options that name a permission prompt tool
+  (`permission_prompt_tool_name`) with ValueError; hosts decide through
+  `can_use_tool`." Nothing in the SDK runs between a prompt tool's answer
+  and the tool (`PermissionRequest` hooks run before the prompt), so no
+  check of the adapter could see the answer.
+- Fix (`adapter.py`): `wrap_options` raises `ValueError` (R407, naming
+  `can_use_tool`) for options, fresh or wrapped before, that name a
+  permission prompt tool; the PreToolUse hook's branches for that route are
+  gone. The record above stays: a call Claude Code's own rules allow can
+  still run with another hook's `updatedInput` (a host gap), and a binding
+  can be registered again before a call reports back.
 - Tests: `test_tool_call_approval.py::TestWrapOptionsApproval::
-  test_a_call_that_ran_otherwise_is_recorded_as_it_ran` (arguments,
-  binding, both): all 3 fail on 6a4bd0ae's code; the controls
+  test_a_permission_prompt_tool_is_refused` (fresh options, and options
+  wrapped before): both fail on the code before the decision; the control
+  `test_options_without_a_prompt_tool_get_the_callback` passes there. The
+  record: `test_a_call_that_ran_otherwise_is_recorded_as_it_ran`
+  (arguments, binding, both; another hook's input on a call no callback
+  decides), which fails on 6a4bd0ae's code, with the controls
   `test_a_call_that_ran_as_checked_names_no_change`,
   `test_a_built_in_call_that_ran_as_checked_names_no_change` (Bash, Write)
-  and `test_arguments_the_callback_checked_are_no_change` pass.
-- Recorded as a tracked host gap, pending the decision, in §5.5's table and
-  the adapter's statement.
+  and `test_arguments_the_callback_checked_are_no_change`.
 
 ### 2. A parallel call that took a composite's token escaped its rules (medium)
 

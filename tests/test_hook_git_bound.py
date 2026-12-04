@@ -507,5 +507,7 @@ def test_every_git_the_rollback_hook_runs_is_bounded() -> None:
         'exec git -c core.fsmonitor=false -c core.hooksPath=/dev/null "$@"'
     ], runs
     assert "GIT_NO_LAZY_FETCH=1" in hook
-    assert hook.count("rb_git -C ") == 2
+    # The restore's git directory and work tree, each for the project and the
+    # call's directory.
+    assert hook.count("rb_git -C ") == 4
     assert "$G " not in hook

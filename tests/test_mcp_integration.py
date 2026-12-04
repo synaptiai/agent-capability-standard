@@ -528,35 +528,6 @@ class TestGroundedServerGuard:
         assert refused["is_error"] is True
 
     @pytest.mark.asyncio
-    async def test_a_prompt_tool_route_refuses_a_served_call_that_needs_approval(
-        self, asking_adapter: GroundedAgentAdapter, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """With a permission prompt tool, this layer never sees a call
-        allowed, so a served tool cannot tell an allowed call from a
-        refused one: the call is refused with R407 before it is asked
-        about (§5.18.8). A served call that needs no approval still runs."""
-        served = self._served(asking_adapter, monkeypatch)
-        hook = asking_adapter._make_pretooluse_safety_hook(prompt_tool=True)
-        payload = {
-            "tool_name": "mcp__db__wipe",
-            "tool_input": {"table": "users"},
-            "permission_mode": "default",
-        }
-        # An execute-bound tool: approval and no checkpoint (a call that
-        # needs a checkpoint is refused on this route already).
-        handler, ran = self._served_wipe(asking_adapter, monkeypatch, "execute")
-        refused = await hook(payload, "p1", None)
-        reason = refused["hookSpecificOutput"]["permissionDecisionReason"]
-        assert reason.startswith("R407 SAFETY_CHECK_FAILED: ")
-        assert "can_use_tool" in reason
-        assert (await handler({"table": "users"}))["is_error"] is True
-        assert ran == []
-        find = {"tool_name": "mcp__srv__find", "tool_input": {"q": "x"}}
-        assert await hook(find, "p2", None) == {}
-        result = await served["find"].handler({"q": "x"})  # type: ignore[attr-defined]
-        assert not result.get("is_error")
-
-    @pytest.mark.asyncio
     async def test_an_f505_output_is_the_failure_of_the_call_that_ran(
         self, ontology_path: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:

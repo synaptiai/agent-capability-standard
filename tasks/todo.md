@@ -231,12 +231,10 @@ group (decision 23 (b)). Every defect, fix and test is recorded in
 | 10 | 15 | 15 | 14 | 0 | 7 | 7 |
 | **All** | 212 | 191 | 165 | 9 | 121 | 35 |
 
-Of the 165, 164 are fixed, each with a test that fails on the code before
-the fix (round 9's #3, #10 and #11 after the maintainer's decisions of 3
-December 2026). Round 10's #1 (a permission prompt tool's changed
-arguments) is fixed in its record only; preventing the call awaits a
-maintainer decision. Rounds 1 to 5, 9 and 10 had an independent verifier
-per finding; rounds 6 to 8 had
+All 165 are fixed, each with a test that fails on the code before the
+fix (round 9's #3, #10 and #11 after the maintainer's decisions of 3
+December 2026, round 10's #1 after the decision of 4 December 2026).
+Rounds 1 to 5, 9 and 10 had an independent verifier per finding; rounds 6 to 8 had
 one reviewer, who reproduced each finding.
 
 *Not converged.* Rounds 1 to 5 stopped at the five-round cap, not because
@@ -258,7 +256,12 @@ convergence (the maintainer's rule of 30 November 2026). Round 9 ran the
 full method (six finders, one independent verifier per finding) on every
 layer outside shell reading at a09b5db0 and confirmed 6 medium defects
 and 5 low; round 10 ran it again at 6a4bd0ae and confirmed 7 medium
-defects and 7 low, so those layers have not converged. The pattern of rounds 1 to 5 says the
+defects and 7 low, so those layers have not converged. Full-method
+rounds continue until two consecutive rounds confirm nothing of medium
+severity or higher, or until round 12, whichever comes first; if round 12
+still confirms medium defects, they are fixed and release 3.0.0 is tagged
+with the statement that the review has not converged (decision of 4
+December 2026). The pattern of rounds 1 to 5 says the
 text-reading layers (the hooks and the Bash classifier) will keep yielding
 edge cases. The structural answer is to classify fewer forms: refuse or
 take the worst case for anything outside a small grammar, rather than model
@@ -393,7 +396,11 @@ findings file and the PVC review, checked against the tree.
   the maintainer approves the acceptance pull request.
 - Before the tag, full-method security rounds run on the non-shell layers
   of #142 (six finders, one verifier per finding), starting with round 9,
-  until two rounds in a row confirm nothing of medium severity or higher.
+  until two rounds in a row confirm nothing of medium severity or higher,
+  or until round 12, whichever comes first (decision of 4 December 2026).
+  If round 12 still confirms medium defects, they are fixed and the release
+  is tagged with the statement that the review has not converged
+  (`spec/SECURITY.md` §5.5).
 - Versions: plugin 3.0.0, Python package 0.2.0, npm package 0.1.0.
 - PyPI: `grounded-agency` under the PyPI organization `synapti`, by
   trusted publishing (environment `pypi`). Wheels for Linux x86_64 and
@@ -416,7 +423,8 @@ findings file and the PVC review, checked against the tree.
       and #239, and this plan.
 - [ ] The wheels pull request.
 - [ ] Security rounds, from round 9, until two rounds in a row confirm
-      nothing of medium severity or higher.
+      nothing of medium severity or higher, or until round 12 (rounds 9
+      and 10 have run; both confirmed medium defects).
 - [ ] Triage of all open issues.
 
 *Maintainer setup before the tag.*

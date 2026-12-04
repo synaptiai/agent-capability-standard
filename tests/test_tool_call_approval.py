@@ -1237,95 +1237,45 @@ class TestWrapOptionsApproval:
         assert _denied(result)
         assert result.message.startswith(F502)
 
-    def test_permission_prompt_tool_is_left_to_decide(
-        self, asking_adapter: GroundedAgentAdapter
+    @pytest.mark.parametrize("rewrap", [False, True])
+    def test_a_permission_prompt_tool_is_refused(
+        self, asking_adapter: GroundedAgentAdapter, rewrap: bool
     ) -> None:
-        """The SDK refuses can_use_tool beside a permission prompt tool, so
-        the adapter installs none and the hook's "ask" goes to that tool."""
-        from claude_agent_sdk.types import _configure_can_use_tool
+        """Options that name a permission prompt tool are refused (the
+        maintainer's decision of 4 December 2026, security round 10 #1):
+        the SDK installs no can_use_tool beside one, and this layer then
+        sees neither the prompt tool's answer (its updatedInput) nor the
+        call before it runs. Before, the options were wrapped and a call
+        the prompt tool allowed with other arguments ran unchecked. A host
+        decides through can_use_tool; options this adapter wrapped are
+        refused too once a prompt tool is set on them."""
+        from dataclasses import replace
 
         base = ClaudeAgentOptions(permission_prompt_tool_name="mcp__approvals__prompt")
-        wrapped = asking_adapter.wrap_options(base)
+        if rewrap:
+            base = replace(
+                asking_adapter.wrap_options(ClaudeAgentOptions()),
+                can_use_tool=None,
+                permission_prompt_tool_name="mcp__approvals__prompt",
+            )
+        with pytest.raises(ValueError, match="can_use_tool"):
+            asking_adapter.wrap_options(base)
 
-        assert wrapped.can_use_tool is None
-        assert wrapped.permission_prompt_tool_name == "mcp__approvals__prompt"
-        assert wrapped.hooks["PreToolUse"]
-        assert _configure_can_use_tool(wrapped) is wrapped  # no ValueError
-
-    @pytest.mark.asyncio
-    async def test_prompt_tool_refuses_a_call_that_needs_a_checkpoint(
-        self, ontology_path: str, tmp_path: Path, fake_clock: Any
-    ) -> None:
-        """With a permission prompt tool no callback sees a call allowed, so
-        the layer cannot check again, at the allow, that the checkpoint it
-        held is still valid (STANDARD 1.2.0 §5.18.6): a call that needs a
-        checkpoint is refused with R407, holding nothing. Before, it was
-        asked about and, allowed after the maximum age or after a boundary
-        of another session, ran on that checkpoint with no F501."""
-        adapter = GroundedAgentAdapter(
-            _config(ontology_path, tmp_path), clock=fake_clock
-        )
-        wrapped = adapter.wrap_options(
-            ClaudeAgentOptions(permission_prompt_tool_name="mcp__approvals__prompt")
-        )
-        adapter.create_checkpoint(["*"], "Test")
-        call = {
-            "tool_name": "Write",
-            "tool_input": {"file_path": "a.txt", "content": "x"},
-            "session_id": "s1",
-            "permission_mode": "default",
-        }
-        for case in ("w1", "w2"):
-            refused = await _pre(wrapped)(call, case, None)
-            assert _decision(refused) == "deny"
-            assert _reason(refused).startswith("R407 SAFETY_CHECK_FAILED: ")
-            assert "can_use_tool" in _reason(refused)
-            assert adapter.checkpoint_tracker.held_by(case) is None
-        assert adapter.has_valid_checkpoint()
-        # The cases the verifier ran: the prompt answered past the maximum
-        # age, and after another session's Stop. Nothing was held, so
-        # nothing runs on an ended checkpoint.
-        fake_clock.advance(minutes=31)
-        for entry in wrapped.hooks["PostToolUse"]:
-            for hook in entry.hooks:
-                await hook({**call, "tool_response": {}}, "w1", None)
-        assert not any(
-            r.get("checkpoint_id")
-            for r in adapter.call_records
-            if r["decision"] == "ran"
-        )
-
-    @pytest.mark.asyncio
-    async def test_prompt_tool_decides_a_call_that_needs_approval_alone(
+    def test_options_without_a_prompt_tool_get_the_callback(
         self, asking_adapter: GroundedAgentAdapter
     ) -> None:
-        """A call that needs approval and no checkpoint is put to the
-        prompt tool, unless its binding sets approval.expires: this layer
-        cannot see when that tool's decision arrives (§5.18.7), so it is
-        refused with F502."""
-        asking_adapter.mapper.register_mcp_tool("mcp__ops__run", "execute")
-        asking_adapter.mapper.register_mcp_tool(
-            "mcp__ops__pay", "execute", approval={"expires": "PT30S"}
-        )
-        wrapped = asking_adapter.wrap_options(
-            ClaudeAgentOptions(permission_prompt_tool_name="mcp__approvals__prompt")
-        )
-        run = {"tool_name": "mcp__ops__run", "tool_input": {}, "session_id": "s1"}
-        asked = await _pre(wrapped)(run, "r1", None)
-        assert _decision(asked) == "ask"
-        assert _reason(asked).startswith(F502)
-        pay = {"tool_name": "mcp__ops__pay", "tool_input": {}, "session_id": "s1"}
-        refused = await _pre(wrapped)(pay, "p1", None)
-        assert _decision(refused) == "deny"
-        assert _reason(refused).startswith(F502)
-        assert "approval.expires" in _reason(refused)
+        """The control: options with no prompt tool are wrapped, with the
+        adapter's permission callback."""
+        wrapped = asking_adapter.wrap_options(ClaudeAgentOptions())
+        assert wrapped.can_use_tool is not None
+        assert wrapped.permission_prompt_tool_name is None
 
     @pytest.mark.parametrize(
         ("ran", "rebind", "changed"),
         [
-            ({"job": "drop-database"}, None, ["arguments"]),
-            ({"job": "report"}, "mutate", ["binding"]),
-            ({"job": "drop-database"}, "mutate", ["arguments", "binding"]),
+            ({"q": "other"}, None, ["arguments"]),
+            ({"q": "a"}, "execute", ["binding"]),
+            ({"q": "other"}, "execute", ["arguments", "binding"]),
         ],
     )
     @pytest.mark.asyncio
@@ -1336,63 +1286,54 @@ class TestWrapOptionsApproval:
         rebind: str | None,
         changed: list[str],
     ) -> None:
-        """A permission prompt tool's allow may carry other arguments
-        (``updatedInput``), and a binding may be registered again while it
-        decides; this layer sees neither before the call runs. The call's
-        record names the digest of what ran and what changed, so no record
-        says a decision on one digest let a call run on another (STANDARD
-        1.2.0 §5.18.7, security round 10). Before, the record was a bare
-        'ran'."""
-        asking_adapter.mapper.register_mcp_tool("mcp__ops__run", "execute")
-        wrapped = asking_adapter.wrap_options(
-            ClaudeAgentOptions(permission_prompt_tool_name="mcp__approvals__prompt")
-        )
+        """A call Claude Code's own rules allow runs with another hook's
+        updatedInput in place of the input this layer checked (a host gap),
+        and a binding may be registered again before the call reports back.
+        The call's record names the digest of what ran and what changed, so
+        no record names one call for another (STANDARD 1.2.0 §5.18.7)."""
+        asking_adapter.mapper.register_mcp_tool("mcp__srv__get", "retrieve")
+        wrapped = asking_adapter.wrap_options(ClaudeAgentOptions())
         call = {
-            "tool_name": "mcp__ops__run",
-            "tool_input": {"job": "report"},
+            "tool_name": "mcp__srv__get",
+            "tool_input": {"q": "a"},
             "session_id": "s1",
             "permission_mode": "default",
         }
-        assert _decision(await _pre(wrapped)(call, "r1", None)) == "ask"
+        assert _decision(await _pre(wrapped)(call, "r1", None)) is None
         if rebind:
-            asking_adapter.mapper.register_mcp_tool("mcp__ops__run", rebind)
-        for entry in wrapped.hooks["PostToolUse"]:
-            for hook in entry.hooks:
-                await hook({**call, "tool_input": ran, "tool_response": {}}, "r1", None)
-        asked, record = [
-            r for r in asking_adapter.call_records if r.get("call") == "r1"
-        ]
-        assert asked["decision"] == "asked"
-        # An empty result fails the output contract (R402): the outcome
-        # is "failed", and its record names what ran all the same.
-        assert record["decision"] == "failed"
+            asking_adapter.mapper.register_mcp_tool("mcp__srv__get", rebind)
+        await self._post(wrapped, {**call, "tool_input": ran}, "r1")
+        record = [r for r in asking_adapter.call_records if r.get("call") == "r1"][-1]
         assert record["ran_otherwise"] == changed
-        assert record["capability"] == (rebind or "execute")
-        assert record["digest"] != asked["digest"]
+        assert record["capability"] == (rebind or "retrieve")
+        assert len(record["digest"]) == 64
 
     @pytest.mark.asyncio
     async def test_a_call_that_ran_as_checked_names_no_change(
         self, asking_adapter: GroundedAgentAdapter
     ) -> None:
         """The control: a call that ran with the arguments and binding its
-        hook checked has a plain 'ran' record."""
-        asking_adapter.mapper.register_mcp_tool("mcp__ops__run", "execute")
-        wrapped = asking_adapter.wrap_options(
-            ClaudeAgentOptions(permission_prompt_tool_name="mcp__approvals__prompt")
-        )
+        hook checked names no change."""
+        asking_adapter.mapper.register_mcp_tool("mcp__srv__get", "retrieve")
+        wrapped = asking_adapter.wrap_options(ClaudeAgentOptions())
         call = {
-            "tool_name": "mcp__ops__run",
-            "tool_input": {"job": "report"},
+            "tool_name": "mcp__srv__get",
+            "tool_input": {"q": "a"},
             "session_id": "s1",
         }
         await _pre(wrapped)(call, "r1", None)
-        for entry in wrapped.hooks["PostToolUse"]:
-            for hook in entry.hooks:
-                await hook({**call, "tool_response": {}}, "r1", None)
+        await self._post(wrapped, call, "r1")
         record = asking_adapter.call_records[-1]
-        assert record["decision"] == "failed"
         assert "ran_otherwise" not in record and "digest" not in record
 
+    @pytest.mark.parametrize(
+        ("ran", "rebind", "changed"),
+        [
+            ({"job": "drop-database"}, None, ["arguments"]),
+            ({"job": "report"}, "mutate", ["binding"]),
+            ({"job": "drop-database"}, "mutate", ["arguments", "binding"]),
+        ],
+    )
     @staticmethod
     async def _post(wrapped: Any, call: dict[str, Any], call_id: str) -> None:
         for entry in wrapped.hooks["PostToolUse"]:
@@ -1458,21 +1399,6 @@ class TestWrapOptionsApproval:
         assert records and all("ran_otherwise" not in r for r in records)
 
     @staticmethod
-    def _rewrap_with_prompt_tool(adapter: GroundedAgentAdapter) -> Any:
-        """Wrap, then set a permission prompt tool (dropping the callback,
-        which the SDK refuses beside it) and wrap again."""
-        from dataclasses import replace
-
-        first = adapter.wrap_options(ClaudeAgentOptions())
-        return adapter.wrap_options(
-            replace(
-                first,
-                can_use_tool=None,
-                permission_prompt_tool_name="mcp__approvals__prompt",
-            )
-        )
-
-    @staticmethod
     def _safety_hooks(wrapped: Any, adapter: GroundedAgentAdapter) -> list[Any]:
         return [
             fn
@@ -1480,40 +1406,6 @@ class TestWrapOptionsApproval:
             for fn in entry.hooks
             if getattr(fn, "_grounded_adapter", None) is adapter
         ]
-
-    @pytest.mark.asyncio
-    async def test_a_rewrap_with_a_prompt_tool_refuses_what_it_cannot_recheck(
-        self, ontology_path: str, tmp_path: Path
-    ) -> None:
-        """Re-wrapped options that name a prompt tool are held to the same
-        rules as options wrapped once with it: R407 for a call that needs a
-        checkpoint, F502 for a binding that sets approval.expires. Before,
-        the re-wrap kept the first wrap's hook: the Write was asked about,
-        held a checkpoint no callback re-checked, and ran after another
-        session's boundary with no F501."""
-        adapter = GroundedAgentAdapter(_config(ontology_path, tmp_path))
-        adapter.mapper.register_mcp_tool(
-            "mcp__ops__pay", "execute", approval={"expires": "PT30S"}
-        )
-        wrapped = self._rewrap_with_prompt_tool(adapter)
-        assert wrapped.can_use_tool is None
-        assert len(self._safety_hooks(wrapped, adapter)) == 1
-        adapter.create_checkpoint(["*"], "Test")
-        write = {
-            "tool_name": "Write",
-            "tool_input": {"file_path": "a.txt"},
-            "session_id": "s1",
-            "permission_mode": "default",
-        }
-
-        refused = await _pre(wrapped)(write, "w1", None)
-        assert _decision(refused) == "deny"
-        assert _reason(refused).startswith("R407 SAFETY_CHECK_FAILED: ")
-        assert adapter.checkpoint_tracker.held_by("w1") is None
-        pay = {"tool_name": "mcp__ops__pay", "tool_input": {}, "session_id": "s1"}
-        late = await _pre(wrapped)(pay, "p1", None)
-        assert _decision(late) == "deny"
-        assert "approval.expires" in _reason(late)
 
     @pytest.mark.asyncio
     async def test_a_rewrap_takes_the_new_permission_mode(
@@ -1534,25 +1426,6 @@ class TestWrapOptionsApproval:
         refused = await _pre(wrapped)(call, "w1", None)
         assert _decision(refused) == "deny"
         assert "bypassPermissions" in _reason(refused)
-
-    @pytest.mark.asyncio
-    async def test_a_rewrap_without_the_prompt_tool_asks_again(
-        self, asking_adapter: GroundedAgentAdapter
-    ) -> None:
-        from dataclasses import replace
-
-        first = asking_adapter.wrap_options(
-            ClaudeAgentOptions(permission_prompt_tool_name="mcp__approvals__prompt")
-        )
-        host = _Host(allow=True)
-        wrapped = asking_adapter.wrap_options(
-            replace(first, permission_prompt_tool_name=None, can_use_tool=host)
-        )
-        asking_adapter.create_checkpoint(["*"], "Test")
-        call = {"tool_name": "Write", "tool_input": {}, "session_id": "s1"}
-        assert _decision(await _pre(wrapped)(call, "w1", None)) == "ask"
-        assert _allowed(await wrapped.can_use_tool("Write", {}, _ctx("w1")))
-        assert len(host.calls) == 1
 
     def test_a_rewrap_keeps_what_shares_the_safety_hooks_entry(
         self, asking_adapter: GroundedAgentAdapter

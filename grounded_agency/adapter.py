@@ -1987,9 +1987,10 @@ class GroundedAgentAdapter:
         mapping: ToolMapping,
     ) -> dict[str, Any]:
         """What a call's record says when it ran with other arguments, or
-        under another binding, than those its PreToolUse hook checked (a
-        permission prompt tool's ``updatedInput``, another hook's, or a
-        binding registered again while the call waited): the digest of what
+        under another binding, than those its PreToolUse hook checked (another
+        hook's ``updatedInput`` on a call Claude Code's own rules allow, a
+        host gap; or a binding registered again before the call reported
+        back): the digest of what
         ran (section 5.18.7, the arguments shown under the binding that
         ran) and ``ran_otherwise``, which of the two changed, so no record
         names a decision on one digest for a call that ran on another.
@@ -2277,23 +2278,19 @@ class GroundedAgentAdapter:
         ``can_use_tool`` (and warns that the callback is shadowed). The
         checks run in the PreToolUse hook, so they apply to listed tools too.
 
-        Where ``base`` names a ``permission_prompt_tool_name``, no
-        ``can_use_tool`` callback is installed: the SDK refuses the two
-        together, and that tool is then the permission flow that answers
-        the hook's ``"ask"``. This layer then never sees a call allowed, so
-        it cannot check again, at the allow, that a held checkpoint is
-        still valid, nor when a decision arrived (STANDARD 1.2.0 sections
-        5.18.6, 5.18.7): the PreToolUse hook refuses a call that requires a
-        checkpoint (R407) and one whose binding sets ``approval.expires``
-        (F502), and so is a call that requires approval of a tool
-        ``create_grounded_mcp_server`` serves (R407: that tool runs only a
-        call this layer saw allowed). The prompt tool decides the other
-        calls that require approval.
+        Options that name a ``permission_prompt_tool_name`` are refused
+        (``ValueError``; the maintainer's decision of 4 December 2026): the
+        SDK installs no ``can_use_tool`` beside one, and this layer then
+        sees neither the prompt tool's answer nor the call before it runs,
+        so it cannot check again arguments the answer changes, a binding
+        registered again while it decides, or a held checkpoint and the
+        time of the decision at the allow (STANDARD 1.2.0 sections 5.18.6,
+        5.18.7). A host decides through ``can_use_tool``.
 
         Options this adapter wrapped can be wrapped again: their hooks are
         kept, and the safety hook is replaced by one built for the options
-        now wrapped, so a permission prompt tool or a permission mode set
-        between the two wraps applies as if they were wrapped once.
+        now wrapped, so a permission mode set between the two wraps applies
+        as if they were wrapped once.
 
         Args:
             base: ClaudeAgentOptions instance
@@ -2305,6 +2302,15 @@ class GroundedAgentAdapter:
             The type is Any to avoid hard dependency on claude_agent_sdk.
             At runtime, expects a ClaudeAgentOptions dataclass.
         """
+        if getattr(base, "permission_prompt_tool_name", None):
+            raise ValueError(
+                "R407 SAFETY_CHECK_FAILED: the options name a "
+                "permission_prompt_tool_name; this layer cannot check a call "
+                "that tool decides (its updatedInput, a binding registered "
+                "again meanwhile, a checkpoint at the allow; STANDARD 1.2.0 "
+                "sections 5.18.6, 5.18.7). Decide permissions with a "
+                "can_use_tool callback instead."
+            )
         # Build hooks dict
         existing_hooks = getattr(base, "hooks", None) or {}
         # Options this adapter already wrapped keep their hooks (adding a
@@ -2366,7 +2372,6 @@ class GroundedAgentAdapter:
         pre_hooks = list(existing_hooks.get("PreToolUse", []))
         safety_pre_hook = self._make_pretooluse_safety_hook(
             options_mode=getattr(base, "permission_mode", None),
-            prompt_tool=bool(getattr(base, "permission_prompt_tool_name", None)),
             project_settings=(
                 os.fspath(getattr(base, "cwd", None) or os.getcwd()),
                 getattr(base, "setting_sources", None),
@@ -2438,19 +2443,17 @@ class GroundedAgentAdapter:
             **sandbox_kwargs,
         }
 
-        # The permission callback. The SDK refuses can_use_tool beside a
-        # permission prompt tool, so a host that decides permissions with
-        # one keeps it; the PreToolUse hook still runs for every call.
-        if not getattr(base, "permission_prompt_tool_name", None):
-            host_callback = getattr(base, "can_use_tool", None)
-            if getattr(host_callback, "_grounded_adapter", None) is self:
-                # Options this adapter already wrapped: chain to the
-                # callback they came with, not to this adapter's own.
-                host_callback = getattr(host_callback, "_host_can_use_tool", None)
-            permission_callback = self._make_permission_callback(host_callback)
-            permission_callback._grounded_adapter = self
-            permission_callback._host_can_use_tool = host_callback
-            kwargs["can_use_tool"] = permission_callback
+        # The permission callback (options naming a permission prompt tool
+        # were refused above).
+        host_callback = getattr(base, "can_use_tool", None)
+        if getattr(host_callback, "_grounded_adapter", None) is self:
+            # Options this adapter already wrapped: chain to the
+            # callback they came with, not to this adapter's own.
+            host_callback = getattr(host_callback, "_host_can_use_tool", None)
+        permission_callback = self._make_permission_callback(host_callback)
+        permission_callback._grounded_adapter = self
+        permission_callback._host_can_use_tool = host_callback
+        kwargs["can_use_tool"] = permission_callback
 
         # Inject output_format if configured and not already set
         if (
@@ -3030,7 +3033,6 @@ class GroundedAgentAdapter:
     def _make_pretooluse_safety_hook(
         self,
         options_mode: str | None = None,
-        prompt_tool: bool = False,
         project_settings: tuple[str, Sequence[str] | None] | None = None,
     ) -> Any:
         """
@@ -3060,16 +3062,9 @@ class GroundedAgentAdapter:
            prerequisite V102.
         5. Checkpoint (F501): a gated call holds the newest valid checkpoint
            no other call holds, keyed by its ``tool_use_id`` (a call with
-           none cannot hold one: R407). With ``prompt_tool`` the call is
-           refused with R407 instead: a permission prompt tool may decide
-           it, and this layer cannot check its hold again when it is
-           allowed (section 5.18.6).
+           none cannot hold one: R407).
         6. Approval (F502), with ``approval="ask"``: a binding that needs
-           more than one approver or an approver's role is refused, and so,
-           with ``prompt_tool``, is one that sets ``approval.expires`` (this
-           layer cannot see when that tool's decision arrives), and one of
-           a tool ``create_grounded_mcp_server`` serves (R407: it runs only
-           a call this layer saw allowed); in a
+           more than one approver or an approver's role is refused; in a
            permission mode outside :data:`PROMPTING_PERMISSION_MODES` the
            call is refused; otherwise the digest of the shown value is
            recorded, the time of the request noted for a binding that sets
@@ -3087,9 +3082,6 @@ class GroundedAgentAdapter:
         Args:
             options_mode: The wrapped options' ``permission_mode``: used
                 when the hook input carries none.
-            prompt_tool: The wrapped options name a
-                ``permission_prompt_tool_name``, so no permission callback
-                sees a call allowed.
 
         Returns:
             Async hook callback function
@@ -3255,24 +3247,7 @@ class GroundedAgentAdapter:
                         return deny(refusal)
                     logger.warning("PreToolUse warning (non-strict): %s", refusal)
 
-                if mapping.requires_checkpoint and prompt_tool:
-                    message = self._refuse(
-                        ErrorCode.SAFETY_CHECK_FAILED,
-                        mapping,
-                        tool_name,
-                        call,
-                        f"{_subject(mapping, tool_name)} requires a checkpoint, "
-                        f"and a permission prompt tool decides this session's "
-                        f"calls: this layer never sees the call allowed, so it "
-                        f"cannot check again then that the checkpoint is still "
-                        f"valid (STANDARD 1.2.0 §5.18.6). {tool_name} did not "
-                        f"run; the host can pass a can_use_tool callback "
-                        f"instead of the prompt tool.",
-                    )
-                    if strict:
-                        return deny(message)
-                    logger.warning("PreToolUse warning (non-strict): %s", message)
-                elif mapping.requires_checkpoint:
+                if mapping.requires_checkpoint:
                     scope = (input_data.get("session_id"), input_data.get("agent_id"))
                     if call is None:
                         message = self._unheld_call_refusal(mapping, tool_name)
@@ -3298,48 +3273,10 @@ class GroundedAgentAdapter:
                             )
 
                 if asks and mapping.requires_approval:
-                    policy = mapping.approval
                     refusal = self._approval_policy_refusal(mapping, tool_name, call)
                     if refusal is not None:
                         release()
                         return deny(refusal)
-                    expires = policy.expires_seconds if policy is not None else None
-                    if expires is not None and prompt_tool:
-                        release()
-                        return deny(
-                            self._refuse(
-                                ErrorCode.APPROVAL_REQUIRED,
-                                mapping,
-                                tool_name,
-                                call,
-                                f"{_subject(mapping, tool_name)} takes a "
-                                f"decision only within {expires:g} s of the "
-                                f"request (its binding's approval.expires), and "
-                                f"a permission prompt tool decides this "
-                                f"session's calls: this layer cannot see when "
-                                f"its decision arrives (STANDARD 1.2.0 §5.18.7). "
-                                f"{tool_name} did not run.",
-                            )
-                        )
-                    if prompt_tool and self._is_grounded_tool(tool_name):
-                        release()
-                        return deny(
-                            self._refuse(
-                                ErrorCode.SAFETY_CHECK_FAILED,
-                                mapping,
-                                tool_name,
-                                call,
-                                f"{_subject(mapping, tool_name)} requires "
-                                f"approval, and a permission prompt tool decides "
-                                f"this session's calls: this layer never sees "
-                                f"the call allowed, so the grounded MCP tool "
-                                f"cannot tell an allowed call from one that "
-                                f"was refused or never decided (STANDARD 1.2.0 "
-                                f"§5.18.8). {tool_name} did not run; the host "
-                                f"can pass a can_use_tool callback instead of "
-                                f"the prompt tool.",
-                            )
-                        )
                     mode = (
                         input_data.get("permission_mode") or options_mode or "default"
                     )
