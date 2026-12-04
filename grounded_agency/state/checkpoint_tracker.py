@@ -214,7 +214,11 @@ def _file_identity(st: os.stat_result) -> tuple[int, ...]:
 
 def _tracked_by_git(path: Path) -> bool:
     """Whether git tracks ``path``, an existing file: one a repository ships,
-    not one this layer wrote. git is asked from the file's own directory, so
+    not one this layer wrote. git matches a name with its index byte for
+    byte, but a case-insensitive file system opens a tracked
+    ``TRACKER_STATE.JSON`` as ``tracker_state.json``, so each index entry
+    that may name the file (:func:`_may_name`) is compared with it by
+    device and inode. git is asked from the file's own directory, so
     a linked directory or a submodule is read where it leads, but only where
     the git directory it finds there is one git made for a work tree
     (:func:`~..utils.git.git_dir_is_made`): a repository can ship the
@@ -247,16 +251,7 @@ def _tracked_by_git(path: Path) -> bool:
         if not git_dir_is_made(found.stdout.decode("utf-8", "surrogateescape").strip()):
             return True
         result = subprocess.run(
-            [
-                git,
-                *SAFE_GIT_OPTIONS,
-                "-C",
-                where,
-                "ls-files",
-                "--error-unmatch",
-                "--",
-                path.name,
-            ],
+            [git, *SAFE_GIT_OPTIONS, "-C", where, "ls-files", "-z", "--", ":/"],
             capture_output=True,
             timeout=10,
             check=False,
@@ -266,7 +261,34 @@ def _tracked_by_git(path: Path) -> bool:
         return True
     except OSError, subprocess.SubprocessError:
         return False
-    return result.returncode != 1
+    if result.returncode != 0:
+        return True
+    return any(
+        _same_file(os.path.join(where, os.fsdecode(entry)), path)
+        for entry in result.stdout.split(b"\0")
+        if _may_name(entry, path.name)
+    )
+
+
+def _may_name(entry: bytes, name: str) -> bool:
+    """Whether the index entry ``entry`` may be opened as a file named
+    ``name``: its last name is ``name`` in any ASCII letter case, or it
+    holds a byte outside ASCII (a case-insensitive file system folds
+    letters past ASCII too, such as the Kelvin sign as k, and HFS+ ignores
+    some code points). The file it names is then compared by identity."""
+    if not entry or b"\n" in entry:
+        return False
+    if not entry.isascii():
+        return True
+    return entry.rsplit(b"/", 1)[-1].lower() == os.fsencode(name).lower()
+
+
+def _same_file(entry: str, path: Path) -> bool:
+    """Whether ``entry`` and ``path`` are one file (device and inode)."""
+    try:
+        return os.path.samefile(entry, path)
+    except OSError, ValueError:
+        return False
 
 
 class CheckpointTracker:

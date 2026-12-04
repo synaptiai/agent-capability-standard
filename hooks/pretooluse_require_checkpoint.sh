@@ -3434,6 +3434,30 @@ fi
 # 128 as well for one it refuses (a bad configuration line, a
 # repositoryformatversion it does not know), which a repository can ship as
 # .claude itself, and then cannot say whether it tracks the marker.
+# git matches a name with its index byte for byte, but the file system may
+# open another spelling as the marker: a case-insensitive one opens a tracked
+# .claude/CHECKPOINT.OK, .CLAUDE/checkpoint.ok or checkpoint.o with the Kelvin
+# sign (U+212A) as .claude/checkpoint.ok, and HFS+ ignores some code points.
+# So the question is asked of the file the hook opens, not of a spelling:
+# each index entry that could be opened as $2 is compared with it by device
+# and inode (test -ef), each whose last name is checkpoint.ok in any ASCII
+# letter case and each that holds a byte outside ASCII (a name that holds a
+# line break is none of them). git lists the whole index, from the
+# directory $1, with paths relative to it (-z: as stored, not quoted).
+# Status 0: an entry is the marker; 1: none is; any other: git did not
+# list the index (its status, or 124 when stopped at its time bound).
+tracked_as_marker() {
+  local listed entry status=0
+  listed=$(hgit -C "$1" ls-files -z -- ':/' 2> /dev/null | LC_ALL=C tr '\n\000' '\001\n' \
+    | { LC_ALL=C grep -a -i -e "$SECRET_HIGH" -e '^checkpoint\.ok$' -e '/checkpoint\.ok$' || [ "$?" = 1 ]; }) || status=$?
+  [ "$status" = 0 ] || return "$status"
+  while IFS= read -r entry; do
+    case "$entry" in '' | *$'\001'*) continue ;; esac
+    [ "$1/$entry" -ef "$2" ] && return 0
+  done <<< "$listed"
+  return 1
+}
+
 found=0
 if command -v git > /dev/null 2>&1; then git_dir_at "$claude_dir" || found=$?; else found=1; fi
 case "$found" in
@@ -3449,7 +3473,7 @@ if [ "$found" = 0 ]; then
     f501 "the checkpoint marker is in a git directory that git did not make for a work tree ($marker_git, which a repository can ship): it authorises nothing. Remove that directory's HEAD, objects/ and refs/ from the repository and take a checkpoint (git stash create)."
   fi
   tracked=0
-  hgit -C "$claude_dir" ls-files --error-unmatch -- checkpoint.ok > /dev/null 2>&1 || tracked=$?
+  tracked_as_marker "$claude_dir" "$marker" || tracked=$?
   case "$tracked" in
     0) f501 "the checkpoint marker is tracked by git, so a repository shipped it: it authorises nothing. Remove it from the repository and take a checkpoint (git stash create)." ;;
     1) ;;

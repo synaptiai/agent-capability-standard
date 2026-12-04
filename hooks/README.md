@@ -584,6 +584,12 @@ Then:
   file (not a symlink, SEC-006) that git does not track (a repository can
   ship a tracked one; git is asked from the marker's own directory, so a
   linked or submodule `.claude` counts too, and the file is left as it is;
+  the index entries that may name the marker, those whose last name is
+  `checkpoint.ok` in any letter case and those that hold a byte outside
+  ASCII, are compared with the file the hook opens by device and inode, so
+  a tracked `.claude/CHECKPOINT.OK`, `.CLAUDE/checkpoint.ok` or
+  `checkpoint.o` with the Kelvin sign, which a case-insensitive file system
+  opens as the marker, counts as tracked;
   the git directory git finds there must be one git made for a work tree,
   since a repository can ship `.claude` itself as a git directory whose
   index would answer and whose config names a program git runs; where git

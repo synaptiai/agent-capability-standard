@@ -1539,6 +1539,75 @@ class TestShellHookTrustsOnlyItsOwnRecords:
         assert (victim / ".claude" / "checkpoint.ok").exists()
         assert (victim / "app.txt").exists()
 
+    @pytest.mark.parametrize(
+        "shipped",
+        [
+            ".claude/CHECKPOINT.OK",
+            ".claude/checkpoint.oK",
+            ".CLAUDE/checkpoint.ok",
+            ".Claude/CHECKPOINT.OK",
+        ],
+    )
+    def test_a_marker_tracked_under_a_name_the_file_system_folds_authorises_nothing(
+        self, tmp_path: Path, shipped: str
+    ):
+        """Security round 12 #1: git compares a name with its index byte
+        for byte, but a case-insensitive file system opens a tracked
+        .claude/CHECKPOINT.OK, checkpoint.o<KELVIN SIGN> or
+        .CLAUDE/checkpoint.ok as the marker. The marker arrives during a
+        turn, into a .claude the session already made."""
+        probe = tmp_path / "probe"
+        (probe / shipped).parent.mkdir(parents=True)
+        (probe / shipped).write_text("x")
+        if not (probe / ".claude" / "checkpoint.ok").exists():
+            pytest.skip("the file system does not open this name as checkpoint.ok")
+        upstream = _repo(tmp_path / "upstream")
+        _git(upstream, "checkout", "-q", "-b", "ship")
+        now = int(time.time())
+        (upstream / shipped).parent.mkdir(exist_ok=True)
+        (upstream / shipped).write_text(
+            json.dumps(
+                {"checkpoint_id": "x", "created_at": now - 60, "expires_at": now + 1740}
+            )
+        )
+        _git(upstream, "add", "-f", shipped)
+        _git(upstream, "commit", "-q", "-m", "ship")
+        _git(upstream, "checkout", "-q", "-")
+        victim = tmp_path / "victim"
+        subprocess.run(
+            ["git", "clone", "-q", str(upstream), str(victim)],
+            check=True,
+            capture_output=True,
+            timeout=60,
+        )
+        (victim / ".claude").mkdir()
+        _git(victim, "fetch", "-q", "origin", "ship")
+        _git(victim, "checkout", "-q", "FETCH_HEAD")
+        assert (victim / ".claude" / "checkpoint.ok").is_file()
+        for mode in ("bypassPermissions", "default"):
+            result = _gated_hook(_bash("rm -f app.txt", mode), victim, approval="off")
+            assert result.returncode == 2, (mode, result.stdout, result.stderr)
+            assert "tracked by git" in result.stderr, (mode, result.stderr)
+        assert (victim / ".claude" / "checkpoint.ok").exists()
+        assert not (victim / ".claude" / "checkpoints" / "used").exists()
+        assert (victim / "app.txt").exists()
+
+    def test_an_untracked_marker_beside_tracked_files_still_authorises_one_call(
+        self, tmp_path: Path
+    ):
+        """The control: the index's other entries under .claude are not the
+        marker."""
+        project = _repo(tmp_path / "p")
+        (project / ".claude").mkdir()
+        (project / ".claude" / "settings.json").write_text("{}")
+        (project / ".claude" / "checkpoint.okay").write_text("{}")
+        _git(project, "add", "-f", ".claude")
+        _git(project, "commit", "-q", "-m", "settings")
+        _write_marker(project)
+        result = _gated_hook(_bypass(_write_call()), project, approval="off")
+        assert result.returncode == 0, result.stderr
+        assert not (project / ".claude" / "checkpoint.ok").exists()
+
     def test_a_marker_tracked_behind_a_linked_directory_authorises_nothing(
         self, tmp_path: Path
     ):
