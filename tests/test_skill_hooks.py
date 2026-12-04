@@ -5057,8 +5057,26 @@ class TestPersistReadsTheLinesAroundAChange:
                     "new_string": "password:\n  Xyz12345abcdef",
                 },
             ),
+            # A value replaced by another that differs in one character past
+            # ASCII: the two are compared as written, not by their first
+            # byte (security round 11).
+            (
+                "password:\n  Xyz12345\u00e9abcdef\n",
+                {
+                    "old_string": "Xyz12345\u00e9abcdef",
+                    "new_string": "Xyz12345\u00e8abcdef",
+                },
+            ),
         ],
-        ids=["value", "name", "removed_line", "pair", "authorization", "copy"],
+        ids=[
+            "value",
+            "name",
+            "removed_line",
+            "pair",
+            "authorization",
+            "copy",
+            "another_character",
+        ],
     )
     def test_refuses_a_credential_the_change_builds_with_the_lines_around_it(
         self, tmp_path: Path, shell: str, held: str, tool_input: dict[str, Any]

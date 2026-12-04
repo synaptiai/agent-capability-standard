@@ -2059,7 +2059,9 @@ its name); `secret_lines` reads each line on its own, for a hook that joins
 texts read apart (each string of a persist tool's input or of an audit
 record, given once as it is and once with its own line breaks read as
 blanks); `secret_values` lists what the rules whose match may hold whitespace
-find, for the `persist` hook's comparison. Each reads a text with the JSON
+find, for the `persist` hook's comparison (with `bytes`, which that hook
+passes, a character past ASCII is read as written, so two values compare
+as written). Each reads a text with the JSON
 escapes other encoders write for the characters its rules read decoded
 (`secret_decoded`: `\u0022` and `\u0027` as an escaped quote, `\u0026`,
 `\u002b`, `\u003c`, `\u003d` and `\u003e` as the character, PHP's `\/` as

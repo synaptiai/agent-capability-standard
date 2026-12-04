@@ -3,8 +3,9 @@
 # its line breaks read as blanks, as the SDK's and the TypeScript rules read whitespace (password:<newline>value).
 # secret_lines TEXT: the same rules, each line read on its own; a caller that joins texts read apart joins them with line
 # breaks, each text given once as it is and once with its own line breaks read as blanks.
-# secret_values TEXT: what the rules whose match may hold whitespace find in TEXT, one per line, each line read on its own:
-# the match, or the value a rule reads out of it (a caller compares what two texts hold).
+# secret_values TEXT [bytes]: what the rules whose match may hold whitespace find in TEXT, one per line, each line read on
+# its own: the match, or the value a rule reads out of it; a caller that compares what two texts hold passes bytes, so that
+# a character past ASCII is read as written (each of its bytes counted) and two values compare as written.
 # Each reads TEXT with the JSON escapes some encoders write decoded (secret_decoded), and secret_lines first looks for a
 # value the layer holds itself (secret_held).
 # The shapes of keys and tokens (the first two may hold whitespace; a blank before a Bearer token may be percent-encoded,
@@ -54,20 +55,21 @@ secret_held() (
 # secret_decoded TEXT: TEXT with the JSON escapes some encoders write for characters the rules read decoded, \u0022 and
 # \u0027 as an escaped quote (\" and \'), \u0026, \u002b, \u003c, \u003d and \u003e (Go's, Gson's and .NET's HTML-safe
 # escapes, in either case) as the character, \/ (PHP's) as /, and an escaped line break or tab (\n, \r, \t) as a blank,
-# as a line break is read; the SDK's and the TypeScript rules decode the same; and each UTF-8 continuation byte deleted, so
-# a character past ASCII is one byte (its first)
+# as a line break is read; the SDK's and the TypeScript rules decode the same; and, unless the second argument is bytes,
+# each UTF-8 continuation byte deleted, so a character past ASCII is one byte (its first)
 secret_decoded() (
   LC_ALL=C
   export LC_ALL
   printf '%s' "$1" | sed -e 's/\\u0022/\\"/g' -e "s/\\\\u0027/\\\\'/g" -e 's/\\u0026/\&/g' -e 's/\\u002[bB]/+/g' \
-    -e 's/\\u003[cC]/</g' -e 's/\\u003[dD]/=/g' -e 's/\\u003[eE]/>/g' -e 's#\\/#/#g' -e 's/\\[nrt]/ /g' | tr -d '\200-\277'
+    -e 's/\\u003[cC]/</g' -e 's/\\u003[dD]/=/g' -e 's/\\u003[eE]/>/g' -e 's#\\/#/#g' -e 's/\\[nrt]/ /g' |
+    if [ "${2:-}" = bytes ]; then cat; else tr -d '\200-\277'; fi
 )
 secret_values() (
   LC_ALL=C
   export LC_ALL
   case "$1" in
     *'\u00'* | *'\/'* | *'\n'* | *'\r'* | *'\t'* | *$SECRET_HIGH*)
-      SECRET_TEXT="$(secret_decoded "$1")" || { echo '(unread)'; return 0; }
+      SECRET_TEXT="$(secret_decoded "$1" "${2:-}")" || { echo '(unread)'; return 0; }
       set -- "$SECRET_TEXT"
       ;;
   esac
