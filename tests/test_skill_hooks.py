@@ -1855,7 +1855,15 @@ class TestPersistCommandHook:
         }
         program = shutil.which(shell)
         assert program is not None
-        result = run_command(hook, call, tmp_path, program, {"PATH": str(bin_dir)})
+        # The project is not tmp_path: the hook keeps no PATH directory in
+        # the project (security round 11 #18), and bin_dir lies outside it.
+        result = run_command(
+            hook,
+            call,
+            tmp_path,
+            program,
+            {"PATH": str(bin_dir), "CLAUDE_PROJECT_DIR": str(project)},
+        )
         assert_blocked(result, "iconv is required", OPENS["persist"])
 
     def test_blocks_a_target_it_will_not_read(self, tmp_path: Path, shell: str) -> None:
