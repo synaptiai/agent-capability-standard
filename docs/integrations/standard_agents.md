@@ -688,8 +688,8 @@ export default groundedTool({
   composite's code gets is a view of the runtime's in which no property
   descriptor, prototype, `valueOf()` or `constructor` reaches the runtime's
   own `invokeTool` or `queueTool`, whether the runtime's state is a plain,
-  frozen or class-instance object; a tool's `secrets` function gets a view
-  with neither.
+  frozen or class-instance object; a tool's `secrets` and `seen` functions
+  get a view with neither.
 - **Nesting tokens.** Each invocation the composite's own code makes while
   it runs issues a one-shot token for that tool, those arguments and that
   execution, carrying what the composite's call held. A grounded tool that
@@ -764,8 +764,8 @@ export default groundedTool({
   options object changes nothing.
 - **What `invokes` cannot bound.** The composite's own code can still write
   the store or reach the network directly, call a tool's `execute` itself,
-  or invoke a tool in another thread (`getParentThread`, `getChildThread`),
-  so the flags it takes from
+  or invoke a tool through a state the runtime hands it another way
+  (`getParentThread`, `getChildThread`), so the flags it takes from
   `invokes` are a lower bound. Declare `flags` or `additional_capabilities`
   for what it does itself.
 - **Rules that reach a nested call without a token.** The destination

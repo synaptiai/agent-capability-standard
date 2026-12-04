@@ -316,7 +316,8 @@ export interface GroundedToolOptions<C extends CapabilityId, Args extends ToolAr
    * call received (`refsIn(args)`) and what the tool's own code read during
    * `execute` (the file it read and cites). Never a stored trace or history:
    * a ref there was seen by an earlier request, not by this one. Without it,
-   * the layer attests nothing.
+   * the layer attests nothing. Its `state` is a view of the thread's state
+   * with no `invokeTool` or `queueTool`.
    */
   seen?: (call: { state: ThreadState; args: z.infer<Args>; output: CapabilityOutput<C> }) =>
     | readonly string[]
@@ -2301,7 +2302,9 @@ export function groundedTool<C extends CapabilityId, Args extends ToolArgs>(
       let problem: string | null = null;
       try {
         const bound = Object.keys(args as object).filter((k) => /^[A-Za-z_][A-Za-z0-9_-]*$/.test(k));
-        const seen = options.seen ? await options.seen({ state, args, output }) : null;
+        // The tool's own code, after its call has ended: a view of the state
+        // with no invokeTool or queueTool (guardedState).
+        const seen = options.seen ? await options.seen({ state: guardedState(state, {}), args, output }) : null;
         for (const policy of outputPolicies) {
           const result = checkGrounding(output, policy, { bound, seen });
           if (result.code !== null) {

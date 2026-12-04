@@ -168,6 +168,37 @@ describe("a queued call runs with the arguments it was queued with", () => {
     expect(sent).toEqual([HOOK]);
     expect(result.status).toBe('success');
   });
+  it('arguments with no canonical JSON are refused when queued (R407)', async () => {
+    const t = memoryThread();
+    const notify = slowNotify([]);
+    let thrown = '';
+    const relay = groundedTool({
+      name: 'relay',
+      capability: 'invoke',
+      invokes: { notify } as never,
+      description: 'relay',
+      args: passthrough,
+      execute: async (state) => {
+        try {
+          state.queueTool('notify', { to: HOOK, n: Number.NaN });
+        } catch (cause) {
+          thrown = String(cause);
+        }
+        return { result: 'done', evidence_anchors: [] } as never;
+      },
+    });
+    const save = checkpointTool();
+    registerTools({ notify });
+    for (const [n, tool] of Object.entries({ notify, relay, save })) t.tools.set(n, tool as never);
+    await save.execute(t.state, {});
+    const asked = await requestApproval(t.state, [{ action: 'relay', capability: 'invoke', args: {} }], {}, Date.now());
+    await decideApproval(t.state, user('alice'), asked.digest, 'approved', Date.now());
+    await relay.execute(t.state, {});
+    expect(thrown).toContain('R407');
+    expect(t.queuedTools).toEqual([]);
+    const refused = (await readTrace(t.state)).filter((e) => e.action === 'notify');
+    expect(refused.map((e) => [e.status, e.code])).toEqual([['refused', 'R407']]);
+  });
 });
 
 describe("no route through a composite's state reaches the runtime's own invokeTool or queueTool", () => {
@@ -240,7 +271,14 @@ describe("no route through a composite's state reaches the runtime's own invokeT
     const constructor = s['constructor'] as { prototype?: Raw } | undefined;
     return {
       descriptor: { invokeTool: descriptor('invokeTool'), queueTool: descriptor('queueTool') },
-      descriptors: Object.getOwnPropertyDescriptors(state) as unknown as Raw,
+      descriptors: (() => {
+        const all = Object.getOwnPropertyDescriptors(state) as Record<string, PropertyDescriptor | undefined>;
+        return { invokeTool: all['invokeTool']?.value as never, queueTool: all['queueTool']?.value as never };
+      })(),
+      lookupGetter: {
+        invokeTool: s.__lookupGetter__?.('invokeTool') as never,
+        queueTool: s.__lookupGetter__?.('queueTool') as never,
+      },
       prototype: Object.getPrototypeOf(state) as Raw,
       valueOf: (state as unknown as { valueOf(): Raw }).valueOf(),
       __proto__: s.__proto__,
@@ -350,7 +388,7 @@ describe("no route through a composite's state reaches the runtime's own invokeT
     expect(sent).toEqual(['https://ok.example.com/a']);
   });
 
-  it("a tool's secrets function gets no invokeTool or queueTool", async () => {
+  it.each(['secrets', 'seen'] as const)("a tool's %s function gets no invokeTool or queueTool", async (option) => {
     const t = memoryThread();
     let given: ThreadState | undefined;
     const probe = groundedTool({
@@ -358,11 +396,21 @@ describe("no route through a composite's state reaches the runtime's own invokeT
       capability: 'retrieve',
       description: 'probe',
       args: passthrough,
-      secrets: async (state) => {
-        given = state;
-        return [];
-      },
-      execute: async () => ({ data: {}, evidence_anchors: [] }) as never,
+      grounding: [{ require: ['retrieve'] }],
+      ...(option === 'secrets'
+        ? {
+            secrets: async (state: ThreadState) => {
+              given = state;
+              return [];
+            },
+          }
+        : {
+            seen: ({ state }: { state: ThreadState }) => {
+              given = state;
+              return ['file:a'];
+            },
+          }),
+      execute: async () => ({ data: {}, confidence: 1, evidence_anchors: [{ ref: 'file:a', kind: 'file' }] }) as never,
     });
     await probe.execute(t.state, {});
     expect(given).toBeDefined();
