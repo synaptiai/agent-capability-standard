@@ -1918,6 +1918,20 @@ class GroundedAgentAdapter:
             while len(self._hook_checks) > _HOOK_CHECK_LIMIT:
                 self._hook_checks.popitem(last=False)
 
+    def _recheck_noted(self, call: str | None, args: Any, mapping: ToolMapping) -> None:
+        """Keep, for ``call``, the arguments and the mapping the permission
+        callback checked and allowed (a host's changed arguments, classified
+        again; a binding registered again while the person decided), in
+        place of what the PreToolUse hook checked."""
+        if call is None:
+            return
+        with self._state_lock:
+            kept = self._hook_checks.get(call)
+            if kept is not None:
+                self._hook_checks[call] = kept._replace(
+                    args_key=_args_key(args), mapping=mapping
+                )
+
     def _hook_check(self, call: str | None) -> _HookCheck | None:
         """What the PreToolUse hook checked of ``call``, if it kept it."""
         if call is None:
@@ -1985,7 +1999,14 @@ class GroundedAgentAdapter:
         changed = []
         if checked.args_key != _args_key(tool_input):
             changed.append("arguments")
-        if checked.mapping is not None and checked.mapping != mapping:
+        # A binding is registered (an MCP tool's); a built-in tool's and
+        # Bash's classification is the adapter's own, read again after the
+        # call, and its change is no binding registered anew.
+        if (
+            tool_name.startswith("mcp__")
+            and checked.mapping is not None
+            and checked.mapping != mapping
+        ):
             changed.append("binding")
         if not changed:
             return {}
@@ -4025,6 +4046,9 @@ class GroundedAgentAdapter:
                         digest = self._shown_digest(tool_name, mapping1, args1)
                     except ValueError, TypeError:
                         digest = None
+                # What the call runs with is now what this callback checked:
+                # its outcome record compares with that (_ran_otherwise).
+                self._recheck_noted(holder, args1, mapping1)
                 self._record(
                     "allowed",
                     tool_name,

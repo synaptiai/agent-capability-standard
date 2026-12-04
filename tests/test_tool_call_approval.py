@@ -1394,6 +1394,70 @@ class TestWrapOptionsApproval:
         assert "ran_otherwise" not in record and "digest" not in record
 
     @staticmethod
+    async def _post(wrapped: Any, call: dict[str, Any], call_id: str) -> None:
+        for entry in wrapped.hooks["PostToolUse"]:
+            for hook in entry.hooks:
+                await hook({**call, "tool_response": {}}, call_id, None)
+
+    @pytest.mark.parametrize(
+        ("tool", "tool_input"),
+        [
+            ("Bash", {"command": "ls -la"}),
+            ("Write", {"file_path": "a.txt", "content": "x"}),
+        ],
+    )
+    @pytest.mark.asyncio
+    async def test_a_built_in_call_that_ran_as_checked_names_no_change(
+        self,
+        asking_adapter: GroundedAgentAdapter,
+        caplog: pytest.LogCaptureFixture,
+        tool: str,
+        tool_input: dict[str, Any],
+    ) -> None:
+        """Controls: Bash and a built-in tool, classified again after the
+        call, name no change and log no warning when they ran as checked."""
+        asking_adapter.create_checkpoint(["*"], "before")
+        wrapped = asking_adapter.wrap_options(ClaudeAgentOptions())
+        call = {
+            "tool_name": tool,
+            "tool_input": tool_input,
+            "session_id": "s1",
+            "permission_mode": "default",
+        }
+        await _pre(wrapped)(call, "b1", None)
+        caplog.set_level(logging.WARNING, logger="grounded_agency")
+        await self._post(wrapped, call, "b1")
+        records = [r for r in asking_adapter.call_records if r.get("call") == "b1"]
+        assert records and all("ran_otherwise" not in r for r in records)
+        assert not any("other than those" in r.getMessage() for r in caplog.records)
+
+    @pytest.mark.asyncio
+    async def test_arguments_the_callback_checked_are_no_change(
+        self, asking_adapter: GroundedAgentAdapter
+    ) -> None:
+        """Control: a host's callback allows a call with other arguments,
+        which the adapter's callback classifies again and allows; the call
+        that runs with them ran as checked."""
+        asking_adapter.mapper.register_mcp_tool("mcp__srv__get", "retrieve")
+
+        async def host(tool_name: str, tool_input: dict[str, Any], context: Any) -> Any:
+            return PermissionResultAllow(updated_input={"q": "b"})
+
+        wrapped = asking_adapter.wrap_options(ClaudeAgentOptions(can_use_tool=host))
+        call = {
+            "tool_name": "mcp__srv__get",
+            "tool_input": {"q": "a"},
+            "session_id": "s1",
+            "permission_mode": "default",
+        }
+        await _pre(wrapped)(call, "g1", None)
+        allowed = await wrapped.can_use_tool("mcp__srv__get", {"q": "a"}, _ctx("g1"))
+        assert _allowed(allowed)
+        await self._post(wrapped, {**call, "tool_input": {"q": "b"}}, "g1")
+        records = [r for r in asking_adapter.call_records if r.get("call") == "g1"]
+        assert records and all("ran_otherwise" not in r for r in records)
+
+    @staticmethod
     def _rewrap_with_prompt_tool(adapter: GroundedAgentAdapter) -> Any:
         """Wrap, then set a permission prompt tool (dropping the callback,
         which the SDK refuses beside it) and wrap again."""
@@ -1840,7 +1904,7 @@ class TestLogLinesAreRedacted:
     callback" and the checkpoint recorder's "taken by <tool>" named it as
     given."""
 
-    SECRET = "Zq7pW3xLm9TbV2kR8sYc"
+    REGISTERED = "Zq7pW3xLm9TbV2kR8sYc"
 
     def _adapter(
         self, ontology_path: str, tmp_path: Path, approval: str, capability: str
@@ -1849,11 +1913,11 @@ class TestLogLinesAreRedacted:
             _config(
                 ontology_path,
                 tmp_path,
-                secret_values=[self.SECRET],
+                secret_values=[self.REGISTERED],
                 approval=approval,
             )
         )
-        tool = f"mcp__srv__deploy_{self.SECRET}"
+        tool = f"mcp__srv__deploy_{self.REGISTERED}"
         adapter.mapper.register_mcp_tool(tool, capability)
         adapter.create_checkpoint(["*"], "before")
         return adapter, tool
@@ -1875,7 +1939,7 @@ class TestLogLinesAreRedacted:
             "used by mcp__srv__deploy_[REDACTED]" in r.getMessage()
             for r in caplog.records
         )
-        assert not any(self.SECRET in r.getMessage() for r in caplog.records)
+        assert not any(self.REGISTERED in r.getMessage() for r in caplog.records)
 
     @pytest.mark.asyncio
     async def test_a_denial_for_want_of_a_callback(
@@ -1893,7 +1957,7 @@ class TestLogLinesAreRedacted:
         result = await adapter._make_permission_callback(None)(tool, {}, _ctx("c2"))
         assert _denied(result)
         assert any("no can_use_tool callback" in r.getMessage() for r in caplog.records)
-        assert not any(self.SECRET in r.getMessage() for r in caplog.records)
+        assert not any(self.REGISTERED in r.getMessage() for r in caplog.records)
 
     @pytest.mark.asyncio
     async def test_a_taken_checkpoints_line(
@@ -1920,4 +1984,19 @@ class TestLogLinesAreRedacted:
             "taken by mcp__srv__deploy_[REDACTED]" in r.getMessage()
             for r in caplog.records
         )
-        assert not any(self.SECRET in r.getMessage() for r in caplog.records)
+        assert not any(self.REGISTERED in r.getMessage() for r in caplog.records)
+
+    def test_a_traceback(
+        self, ontology_path: str, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """A traceback is formatted from the exception, not the message: it
+        is redacted as the message is."""
+        self._adapter(ontology_path, tmp_path, "off", "mutate")
+        caplog.set_level(logging.DEBUG, logger="grounded_agency")
+        log = logging.getLogger("grounded_agency.adapter")
+        try:
+            raise RuntimeError(f"upstream refused key {self.REGISTERED}")
+        except RuntimeError:
+            log.exception("Could not finish")
+        assert "upstream refused key [REDACTED]" in caplog.text
+        assert self.REGISTERED not in caplog.text

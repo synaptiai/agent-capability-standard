@@ -316,10 +316,11 @@ _BLANKS = rf"{_GAP}*(?!{_GAP})"
 
 def _value_char(excluded: str = "") -> str:
     """One character of a value: not whitespace, a quote, a backslash or one
-    of ``excluded``, or a run of backslashes that no quote follows (an
-    escaped quote, or a quote's JSON escape, ends the value, as a quote
-    does)."""
-    return rf"(?:[^{_NOT_WS}\"'\\{excluded}]|\\+(?![\\\"']|u00(?:22|27)))"
+    of ``excluded``, or a run of backslashes that no quote, ``n``, ``r`` or
+    ``t`` follows (an escaped quote, or a quote's JSON escape, ends the
+    value, as a quote does; an escaped line break or tab ends it, as a
+    blank does and as the refusal rule reads it)."""
+    return rf"(?:[^{_NOT_WS}\"'\\{excluded}]|\\+(?![\\\"'nrt]|u00(?:22|27)))"
 
 
 def _open_quote(quote: str) -> str:
@@ -489,7 +490,7 @@ _SIGNED_URL_PARAMETER = (
     r"(?:[?&]|%3F|%26|\\u00(?:3F|26)|&amp;|&#38;|&#x26;)"
     r"(?:x-amz-signature|x-goog-signature|sig|signature)(?:=|%3D|\\u003D)"
 )
-_SIGNATURE_VALUE = r"(?:[A-Za-z0-9._~+/=-]|\\/|%(?!26|3F)[0-9A-F]{2}){16,}"
+_SIGNATURE_VALUE = r"(?:[A-Za-z0-9._~+/=-]|\\+/|%(?!26|3F)[0-9A-F]{2}){16,}"
 
 DEFAULT_PATTERNS: tuple[re.Pattern[str], ...] = (
     # PEM private key blocks and OpenPGP private key blocks (`PRIVATE KEY
@@ -1559,7 +1560,8 @@ def holds_credential(value: Any) -> bool:
 
 
 class _LogRedaction(logging.Filter):
-    """A logging filter that redacts each record's message (STANDARD 1.2.0
+    """A logging filter that redacts each record's message, traceback and
+    stack (STANDARD 1.2.0
     section 6.7: a host's log of what it did is an audit record, section
     6.4, and carries no secret) with the default patterns and the values
     registered with every redactor added to it (:meth:`add`: each
@@ -1577,17 +1579,30 @@ class _LogRedaction(logging.Filter):
         """Redact with ``redactor``'s registered values too, while it lives."""
         self._redactors.add(redactor)
 
+    def _redacted(self, text: str) -> str:
+        text, _ = DEFAULT_REDACTOR.redact_text(text)
+        for redactor in list(self._redactors):
+            text, _ = redactor.redact_text(text)
+        return text
+
     def filter(self, record: logging.LogRecord) -> bool:
         try:
             message = record.getMessage()
         except Exception:
             return True
-        text, _ = DEFAULT_REDACTOR.redact_text(message)
-        for redactor in list(self._redactors):
-            text, _ = redactor.redact_text(text)
+        text = self._redacted(message)
         if text != message:
             record.msg = text
             record.args = ()
+        # A traceback (logger.exception) and a stack are formatted by the
+        # handler from exc_info and stack_info, not from the message: they
+        # are formatted here and redacted, and a handler uses the text kept.
+        if record.exc_info and not record.exc_text:
+            record.exc_text = logging.Formatter().formatException(record.exc_info)
+        if record.exc_text:
+            record.exc_text = self._redacted(record.exc_text)
+        if record.stack_info:
+            record.stack_info = self._redacted(record.stack_info)
         return True
 
 

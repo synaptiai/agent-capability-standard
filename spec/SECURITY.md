@@ -201,12 +201,16 @@ The reference implementations enforce this by code:
   of each PreToolUse decision it returns, an ask's F502 included (security
   round 5). A tool `create_grounded_mcp_server` serves returns its own error
   result redacted, and an error its handler raises as an error result whose
-  text is redacted, not raised to the SDK; another MCP server's error
-  result (`is_error`) is replaced, at PostToolUse, by its redacted form. The
-  adapter's log lines, and those of its checkpoint recorder, tracker, mapper
-  and evidence collector, are redacted with the default patterns and every
-  adapter's registered values (`LOG_REDACTION`), so a tool name that holds
-  a secret is not logged (security round 10).
+  text is redacted, not raised to the SDK. Another MCP server's error
+  result reaches the session as Claude Code passes it: where PostToolUse
+  receives it as an error result (`is_error`), the adapter replaces it with
+  its redacted form, but Claude Code 2.1.332 reports an MCP tool's error to
+  PostToolUseFailure, where no hook can replace it (a host gap below). The
+  adapter's log lines, their tracebacks included, and those of its
+  checkpoint recorder, tracker, mapper and evidence collector, are redacted
+  with the default patterns and every adapter's registered values
+  (`LOG_REDACTION`), so a tool name that holds a secret is not logged
+  (security round 10).
 - The adapter and the binding refuse a `persist` or `audit` call whose data
   holds a credential-shaped value, or a value in a member named for a
   credential (`password`, `Authorization`, ...) that redaction would replace
@@ -299,8 +303,9 @@ The reference implementations enforce this by code:
   (`\r\n`, `\n`, `\t`, as `json.dumps` and `JSON.stringify` write a
   recorded request's line breaks), and a value after its name, option,
   `.netrc` keyword or `Bearer` across such an escaped line break or tab
-  (`api_key:\n    <secret>` in the JSON text of a YAML file); the refusal
-  rule and the shell scan read a text with those
+  (`api_key:\n    <secret>` in the JSON text of a YAML file), and a value
+  in JSON text ends at an escaped line break or tab, as at a blank; the
+  refusal rule and the shell scan read a text with those
   escapes decoded, the escapes of `&`, `<`, `>` and `+` too, and `\n`,
   `\r` and `\t` read as a blank. A registered value is also replaced and refused as Go's
   `encoding/json`, Gson and .NET's `System.Text.Json` escape it to keep JSON
@@ -346,7 +351,7 @@ The reference implementations enforce this by code:
   read after `?` or `&` as themselves, percent-encoded (`%3F`, `%26`), as
   their JSON escapes, or `&` as HTML writes it (`&amp;`, `&#38;`,
   `&#x26;`, a link in a page), with a `/` in the value read as itself or as its
-  JSON escape `\/`, so prose such as `signature=` is kept; whoever holds
+  JSON escape `\/`, escaped once or more, so prose such as `signature=` is kept; whoever holds
   a signed URL can use it until it expires. The plugin's shell scan
   (`hooks/secret_scan.sh` and its copies) applies the same two refusal
   rules, so the plugin's hooks, the SDK adapter and the binding give the
@@ -862,6 +867,8 @@ The Python SDK adapter (the statement's `host_gaps` and `calls_without_output`):
 | A served MCP tool gets no call id | Tracked: host feature request to the Agent SDK to pass Claude Code's tool-use id to the handler | The decision is matched by tool name and arguments until then. Accepted until then |
 | Nested calls under a destination policy | Accepted | Fails closed: a composite whose `invokes` reach a `send` is refused (F504), as the SDK guide says |
 | Another hook's `updatedInput` on a call Claude Code's own rules allow | Tracked: host feature request (PreToolUse hooks see the final input, or a rewritten call goes through `can_use_tool`) | Keep rewritten tools out of `allowed_tools` and allow rules, and run no hook that rewrites Bash calls in `bypassPermissions`. Accepted until then |
+| A permission prompt tool's `updatedInput`, and a binding registered again while it decides | Tracked: a maintainer decision ([#253](https://github.com/synaptiai/agent-capability-standard/pull/253): wrap an in-process prompt tool, accept the gap, or refuse the route) | The adapter sees neither the prompt tool's answer nor the call before it runs, so the call is not checked again (§5.18.7); its record names the digest of what ran and `ran_otherwise`. Decide approvals with `can_use_tool` until then |
+| Another MCP server's error result goes to `PostToolUseFailure` | Tracked: host feature request (a `PostToolUseFailure` answer that replaces the error text) | Claude Code 2.1.332, read in its bundled code, runs PostToolUseFailure, not PostToolUse, when an MCP tool call ends in an error, and a PostToolUseFailure hook cannot replace the error text the model reads; the text of another server's error reaches the model as that server wrote it. Register the secrets a server may echo with that server, and keep it from echoing them |
 | Claude Code's own tools return results the output rules cannot check | Tracked: host feature request (structured results at `PostToolUse`) | No output check applies to those calls, and the adapter logs a warning where a policy would need one. Accepted until then |
 
 The Standard Agents binding (the statement's `host_gaps`). The proposals named were filed in the Standard Agent Specification on 30 November 2026:

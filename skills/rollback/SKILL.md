@@ -352,8 +352,8 @@ hooks:
             # call's work tree is the project's, and the project lies in it (an x
             # printed after each answer, the one line break taken off).
             if [ -n "$GD" ]; then
-              rb_ran_in="$(rb_git -C "${CWD:-$P}" rev-parse --show-toplevel 2>/dev/null && printf x)" || rb_ran_in=""
-              rb_ours="$(rb_git -C "$P" rev-parse --show-toplevel 2>/dev/null && printf x)" || rb_ours=""
+              rb_ran_in="$(rb_git -C "${CWD:-$P}" rev-parse --show-toplevel 2>/dev/null && printf x)" || { rb_s=$?; rb_ran_in=""; [ "$rb_s" != 124 ] || rb_stalled="the repository of the call's directory"; }
+              rb_ours="$(rb_git -C "$P" rev-parse --show-toplevel 2>/dev/null && printf x)" || { rb_s=$?; rb_ours=""; [ "$rb_s" != 124 ] || rb_stalled="the project's repository"; }
               rb_here="$(cd -- "$P" 2>/dev/null && pwd -P && printf x)" || rb_here=""
               if [ -z "$rb_ours" ] || [ "$rb_ours" = x ] || [ "$rb_ran_in" != "$rb_ours" ] || [ -z "$rb_here" ]; then
                 GD=""

@@ -8711,15 +8711,22 @@ call's digest. The `can_use_tool` route refuses all of them.
   mapping). Where either differs, the outcome record (`ran` or `failed`)
   names the §5.14 digest of what ran under the binding that ran and
   `ran_otherwise` (`arguments`, `binding` or both), and a warning is
-  logged.
+  logged. A binding is compared only for an MCP tool (a built-in tool's and
+  Bash's classification is read again after the call), and where the
+  permission callback classified changed arguments again and allowed them,
+  what it checked replaces what the hook kept.
 - Open: nothing in the SDK runs between the prompt tool's answer and the
   tool (`PermissionRequest` hooks run before the prompt), so preventing the
   call needs the maintainer to choose how the adapter treats this route
   (options in the pull request).
 - Tests: `test_tool_call_approval.py::TestWrapOptionsApproval::
   test_a_call_that_ran_otherwise_is_recorded_as_it_ran` (arguments,
-  binding, both): all 3 fail on 6a4bd0ae's code; the control
-  `test_a_call_that_ran_as_checked_names_no_change` passes there.
+  binding, both): all 3 fail on 6a4bd0ae's code; the controls
+  `test_a_call_that_ran_as_checked_names_no_change`,
+  `test_a_built_in_call_that_ran_as_checked_names_no_change` (Bash, Write)
+  and `test_arguments_the_callback_checked_are_no_change` pass.
+- Recorded as a tracked host gap, pending the decision, in §5.5's table and
+  the adapter's statement.
 
 ### 2. A parallel call that took a composite's token escaped its rules (medium)
 
@@ -8739,7 +8746,9 @@ composite's 0.9 minimum. The composite's own nested call was refused.
 - Tests: `examples/standard_agents/test/round10.test.ts`, "a call that
   takes a composite token is held to its rules": the race (ten runs) and
   the minimum confidence fail on 6a4bd0ae's `grounded.ts`; the control
-  (the composite alone) passes there.
+  (the composite alone) passes there. The flags and person requirement
+  the composites' profiles raise come from the same re-read; that sibling
+  has no failing-before test of its own.
 
 ### 3. A nested plain call ran with arguments changed after the check (low)
 
@@ -8815,6 +8824,9 @@ none of the three rules.
 
 ### 7. A value after an escaped line break or tab was refused but not redacted (medium)
 
+(The sweep's sibling, a value read past an escaped line break, is fixed
+with it: `_value_char`/`valueChar` end a value at `\n`, `\r` and `\t`.)
+
 The redaction patterns put real whitespace between a name, option,
 `.netrc` keyword or scheme and its value, so in JSON text (`api_key:\n
 <value>`, `password\n<value>`, `--password\n<value>`, `api_key:\t"..."`)
@@ -8866,6 +8878,27 @@ value after `ApiKey`.
   `pem_header_split_by_carriage_return_and_line_break`,
   `authorization_scheme_then_line_break`.
 
+An encoder sweep then wrapped every held text vector of both files that
+names no kept kind in `json.dumps` (once and twice), percent-encoding
+(`quote`, `quote_plus`) and `html.escape`, and asked whether the redacted
+text still holds what the refusal rule recognises. It found two more
+siblings in one level of JSON text, now fixed: a value read past an
+escaped line break or tab (so the next line's header or assignment name
+was taken with it and its credential kept), and a signature whose `/` is
+escaped twice. Vectors: `json_text_values_end_at_an_escaped_line_break`,
+`signed_url_slash_escaped_twice`. What is left (28 of 1205 encoded cases)
+stacks one encoding on another escape (the percent escape of `\u0022`,
+`%22` or `\n`; JSON text three levels deep) or needs an HTML-escaped quote
+(`&quot;`) read as a quote; redaction reads one level of each encoding,
+and the refusal rule, which reads the long prefixes anywhere, refuses
+these. That residual is recorded, not changed.
+
+A credential parameter with an empty value now takes the next parameter
+with it (`?token=&page=2` is recorded as `?token=[REDACTED]`): the value
+read after it starts with `&`, which #10 reads as a value's first
+character. Redaction errs toward replacing; the vector
+`query_parameter_after_an_empty_credential_value` pins it.
+
 On 6a4bd0ae's code, the new redaction vectors and the agreement check on
 them fail in Python and TypeScript (42 Python and shell cases, 34
 TypeScript), and the new refusal vectors that the old rules missed fail in
@@ -8900,12 +8933,17 @@ token. Another MCP server's error result passed at PostToolUse.
   redacted, and an exception as an error result whose text is redacted,
   not raised, chained or logged; the PostToolUse recorder replaces another
   server's error result (`is_error` or `isError`) with its redacted form.
-  A success is left as it is, as in the binding. That Claude Code reports
-  an MCP error result to PostToolUse in that form was not confirmed against
-  the CLI.
+  A success is left as it is, as in the binding. Claude Code 2.1.332's
+  bundled code runs PostToolUseFailure, not PostToolUse, when an MCP tool
+  call ends in an error, and a PostToolUseFailure hook cannot replace the
+  text the model reads; so another server's error text reaches the model
+  as that server wrote it. That is recorded as a tracked host gap (§5.5,
+  the adapter's statement); the PostToolUse replacement applies only where
+  a result arrives there as an error result.
 - Tests: `test_mcp_integration.py::TestErrorResultsAreRedacted` (through
-  the SDK's own server): the three refusal cases fail on 6a4bd0ae's code;
-  the control (a success) passes there.
+  the SDK's own server; another server's result as a hand-built
+  PostToolUse input): the three refusal cases fail on 6a4bd0ae's code; the
+  control (a success) passes there.
 
 ### 14. The adapter's log lines named a tool as called (low)
 
@@ -8916,11 +8954,14 @@ decision reasons were redacted.
 
 - Fix: one choke point, `LOG_REDACTION` (`redaction.py`), a logging filter
   that redacts each record's message with the default patterns and the
-  values registered with every adapter; the loggers of the adapter, its
-  MCP server, the mapper, the checkpoint recorder and tracker and the
-  evidence collector carry it.
-- Tests: `test_tool_call_approval.py::TestLogLinesAreRedacted`: all 3 fail
-  on 6a4bd0ae's code.
+  values registered with every adapter, and a traceback or stack the
+  record carries (formatted from `exc_info`, which a handler would
+  otherwise format unredacted); the loggers of the adapter, its MCP server,
+  the mapper, the checkpoint recorder and tracker and the evidence
+  collector carry it.
+- Tests: `test_tool_call_approval.py::TestLogLinesAreRedacted`: the three
+  named lines fail on 6a4bd0ae's code; `test_a_traceback` checks the
+  traceback.
 
 ### 15. A recorded checkpoint restored into another work tree (medium)
 

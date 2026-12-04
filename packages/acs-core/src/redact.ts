@@ -259,12 +259,13 @@ const BLANKS = `${GAP}*(?!${GAP})`;
 
 /**
  * One character (code point) of a value: not whitespace, a quote, a
- * backslash or one of `excluded`, or a run of backslashes that no quote
- * follows (an escaped quote, or a quote's JSON escape, ends the value, as a
- * quote does).
+ * backslash or one of `excluded`, or a run of backslashes that no quote,
+ * `n`, `r` or `t` follows (an escaped quote, or a quote's JSON escape, ends
+ * the value, as a quote does; an escaped line break or tab ends it, as a
+ * blank does and as the refusal rule reads it).
  */
 const valueChar = (excluded = ''): string =>
-  `(?:${char(`${NOT_WS}"'\\\\${excluded}`)}|\\\\+(?![\\\\"']|u00(?:22|27)))`;
+  `(?:${char(`${NOT_WS}"'\\\\${excluded}`)}|\\\\+(?![\\\\"'nrt]|u00(?:22|27)))`;
 
 /** `quote` as a value's opening quote: as written, escaped, or as its JSON escape (`\u0022`). */
 const openQuote = (quote: string): string => `(?:\\\\*${quote}|\\\\+${QUOTE_CODES[quote]})`;
@@ -437,7 +438,7 @@ const WORD = after('A-Za-z0-9');
  */
 const SIGNED_URL_PARAMETER =
   '(?:[?&]|%3F|%26|\\\\u00(?:3F|26)|&amp;|&#38;|&#x26;)(?:x-amz-signature|x-goog-signature|sig|signature)(?:=|%3D|\\\\u003D)';
-const SIGNATURE_VALUE = '(?:[A-Za-z0-9._~+/=-]|\\\\/|%(?!26|3F)[0-9A-F]{2}){16,}';
+const SIGNATURE_VALUE = '(?:[A-Za-z0-9._~+/=-]|\\\\+/|%(?!26|3F)[0-9A-F]{2}){16,}';
 
 /**
  * The patterns of a value after `prefix` in double or single quotes (escaped

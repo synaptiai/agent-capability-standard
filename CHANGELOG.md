@@ -1007,8 +1007,11 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   requires as an additional capability (F505). A tool
   `create_grounded_mcp_server` serves returns its own error result
   redacted, and an error its handler raises as a redacted error result
-  instead of raising it; another server's error result is replaced at
-  PostToolUse with its redacted form. The adapter's log lines are redacted
+  instead of raising it; another server's error result is replaced with its
+  redacted form where PostToolUse receives it as an error result (Claude
+  Code 2.1.332 sends an MCP tool's error to PostToolUseFailure instead, a
+  tracked host gap). The adapter's log lines, tracebacks included, are
+  redacted
   (`grounded_agency.state.redaction.LOG_REDACTION`, on the loggers of the
   adapter, its MCP server, mapper, checkpoint recorder and tracker and
   evidence collector). A call that ran with other arguments, or under
@@ -1256,7 +1259,10 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   (`api_key:\n    <secret>` in JSON text) is redacted; an unquoted value
   after a credential name that starts with `&`, `,` or `;`
   (`DB_PASSWORD=&<secret>`, `password=&quot;<secret>&quot;`) is redacted
-  to a blank or a quote; curl's cookie option whose `=` is `\u003d` is
+  to a blank or a quote, so a credential parameter with an empty value
+  takes the next parameter with it (`?token=&page=2` is recorded as
+  `?token=[REDACTED]`); a value in JSON text ends at an escaped line break
+  or tab; curl's cookie option whose `=` is `\u003d` is
   redacted; a signed URL's signature after `&amp;`, `&#38;` or `&#x26;` is
   redacted and refused (the plugin's scan too); a private key header split
   by a line break, and the credential on the line after an `Authorization`
