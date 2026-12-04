@@ -632,7 +632,13 @@ flowchart TB
   again for its own round is answered as the first was. An approver decides
   once, except that one who approved may reject until the call uses the
   approval: the rejection replaces the approval, closes the round, and the
-  call is refused (the maintainer's decision of 4 December 2026).
+  call is refused (the maintainer's decision of 4 December 2026). A
+  rejection that arrives while the call is using the approval is answered
+  409, as one by another approver is: the approval is cleared only once the
+  request reads unused after the rejection is stored, so the round the call
+  used keeps the approval it counted, beside the rejection. Each decision
+  has its own `decision_id`, a rejection's apart from the same approver's
+  approval.
 - **The settings are part of the tool.** The role, the number of approvers
   and the expiry are fixed in the tool's definition. They are not read from
   `state.env()`, which code in the thread can set. `groundedTool` refuses,

@@ -350,8 +350,10 @@ export async function decideApproval(
   if (earlier && !(earlier.decision === 'approved' && decision === 'rejected')) {
     throw new ApprovalError('already_decided', `${approver.id} has already decided this request`);
   }
+  // One id per decision (§5.14): an approver's rejection, which can follow
+  // their approval in the round, has its own.
   const entry: ApprovalDecision = {
-    decision_id: `${digest.slice(0, 12)}-${current}.${approver.id}`,
+    decision_id: `${digest.slice(0, 12)}-${current}${decision === 'rejected' ? 'r' : ''}.${approver.id}`,
     decision,
     approver: approver.id,
     approver_identity: approverIdentity(approver, record, options),
@@ -359,9 +361,10 @@ export async function decideApproval(
   };
   if (decision === 'rejected') {
     // The rejection is written first, so the request is never left with
-    // neither: it closes the round, and the approval it replaces is gone.
+    // neither: it closes the round. The approval it replaces is cleared
+    // below, once the request is read again unused: a call that used the
+    // approval meanwhile keeps it on record.
     await store.setValue(KEYS.rejected(digest, current), entry);
-    if (earlier) await store.setValue(KEYS.approvedBy(digest, current, approver.id), null);
   } else {
     await store.setValue(KEYS.approvedBy(digest, current, approver.id), entry);
     const listed = (await store.getValue<string[]>(KEYS.approvers(digest, current))) ?? [];
@@ -375,6 +378,10 @@ export async function decideApproval(
       'closed',
       "a tool call took up this request while the decision was being recorded; the thread's trace shows whether that call ran",
     );
+  }
+  if (decision === 'rejected' && earlier) {
+    await store.setValue(KEYS.approvedBy(digest, current, approver.id), null);
+    return (await readApproval(store, digest)) ?? after;
   }
   return after;
 }
