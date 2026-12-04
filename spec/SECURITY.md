@@ -292,7 +292,9 @@ The reference implementations enforce this by code:
   in text is redacted whole: a header line to the end of its line (`Cookie:
   a=1; sid=...`; a Set-Cookie line's attributes go with it) and the lines
   that continue it (a line break followed by a space or a tab, RFC 9112's
-  obs-fold), a header line
+  obs-fold; a line break is a CR and an LF, an LF or a CR alone, real or
+  escaped in JSON text, and a line that does not start with a space or a
+  tab does not continue the header, after an empty value too), a header line
   quoted whole (`-H 'Cookie: ...'`, a command's list of arguments) or a
   quoted member (`{"Cookie": "..."}`, a headers dictionary's repr) to its
   closing quote; so is curl's cookie option's value when it holds a cookie
@@ -365,8 +367,10 @@ The reference implementations enforce this by code:
   `sig` (Azure SAS) or `Signature` (S3 SigV2, CloudFront) query parameter,
   read after `?` or `&` as themselves, percent-encoded (`%3F`, `%26`), as
   their JSON escapes, or `&` as HTML writes it (`&amp;`, `&#38;`,
-  `&#x26;`, a link in a page), with a `/` in the value read as itself or as its
-  JSON escape `\/`, escaped once or more, so prose such as `signature=` is kept; whoever holds
+  `&#x26;`, a link in a page, with the `&` itself or as its JSON escape
+  `\u0026`), with a `/`, `+` or `=` in the value read as itself or as its
+  JSON escape (`\/`, `\u002b`, `\u003d`, escaped once or more; a bearer
+  token's and an `Authorization` credential's too), so prose such as `signature=` is kept; whoever holds
   a signed URL can use it until it expires. The plugin's shell scan
   (`hooks/secret_scan.sh` and its copies) applies the same two refusal
   rules, so the plugin's hooks, the SDK adapter and the binding give the

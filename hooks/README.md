@@ -2064,8 +2064,9 @@ value, with `F504 CONSTRAINT_VIOLATED:` (STANDARD v1.2 §6.7). `secret_in`
 reads a text line by line and again with its line breaks read as blanks, as
 the SDK's and the TypeScript rules read whitespace (a value on the line after
 its name), but for a `Cookie` header's value, which it reads, as they do, on
-the lines that continue it, a line break or its JSON escape followed by a
-space or a tab, and on no other line (`secret_cookie_lines`; the
+the lines that continue it, a line break (a CR and an LF, an LF, or a CR
+alone) or its JSON escape followed by a space or a tab, and on no other
+line, after an empty value too (`secret_cookie_lines`; the
 maintainer's decision of 4 December 2026); a credential name's value
 follows `=`, `:`, `=>` or `:=`; `secret_lines` reads each line on its own, for a hook that joins
 texts read apart (each string of a persist tool's input or of an audit
@@ -2087,7 +2088,7 @@ value's 4 characters the same way. It reads `sk-` after the percent
 or JSON escape of a character that is not an ASCII letter or digit (`%3A`,
 `\u0020`) as after the character, a `Bearer` token after a percent-encoded
 blank (`%20`), and a signed URL's signature after `&` as HTML writes it
-(`&amp;`, `&#38;`, `&#x26;`); and `secret_lines`
+(`&amp;`, `&#38;`, `&#x26;`, the `&` itself or as `\u0026`); and `secret_lines`
 first looks for a value the plugin holds itself (`secret_held`):
 `AUDIT_HMAC_KEY`'s value and `SECRET_HELD`, which the pre-tool-use hook sets
 to the project's checkpoint key (`<git dir>/acs/checkpoints/key`) for a

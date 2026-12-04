@@ -93,7 +93,7 @@ and ``packages/acs-core/src/redact.ts`` holds the same ones) recognise:
   ``sig`` (Azure SAS) or ``Signature`` (S3 SigV2, CloudFront) query
   parameter, after ``?`` or ``&`` (as themselves, percent-encoded, as
   their JSON escapes, or ``&`` as HTML writes it: ``&amp;``, ``&#38;``,
-  ``&#x26;``), so prose such as ``signature=`` is kept;
+  ``&#x26;``, the ``&`` itself or as ``\\u0026``), so prose such as ``signature=`` is kept;
 - a header or credential given as a name/value pair or a ``[name, value]``
   tuple in JSON or code text (``"name": "Authorization", "value": "Basic
   ..."``, ``('Cookie', 'sid=...')``), its quotes escaped or not: its value,
@@ -386,9 +386,16 @@ _ANY_SCHEME = rf"[A-Za-z][A-Za-z0-9._-]*{_LINE_SPACE}+"
 _AUTHORIZATION = (
     rf"{_after('A-Za-z0-9')}(?:proxy-)?authorization(?:{_QUOTE})?{_GAP}*{_SEP}{_GAP}*"
 )
+# A blank within a Cookie header's line (a space, a tab, a form feed or a
+# vertical tab, or an escaped tab), or a line break, as written or as its
+# JSON escape, followed by a space or a tab: a line that starts otherwise is
+# not part of the header, its name and separator included (the maintainer's
+# decision of 4 December 2026, security round 12 #9).
+_COOKIE_GAP = r"(?:[ \t\f\v]|\\+t|(?:\r\n|\r|\n|\\+r\\+n|\\+[nr])(?=[ \t]|\\+t))"
+_COOKIE_BLANKS = rf"{_COOKIE_GAP}*(?!{_COOKIE_GAP})"
 # A Cookie or Set-Cookie header, up to its value, as the Authorization
-# header above.
-_COOKIE = rf"(?:set-)?cookie(?:{_QUOTE})?{_GAP}*{_SEP}{_GAP}*"
+# header above, its blanks within its line or the lines that continue it.
+_COOKIE = rf"(?:set-)?cookie(?:{_QUOTE})?{_COOKIE_GAP}*{_SEP}{_COOKIE_GAP}*"
 # A character of a header line's value, which may hold blanks (`a=1;
 # sid=...`): not a line break, a quote or a backslash, or a run of
 # backslashes that no quote follows.
@@ -400,8 +407,12 @@ _LINE_CHAR = r"(?:[^\n\r\"'\\]|\\+(?![\\\"']|u00(?:22|27)))"
 # are kept as such (_decoded_lines): a line that starts otherwise ends the
 # header, as hooks/secret_scan.sh reads it (the maintainer's decision of 4
 # December 2026, security round 11 #12).
-_FOLD = r"[\r\n]+(?=[ \t])"
+_FOLD = r"[\r\n]+(?=[ \t]|\\+t)"
 _COOKIE_FOLD = r"(?:\r\n|\r|\n)[ \t]+"
+# A blank in the text _decoded_lines gives, within a Cookie header's line or
+# continuing it on the next (_COOKIE_FOLD): a line break that no space or
+# tab follows ends the header, its value empty or not.
+_LINES_GAP = rf"(?:[ \t\f\v]|{_COOKIE_FOLD})"
 # A header or credential given as a `[name, value]` tuple in JSON or code
 # text, up to its value: `["Authorization", "Basic ...`, `('Cookie', '...`.
 # Each attempt starts at a bracket and reads to the next quote or
@@ -507,6 +518,11 @@ def _quoted_forms(
 # escape. A token glued after a letter or digit (`xghp_...`) is not read
 # here; the refusal rule (_CREDENTIAL_SHAPES) still refuses it.
 _WORD = _after("A-Za-z0-9")
+# A character of a token (a bearer token, a signature): an ASCII letter or
+# digit, `.`, `_`, `~`, `+`, `/`, `=` or `-`, `/` also as PHP writes it
+# (`\/`) and `+` and `=` as their JSON escapes, which the refusal rule reads
+# decoded (security round 12 #10).
+_TOKEN_CHAR = r"(?:[A-Za-z0-9._~+/=-]|\\+/|\\+u00(?:2[bB]|3[dD]))"
 # A signed URL's signature: the value of an `X-Amz-Signature` (S3 SigV4),
 # `X-Goog-Signature` (Cloud Storage), `sig` (Azure SAS) or `Signature` (S3
 # SigV2, CloudFront) query parameter, read only after `?` or `&` (as
@@ -516,10 +532,10 @@ _WORD = _after("A-Za-z0-9")
 # in any of those forms, so no run is read again from each of its
 # positions.
 _SIGNED_URL_PARAMETER = (
-    r"(?:[?&]|%3F|%26|\\u00(?:3F|26)|&amp;|&#38;|&#x26;)"
+    r"(?:[?&]|%3F|%26|\\u00(?:3F|26)|(?:&|\\u0026)(?:amp;|#38;|#x26;))"
     r"(?:x-amz-signature|x-goog-signature|sig|signature)(?:=|%3D|\\u003D)"
 )
-_SIGNATURE_VALUE = r"(?:[A-Za-z0-9._~+/=-]|\\+/|%(?!26|3F)[0-9A-F]{2}){16,}"
+_SIGNATURE_VALUE = rf"(?:{_TOKEN_CHAR}|%(?!26|3F)[0-9A-F]{{2}}){{16,}}"
 
 DEFAULT_PATTERNS: tuple[re.Pattern[str], ...] = (
     # PEM private key blocks and OpenPGP private key blocks (`PRIVATE KEY
@@ -561,7 +577,7 @@ DEFAULT_PATTERNS: tuple[re.Pattern[str], ...] = (
     # the refusal rule reads it (_AUTHORIZATION_SCHEME_VALUE) ...
     re.compile(
         rf"{_AUTHORIZATION}(?:{_QUOTE})?[A-Za-z][A-Za-z0-9._-]*{_LINE_GAP}*"
-        rf"(?:[\n\r]|\\+[nr]){_GAP}*(?P<secret>[A-Za-z0-9._~+/=-]{{8,}})",
+        rf"(?:[\n\r]|\\+[nr]){_GAP}*(?P<secret>{_TOKEN_CHAR}{{8,}})",
         re.ASCII | re.IGNORECASE,
     ),
     # ... and after one of the five schemes, the credential.
@@ -581,7 +597,7 @@ DEFAULT_PATTERNS: tuple[re.Pattern[str], ...] = (
     # (_PAIR_SCHEME_VALUE_TEXT).
     re.compile(
         rf"(?:{_TUPLE_TEXT}|{_PAIR_TEXT})(?P<secret>{_value_char(',;')}+{_GAP}+"
-        rf"(?=[A-Za-z0-9._~+/=-]{{8}}){_value_char(',;')}+|{_value_char(',;')}{{4,}})",
+        rf"(?={_TOKEN_CHAR}{{8}}){_value_char(',;')}+|{_value_char(',;')}{{4,}})",
         re.ASCII | re.IGNORECASE,
     ),
     # Cookie and Set-Cookie header values: a quoted value (`"Cookie":
@@ -590,13 +606,13 @@ DEFAULT_PATTERNS: tuple[re.Pattern[str], ...] = (
     *_quoted_forms(_COOKIE),
     # ... a header line quoted whole (`-H 'Cookie: ...'`) read to its closing
     # quote, the same way ...
-    *_quoted_forms(r"(?<!\\)", rf"(?:set-)?cookie{_GAP}*:{_BLANKS}"),
+    *_quoted_forms(r"(?<!\\)", rf"(?:set-)?cookie{_COOKIE_GAP}*:{_COOKIE_BLANKS}"),
     # ... a header line, from its first character that is not a blank to the
     # end of its line (a cookie string holds blanks: `a=1; sid=...`; a
     # Set-Cookie line's attributes go with it), and the lines that continue
     # it (_FOLD) ...
     re.compile(
-        rf"(?:set-)?cookie{_GAP}*:{_GAP}*"
+        rf"(?:set-)?cookie{_COOKIE_GAP}*:{_COOKIE_GAP}*"
         rf"(?P<secret>{_value_char()}(?:{_LINE_CHAR}|{_FOLD}){{3,}})",
         re.ASCII | re.IGNORECASE,
     ),
@@ -622,7 +638,7 @@ DEFAULT_PATTERNS: tuple[re.Pattern[str], ...] = (
     ),
     # Bearer tokens.
     re.compile(
-        rf"{_after('A-Za-z0-9')}bearer{_BEARER_GAP}+(?P<secret>[A-Za-z0-9._~+/=-]{{8,}})",
+        rf"{_after('A-Za-z0-9')}bearer{_BEARER_GAP}+(?P<secret>{_TOKEN_CHAR}{{8,}})",
         re.ASCII | re.IGNORECASE,
     ),
     # The password of a URL's userinfo, the user's name empty or not
@@ -843,7 +859,7 @@ _NETRC_VALUE = re.compile(rf"{_NETRC}(?P<value>[^{_NOT_WS}\"']{{8,}})", re.ASCII
 # the lines that continue it with a space or a tab (_COOKIE_FOLD), read in
 # the text _decoded_lines gives ...
 _COOKIE_VALUE = re.compile(
-    rf"(?:set-)?cookie(?:{_QUOTE})?{_GAP}*[:=]{_GAP}*(?:{_QUOTE})?"
+    rf"(?:set-)?cookie(?:{_QUOTE})?{_LINES_GAP}*[:=]{_LINES_GAP}*(?:{_QUOTE})?"
     rf"(?P<value>[^ \t\n\r\f\v\"'\\](?:[^\x00-\x1f\x7f\"'\\]|{_COOKIE_FOLD})*)",
     re.ASCII | re.IGNORECASE,
 )

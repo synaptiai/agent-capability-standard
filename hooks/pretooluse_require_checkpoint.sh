@@ -554,7 +554,8 @@ secret_decoded() (
     if [ "${2:-}" = bytes ]; then cat; else tr -d '\200-\277'; fi
 )
 # secret_cookie_lines TEXT [bytes]: TEXT decoded as secret_decoded decodes it, but for an escaped line break or tab, kept
-# as one, and with each line that starts with a space or a tab joined to the line before it (obs-fold, RFC 9112): the
+# as one, with a line break read as the SDK's and the TypeScript rules read one (a CR and an LF, an LF, or a CR alone),
+# and with each line that starts with a space or a tab joined to the line before it (obs-fold, RFC 9112): the
 # Cookie rule reads a header's value to the end of its line and the lines that continue it, and no further (the
 # maintainer's decision of 4 December 2026), as the SDK's and the TypeScript rules read it
 secret_cookie_lines() (
@@ -564,7 +565,7 @@ secret_cookie_lines() (
     -e 's/\\u003[cC]/</g' -e 's/\\u003[dD]/=/g' -e 's/\\u003[eE]/>/g' -e 's#\\/#/#g' \
     -e "s/\\\\t/$(printf '\t')/g" -e "s/\\\\r\\\\n/$(printf '\001')/g" -e "s/\\\\[nr]/$(printf '\001')/g" |
     tr '\001' '\n' |
-    awk 'BEGIN { ORS = "" } { sub(/\r$/, ""); if (NR > 1) { if ($0 ~ /^[ \t]/) { sub(/^[ \t]+/, ""); print " " } else print "\n" } print } END { print "\n" }' |
+    awk 'BEGIN { ORS = "" } { sub(/\r$/, ""); n = split($0, part, "\r"); if (n == 0) part[n = 1] = ""; for (i = 1; i <= n; i++) { line = part[i]; if (NR > 1 || i > 1) { if (line ~ /^[ \t]/) { sub(/^[ \t]+/, "", line); print " " } else print "\n" } print line } } END { print "\n" }' |
     if [ "${2:-}" = bytes ]; then cat; else tr -d '\200-\277'; fi
 )
 secret_values() (
