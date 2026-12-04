@@ -135,13 +135,18 @@ hook writes no marker and runs no git command. Claude Code started in the
 home directory reads `~/.claude/settings.json` as the project's too: there,
 set them in the environment instead.
 
-Each hook starts under `bash -p`, which reads no `BASH_ENV` or `ENV` file,
-imports no shell function and ignores `SHELLOPTS`, `BASHOPTS`, `CDPATH` and
-`GLOBIGNORE` (the scripts open with `#!/bin/sh` and start themselves so,
-whoever starts them); the three that read a setting keep on `PATH` only the
+Each hook, and each skill's command hook, first keeps on `PATH` only the
 absolute directories outside the project directory (all of them where the
 project is the user's home directory, as the password database gives it,
-or holds it), run `jq` with no `HOME`
+or holds it), before it runs any program: a relative entry
+(`node_modules/.bin`, a leading colon) or one in the project (an activated
+virtual environment) would run the repository's `bash`, `jq`, `git` or
+`mkdir` as the hook, outside the sandbox. Each hook then starts under
+`bash -p`, found on that `PATH`, which reads no `BASH_ENV` or `ENV` file,
+imports no shell function and ignores `SHELLOPTS`, `BASHOPTS`, `CDPATH` and
+`GLOBIGNORE` (the scripts open with `#!/bin/sh` and start themselves so,
+whoever starts them); the three that read a setting narrow `PATH` again the
+same way, run `jq` with no `HOME`
 (jq loads `$HOME/.jq` as a library), and read the settings files before
 they run any other program. Each git command they run, and each read of a
 settings file, is stopped after 5 seconds: git reads the files a
@@ -501,7 +506,16 @@ Then:
   string whole and as words) is then followed, from the call's directory,
   through the symbolic links on it, so `touch notes/todo.md`, where the
   repository ships `notes/todo.md` as a link to
-  `.git/acs/checkpoints/key`, is blocked too. Each link target, the call's
+  `.git/acs/checkpoints/key`, is blocked too. A file system that ignores
+  case folds more than ASCII letters (APFS opens `checkpoint.ok` as
+  `checkpoint.o` with the Kelvin sign, U+212A, and `acs` as `ac` with a
+  long s, U+017F), and HFS+ ignores some code points, so a path that holds
+  a letter outside ASCII is also blocked where a part of it that exists is
+  one of the records or a directory that holds them (by device and inode),
+  where a part outside ASCII is written directly into such a directory
+  (the project's `.claude` and `.claude/checkpoints`, the git directory,
+  its `acs/` and `acs/checkpoints/`), and where a part at the top of the
+  project spells `.claude` in its ASCII letters. Each link target, the call's
   directory and git's answers are read exactly, line breaks that end a
   name included (a link to `evil<newline>` leads there, not to `evil`). So are the paths the shell
   reads differently from their text: a `~` it expands (`~`, `~+`, `~user`;

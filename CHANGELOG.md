@@ -445,9 +445,10 @@ that works with v2.0.0, each linked to its entry under Upgrading.
     classified again. A binding's `approval.expires` is applied: the
     permission callback refuses (F502) an allow that arrives later than
     that after the PreToolUse hook asked.
-  - `wrap_options()` refuses options that name a
-    `permission_prompt_tool_name` (`ValueError`; the maintainer's decision
-    of 4 December 2026, security round 10): with one, the adapter sees
+  - `wrap_options()` refuses options that name a permission prompt tool,
+    in `permission_prompt_tool_name` or as `--permission-prompt-tool` in
+    `extra_args` (`ValueError`; the maintainer's decision of 4 December
+    2026, security rounds 10 and 11): with one, the adapter sees
     neither the prompt tool's answer nor the call before it runs, so it
     cannot check again arguments the answer changes, a binding registered
     again while it decides, or a checkpoint at the allow. A host that set a
@@ -1010,6 +1011,24 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   another binding, than its PreToolUse hook checked (another hook's
   `updatedInput` on a call Claude Code's own rules allow) has a record
   naming the digest of what ran and `ran_otherwise`.
+- Python SDK, permission prompt tool in `extra_args` (Fixed, security
+  round 11): `wrap_options()` also refuses options whose `extra_args` pass
+  `--permission-prompt-tool` (any spelling of the key, `=value` in it
+  included), and the PreToolUse hook refuses every call (R407) while
+  options it wrapped are changed to name a prompt tool. Decide approvals
+  with a `can_use_tool` callback.
+- Python SDK, served tools' errors (Fixed, security round 11): a
+  control-only tool that `create_grounded_mcp_server` serves returns its
+  error result, and an error its handler raises, redacted, as a bound
+  tool does. A result whose `is_error` or `isError` is anything but absent,
+  `None` or `False` (`1`, `"true"`) is redacted as an error result, since
+  the SDK hands it to the session as one; its output is still checked as
+  before.
+- Python SDK, profiles (Fixed, security round 11): `AppliedProfiles`, and
+  so the adapter, copies each profile before it checks it, and
+  `AppliedProfiles.documents` returns a copy. A change made afterwards to
+  the profile objects passed in applies to no flag and no
+  `config_sha256`; to change a profile, build an adapter with it.
 
 **Python SDK: evidence, workflows and coordination.**
 
@@ -1118,6 +1137,11 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   directory's `schemas/capability_ontology.yaml` being read by default now
   gets the packaged one: pass `ontology_path` (and `schema_root`) to use
   another. See [package data](#added-package-data) under Added.
+- Python SDK, evidence records (Fixed, security round 11): a record's
+  `tool`, `call_id`, `run_id` and `frame` are redacted with the store's
+  redactor, in `EvidenceStore` and `JsonlEvidenceStore`, their
+  notifications and the JSONL lines, as the anchor is. A query by
+  `run_id` matches the redacted value.
 
 **Across components (validator, executor, Python SDK, binding).**
 
@@ -2063,6 +2087,20 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   project's and the project lies in it; in a tree a `.git` file or
   `core.worktree` gives the project's git directory, the restore is a gated
   `mutate` (F501 without a marker) and the skill refuses it (F503).
+- Plugin, the programs the hooks run (Fixed, security round 11): every
+  plugin hook and every skill's command hook keeps on `PATH` only the
+  absolute directories outside the project before it runs any program,
+  `bash` included. A `bash`, `jq`, `git` or other program found only under
+  a relative `PATH` entry or in the project (an activated virtual
+  environment) is no longer used by the hooks; install them in a system
+  directory.
+- Plugin, names outside ASCII at the records (Fixed, security round 11):
+  the pre-tool-use hook refuses (F504) a path that leads to the records
+  through a letter outside ASCII the file system folds, and a name outside
+  ASCII written directly into the project's `.claude`, `.claude/
+  checkpoints`, the git directory, its `acs/` or `acs/checkpoints/`. The
+  audit skill's edit hook also reads a path with its bytes outside ASCII
+  removed.
 
 **Standard Agents binding and TypeScript package.**
 
@@ -3548,6 +3586,26 @@ that works with v2.0.0, each linked to its entry under Upgrading.
     trace named the checked digest.
   - The binding's configuration digest left out its destination and the
     tool's grounding policies.
+
+- Security round 11 (#142):
+  - A permission prompt tool passed to the CLI through `extra_args`
+    replaced the SDK adapter's permission callback, so the prompt tool
+    decided every asked call unchecked.
+  - A control-only tool that `create_grounded_mcp_server` serves returned
+    its own error result, and the error its handler raised, with secrets in
+    them; so did any served tool whose `is_error` was `1` or `"true"`.
+  - An evidence record's `tool` kept a secret in the tool's name in both
+    Python stores, their notifications and the JSONL file, while the
+    anchor's ref was redacted.
+  - The SDK adapter read a domain profile's rules from the caller's objects
+    after checking them, so a later change applied unchecked.
+  - Every plugin hook started `bash`, and the boundary hook `mkdir`, `mv`
+    and `rm`, from the `PATH` it was given, and the skills' command hooks
+    `jq` and `git`: a program the repository ships on a relative or
+    project `PATH` entry ran as the hook, outside the sandbox.
+  - The records guard compared resolved paths in ASCII letters only, so a
+    link to the marker or the checkpoint key spelled with a letter the file
+    system folds (the Kelvin sign, a long s) was not refused.
 
 ## [v2.0.0] — 2026-10-29
 

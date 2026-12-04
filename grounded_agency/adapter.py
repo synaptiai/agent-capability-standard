@@ -2349,7 +2349,7 @@ class GroundedAgentAdapter:
         # Options this adapter already wrapped keep their hooks (adding a
         # second safety hook would charge the rate limit twice per call),
         # but for the safety hook, which is built for the options it wraps
-        # (their permission prompt tool and mode) and so is replaced by one
+        # (their permission mode) and so is replaced by one
         # built for these; everything else below is applied again.
         already_wrapped = self._already_wrapped(existing_hooks)
         post_hooks = list(existing_hooks.get("PostToolUse", []))
