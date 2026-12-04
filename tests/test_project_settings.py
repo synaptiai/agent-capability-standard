@@ -559,9 +559,10 @@ def test_hooks_json_starts_each_hook_ignoring_the_shells_startup_variables() -> 
     for script in sorted(HOOKS.glob("*.sh")):
         if script.name in ("secret_scan.sh", "hmac_sha256.sh"):
             continue
-        head = script.read_text(encoding="utf-8").splitlines()[:48]
-        assert head[0] == "#!/bin/sh", script.name
-        assert any('exec bash -p "$0" "$@"' in line for line in head), script.name
+        text = script.read_text(encoding="utf-8")
+        assert text.splitlines()[0] == "#!/bin/sh", script.name
+        restart = text.index('exec bash -p "$0" "$@"')
+        assert text.index("# END start-path") < restart < text.index("\nset -")
 
 
 @pytest.mark.usefixtures("bash_under_sandbox")
