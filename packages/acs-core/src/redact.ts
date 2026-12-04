@@ -77,10 +77,11 @@
  * pair or a tuple) is read to its closing quote on its line, whitespace and
  * all (`"passphrase": "correct horse battery staple"`, a `Cookie` header's
  * later cookies), and an unquoted one (or one whose quote does not close on
- * its line) to a blank or a quote (or `,` or `;` in a pair or tuple, and
- * `&`, `,` or `;` in an assignment, unless the value starts with one: then
- * to a blank or a quote, as the refusal rule reads it, so
- * `DB_PASSWORD=&<secret>` is replaced).
+ * its line) to a blank or a quote (or `,` or `;` in a pair or tuple; in an
+ * assignment, `&`, `,` and `;` within it too, as the refusal rule reads it,
+ * but for one that ends it, unless that closes an HTML character reference:
+ * `DB_PASSWORD=k9#L&2p;x7R` keeps `DB_PASSWORD=[REDACTED]`, and
+ * `?token=<secret>&page=2` keeps `?token=[REDACTED]`).
  * Not read: a password given to a short option with no name attached
  * (`mysql -p<secret>`), npm's `_auth=` and a Docker configuration's `auth`
  * member, a name ending in `_pass`, other vendors' token formats, and a
