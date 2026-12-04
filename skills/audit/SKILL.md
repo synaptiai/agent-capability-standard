@@ -837,13 +837,20 @@ hooks:
             SECRET_COOKIE_OPTQ="(^|[^A-Za-z0-9_-])(-b([[:space:]]+|=|($SECRET_Q)?[[:space:]]*,[[:space:]]*)?|--cookie([[:space:]]+|=|($SECRET_Q)?[[:space:]]*,[[:space:]]*))$SECRET_Q"
             # A quoted value with no whitespace, 8 or more characters, assigned or given to a credential option
             SECRET_QUOTED="$SECRET_KEY($SECRET_Q)?[[:space:]]*[:=][[:space:]]*$SECRET_Q[^[:space:]\"']{8,}[\"']|$SECRET_OPT([[:space:]]+|($SECRET_Q)?[[:space:]]*,[[:space:]]*)$SECRET_Q[^-[:space:]\"'][^[:space:]\"']{7,}[\"']"
-            # The rules are ASCII, read byte by byte (LC_ALL=C, in a subshell): a multibyte locale sends some of them to a matcher whose time grows with the square of the text
+            # The rules are ASCII, read byte by byte (LC_ALL=C, in a subshell): a multibyte locale sends some of them to a matcher whose time grows with the square of the text.
+            # A text holding a byte past ASCII is read with each UTF-8 continuation byte deleted (secret_decoded), so a character is one byte
+            # and a value's length is counted in characters, as the SDK's and the TypeScript rules count it
+            SECRET_HIGH="$(printf '[\200-\377]')"
             # secret_held TEXT: status 0 when TEXT holds, as written, the value of AUDIT_HMAC_KEY (the key the plugin's audit log is
             # signed with) or of SECRET_HELD (a value the calling hook holds itself), 4 characters or more: a host recognises the
             # credentials it holds itself (STANDARD 1.2.0 §6.7)
             secret_held() (
+              LC_ALL=C
+              export LC_ALL
               for SECRET_VALUE in "${AUDIT_HMAC_KEY:-}" "${SECRET_HELD:-}"; do
-                [ "${#SECRET_VALUE}" -ge 4 ] || continue
+                SECRET_CHARS="$SECRET_VALUE"
+                case "$SECRET_VALUE" in *$SECRET_HIGH*) SECRET_CHARS="$(printf '%s.' "$SECRET_VALUE" | tr -d '\200-\277')" && SECRET_CHARS="${SECRET_CHARS%.}" ;; esac
+                [ "${#SECRET_CHARS}" -ge 4 ] || continue
                 case "$1" in *"$SECRET_VALUE"*) return 0 ;; esac
               done
               return 1
@@ -851,18 +858,19 @@ hooks:
             # secret_decoded TEXT: TEXT with the JSON escapes some encoders write for characters the rules read decoded, \u0022 and
             # \u0027 as an escaped quote (\" and \'), \u0026, \u002b, \u003c, \u003d and \u003e (Go's, Gson's and .NET's HTML-safe
             # escapes, in either case) as the character, \/ (PHP's) as /, and an escaped line break or tab (\n, \r, \t) as a blank,
-            # as a line break is read; the SDK's and the TypeScript rules decode the same
+            # as a line break is read; the SDK's and the TypeScript rules decode the same; and each UTF-8 continuation byte deleted, so
+            # a character past ASCII is one byte (its first)
             secret_decoded() (
               LC_ALL=C
               export LC_ALL
               printf '%s' "$1" | sed -e 's/\\u0022/\\"/g' -e "s/\\\\u0027/\\\\'/g" -e 's/\\u0026/\&/g' -e 's/\\u002[bB]/+/g' \
-                -e 's/\\u003[cC]/</g' -e 's/\\u003[dD]/=/g' -e 's/\\u003[eE]/>/g' -e 's#\\/#/#g' -e 's/\\[nrt]/ /g'
+                -e 's/\\u003[cC]/</g' -e 's/\\u003[dD]/=/g' -e 's/\\u003[eE]/>/g' -e 's#\\/#/#g' -e 's/\\[nrt]/ /g' | tr -d '\200-\277'
             )
             secret_values() (
               LC_ALL=C
               export LC_ALL
               case "$1" in
-                *'\u00'* | *'\/'* | *'\n'* | *'\r'* | *'\t'*)
+                *'\u00'* | *'\/'* | *'\n'* | *'\r'* | *'\t'* | *$SECRET_HIGH*)
                   SECRET_TEXT="$(secret_decoded "$1")" || { echo '(unread)'; return 0; }
                   set -- "$SECRET_TEXT"
                   ;;
@@ -917,7 +925,7 @@ hooks:
               secret_held "$1" && return 0
               SECRET_TEXT="$1"
               case "$1" in
-                *'\u00'* | *'\/'* | *'\n'* | *'\r'* | *'\t'*) SECRET_TEXT="$(secret_decoded "$1")" || return 0 ;;
+                *'\u00'* | *'\/'* | *'\n'* | *'\r'* | *'\t'* | *$SECRET_HIGH*) SECRET_TEXT="$(secret_decoded "$1")" || return 0 ;;
               esac
               printf '%s' "$SECRET_TEXT" | grep -Eq -- "$SECRET_ERE" && return 0
               printf '%s' "$SECRET_TEXT" | grep -Eiq -- "$SECRET_SIGNED" && return 0

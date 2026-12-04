@@ -436,7 +436,12 @@ The reference implementations enforce this by code:
   (`LC_ALL=C`, set inside its functions): in a multibyte locale, which the
   skills' hooks run in, GNU grep reads a pattern whose class follows a
   repeated one with a matcher whose time grows with the square of the
-  line. A check that still outlived
+  line. So that its lengths still count characters, it reads a text that
+  holds a byte past ASCII with each UTF-8 continuation byte deleted: the
+  thresholds (8 and 12 characters of a value, 256 of a user option's
+  name, 64 of a cookie's name, 4 of a value the plugin holds) count code
+  points in all three implementations, the TypeScript rules counting a
+  surrogate pair as one. A check that still outlived
   its hook's time limit would block the call: the plugin's hooks and the
   adapter's PreToolUse matcher set it to block (`onFailure`,
   `on_failure`).

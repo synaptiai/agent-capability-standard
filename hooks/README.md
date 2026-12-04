@@ -2065,7 +2065,11 @@ escapes other encoders write for the characters its rules read decoded
 `\u002b`, `\u003c`, `\u003d` and `\u003e` as the character, PHP's `\/` as
 `/`, and an escaped line break or tab, `\n`, `\r` and `\t`, as a blank, so
 `sk-`, `-u` or `--password` after one is read as after a blank), as the
-SDK's and the TypeScript refusal rules do. It reads `sk-` after the percent
+SDK's and the TypeScript refusal rules do, and with each UTF-8 continuation
+byte deleted, so a character past ASCII is one byte and a length (the 8 or
+12 characters of a value, the 256 of a user option's name) counts
+characters, as those rules count code points; `secret_held` counts a held
+value's 4 characters the same way. It reads `sk-` after the percent
 or JSON escape of a character that is not an ASCII letter or digit (`%3A`,
 `\u0020`) as after the character, a `Bearer` token after a percent-encoded
 blank (`%20`), and a signed URL's signature after `&` as HTML writes it

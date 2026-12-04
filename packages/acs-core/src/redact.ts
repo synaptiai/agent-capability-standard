@@ -397,7 +397,7 @@ const CREDENTIAL_LONG = `--(?:[A-Za-z0-9]+[_-])*(?:${NAMES})`;
  */
 const USER_OPTION =
   `${after('A-Za-z0-9_-')}(?:${USER_SHORT}${OPTION_SEPARATOR}?|${USER_LONG}${OPTION_SEPARATOR})` +
-  `[^${NOT_WS}:"'\\\\]{0,256}:`;
+  `${char(`${NOT_WS}:"'\\\\`)}{0,256}:`;
 /** ... and the same option up to the quote its value opens with. */
 const USER_OPTION_QUOTE_SEPARATOR = `(?:${GAP}+|${EQUALS}|(?:${QUOTE})?${GAP}*,${GAP}*)`;
 const USER_OPTION_NAME =
@@ -540,9 +540,9 @@ export const DEFAULT_PATTERNS: readonly RegExp[] = [
   // curl's cookie option given a cookie string (`-b 'sid=...'`, `--cookie
   // sid=...`, not a cookie file's name: a name and `=` within its first 64
   // characters), quoted ...
-  ...quotedForms(COOKIE_OPTION_NAME, `(?=[^\\n\\r"'\\\\=]{0,64}${EQUALS})`, 'dg'),
+  ...quotedForms(COOKIE_OPTION_NAME, `(?=${char(`\\n\\r"'\\\\=`)}{0,64}${EQUALS})`, 'dg'),
   // ... or not.
-  new RegExp(`${COOKIE_OPTION}(?=[^${NOT_WS}"'\\\\=]{0,64}${EQUALS})(?<secret>${valueChar()}{4,})`, 'dg'),
+  new RegExp(`${COOKIE_OPTION}(?=${char(`${NOT_WS}"'\\\\=`)}{0,64}${EQUALS})(?<secret>${valueChar()}{4,})`, 'dg'),
   // Bearer tokens.
   new RegExp(`${after('A-Za-z0-9')}bearer${BEARER_GAP}+(?<secret>[A-Za-z0-9._~+/=-]{8,})`, 'dgi'),
   // The password of a URL's userinfo, the user's name empty or not
@@ -1039,20 +1039,20 @@ const CREDENTIAL_SHAPES: readonly RegExp[] = [
 // A quoted value with no whitespace, 8 or more characters (its quotes
 // escaped or not), after an assignment or a credential option.
 const QUOTED_CREDENTIAL = new RegExp(
-  `${ASSIGN}${QUOTE}[^${NOT_WS}"']{8,}["']` +
-    `|${CREDENTIAL_OPTION_NAME}${CREDENTIAL_OPTION_SEPARATOR}${QUOTE}[^${NOT_WS}"'-][^${NOT_WS}"']{7,}["']`,
+  `${ASSIGN}${QUOTE}${char(`${NOT_WS}"'`)}{8,}["']` +
+    `|${CREDENTIAL_OPTION_NAME}${CREDENTIAL_OPTION_SEPARATOR}${QUOTE}${char(`-${NOT_WS}"'`)}${char(`${NOT_WS}"'`)}{7,}["']`,
   'i',
 );
 // An unquoted value of 12 or more characters with letters and digits, after
 // an assignment or a credential option (not another option).
-const UNQUOTED_VALUE = new RegExp(`${ASSIGN}(?<value>[^${NOT_WS}"']{12,})`, 'gi');
+const UNQUOTED_VALUE = new RegExp(`${ASSIGN}(?<value>${char(`${NOT_WS}"'`)}{12,})`, 'gi');
 const OPTION_VALUE = new RegExp(
-  `${CREDENTIAL_OPTION_NAME}${GAP}+(?<value>[^${NOT_WS}"'-][^${NOT_WS}"']{11,})`,
+  `${CREDENTIAL_OPTION_NAME}${GAP}+(?<value>${char(`-${NOT_WS}"'`)}${char(`${NOT_WS}"'`)}{11,})`,
   'gi',
 );
 // A command's user option's password (`curl -u user:<value>`): 8 or more
 // characters with letters and digits.
-const USER_OPTION_VALUE = new RegExp(`${USER_OPTION}(?<value>[^${NOT_WS}"'\\\\]{8,})`, 'g');
+const USER_OPTION_VALUE = new RegExp(`${USER_OPTION}(?<value>${char(`${NOT_WS}"'\\\\`)}{8,})`, 'g');
 // The password of a URL's userinfo (`scheme://user:<value>@`, the user's
 // name empty or not), unless it is a placeholder (`password`, `<password>`,
 // `${DB_PASSWORD}`, `****`).
@@ -1094,7 +1094,7 @@ const TUPLE_SCHEME_VALUE_TEXT = new RegExp(
 );
 
 // A .netrc entry's password: 8 or more characters with letters and digits.
-const NETRC_VALUE = new RegExp(`${NETRC}(?<value>[^${NOT_WS}"']{8,})`, 'g');
+const NETRC_VALUE = new RegExp(`${NETRC}(?<value>${char(`${NOT_WS}"'`)}{8,})`, 'g');
 // A Cookie or Set-Cookie header's value, to the end of its line or its
 // closing quote (a control character, a quote or a backslash ends it) ...
 const COOKIE_VALUE = new RegExp(

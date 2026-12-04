@@ -374,6 +374,38 @@ class TestFrontmatterHooks:
 
     @pytest.mark.parametrize("shell", SHELLS)
     @pytest.mark.parametrize(
+        ("held", "expected"),
+        [
+            ("abc", "no"),
+            ("abcd", "yes"),
+            # Two characters past ASCII are four bytes (security round 11).
+            ("\u00e9\u00e9", "no"),
+            ("\U0001f600\u00e9", "no"),
+            ("\u00e9\u00e9\u00e9\u00e9", "yes"),
+        ],
+    )
+    def test_a_held_value_counts_characters(
+        self, shell: str, held: str, expected: str
+    ) -> None:
+        """A value the hook holds itself is recognised when it has 4
+        characters or more, counted as the SDK counts a registered value's
+        length (code points), not in bytes."""
+        script = SECRET_SCAN.read_text(encoding="utf-8") + (
+            '\nif secret_held "$1"; then echo yes; else echo no; fi\n'
+        )
+        result = subprocess.run(
+            [shell, "-c", script, "scan", f"note {held} end"],
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+            env={**os.environ, "AUDIT_HMAC_KEY": held, "LC_ALL": "C.UTF-8"},
+        )
+        assert result.returncode == 0, result.stderr
+        assert result.stdout.strip() == expected
+
+    @pytest.mark.parametrize("shell", SHELLS)
+    @pytest.mark.parametrize(
         "text",
         [
             "authorization: " + "a" * 400_000,
@@ -396,6 +428,10 @@ class TestFrontmatterHooks:
             "?Signature=a%26" * 27_000,
             "%3FX-Goog-Signature%3D" * 18_000,
             "\\u0026sig\\u003da" * 24_000,
+            # Characters past ASCII, read as one byte each (security round
+            # 11): a value's run, and a user option's name.
+            "password=\u00e9" * 40_000,
+            "-u " + "\U0001f600" * 100_000 + ":",
         ],
         ids=[
             "scheme_run",
@@ -414,6 +450,8 @@ class TestFrontmatterHooks:
             "signature_stops_at_ampersand",
             "signature_percent_encoded",
             "signature_json_escaped",
+            "multibyte_value",
+            "multibyte_user_name",
         ],
     )
     def test_secret_scan_reads_in_linear_time_in_a_multibyte_locale(
