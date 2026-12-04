@@ -3,9 +3,13 @@
 import type { ThreadState } from '@standardagents/spec';
 import { afterEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
+import type { ProfileFlags, ProfilePolicy } from '@synaptiai/acs-core/wasm';
 import { decideApproval, readApproval, requestApproval } from '../src/acs/approval.js';
 import { groundedTool } from '../src/acs/grounded.js';
-import { resetLayer } from '../src/acs/layer.js';
+import { configureLayer, resetLayer } from '../src/acs/layer.js';
+import { lintAgentBindings } from '../src/acs/lint.js';
+import { effectiveFlags, type CapabilityId } from '../src/acs/ontology.js';
+import { bindingProfiles } from '../src/acs/profiles.js';
 import { actionRecord, readTrace } from '../src/acs/records.js';
 import { memoryThread, user } from './memory_thread.js';
 
@@ -248,5 +252,55 @@ describe('a nested call starts only while the composite that covers it runs (#4)
     const entry = (await readTrace(t.state)).find((e) => e.action === 'write')!;
     expect(entry.status).toBe('executed');
     expect(entry.covered_by).toBeDefined();
+  });
+});
+
+describe('the lint reports F506 for a stop tool the layer\'s later profiles refuse (#7)', () => {
+  // A grounded tool defined before configureLayer changes the layer's
+  // profiles refuses every call (R407). The lint read the flags it computed
+  // when it was defined, and reported nothing for a stop tool tied to it.
+  const profiles = (flags: (c: CapabilityId) => Partial<ProfileFlags>) =>
+    bindingProfiles(
+      {
+        checkProfiles: () => ({ diagnostics: [], suggestions: [] }),
+        profileFlags: (_p: unknown[], c: CapabilityId): ProfileFlags =>
+          ({ ...effectiveFlags(c).flags, person: false, ...flags(c) }) as ProfileFlags,
+        profilePolicy: (): ProfilePolicy => ({ minimum_confidence: null, grounding: [], destinations: [], trust_weights: {} }),
+      } as never,
+      [{ domain: 'core' }] as never,
+    );
+  const agent = { name: 'a', sideA: { prompt: 'p', stopTool: 'finish' }, sideB: { human: true } } as never;
+  const finish = () =>
+    groundedTool({
+      name: 'finish',
+      capability: 'retrieve',
+      description: 'finish',
+      args: z.object({}).passthrough(),
+      execute: async () => ({ data: 1, evidence_anchors: [] }) as never,
+    });
+  const refused = async (tool: ReturnType<typeof finish>) =>
+    ((await tool.execute(memoryThread().state, {})) as { error_code?: string }).error_code;
+
+  it('profiles that raise approval, configured after the tool was defined', async () => {
+    const tool = finish();
+    configureLayer({ profiles: profiles(() => ({ requires_approval: true, person: true })) });
+    expect(lintAgentBindings(agent, { finish: tool }).map((d) => d.code)).toEqual(['F506']);
+    expect(await refused(tool)).toBe('R407');
+  });
+
+  it('profiles removed after the tool was defined', async () => {
+    configureLayer({ profiles: profiles(() => ({})) });
+    const tool = finish();
+    configureLayer({});
+    expect(lintAgentBindings(agent, { finish: tool }).map((d) => d.code)).toEqual(['F506']);
+    expect(await refused(tool)).toBe('R407');
+  });
+
+  it('the controls: the tool defined after configureLayer', async () => {
+    configureLayer({ profiles: profiles(() => ({ requires_approval: true, person: true })) });
+    expect(lintAgentBindings(agent, { finish: finish() }).map((d) => d.code)).toEqual(['F506']);
+    resetLayer();
+    configureLayer({ profiles: profiles(() => ({})) });
+    expect(lintAgentBindings(agent, { finish: finish() })).toEqual([]);
   });
 });

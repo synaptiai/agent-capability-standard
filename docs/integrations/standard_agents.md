@@ -959,7 +959,7 @@ offers:
 | W617 UNBOUND_TOOL (warning) | A tool has no `ai.synapti/acs` annotation. Its calls are the strictest case |
 | V111 TOOL_NAME_MISMATCH (error) | A tool states another name than the one the prompt offers it under. An approver would be shown, and the trace would record, another tool's name |
 | V102 MISSING_PREREQUISITE (error) | A tool's capability requires one that no offered tool performs, a checkpoint included (one the applied profiles require too), so the model could never get the call accepted. A host that takes checkpoints itself (`hostTakesCheckpoints`) counts as performing `checkpoint`. The binding applies no classifier, so an offered tool whose binding names a `classifier` performs only its own capability, its worst case, as a shell-like tool with no declared operating-system boundary does (§5.18.2, §5.18.3); `checkBindings` takes such tools as `shellTools` |
-| F506 GATED_CONTROL_ACTION (error) | Reported by `lintAgentBindings`: a stop or session action is tied to a tool that is unbound, has a prerequisite, or needs a checkpoint or an approval, those the applied profiles require included |
+| F506 GATED_CONTROL_ACTION (error) | Reported by `lintAgentBindings`: a stop or session action is tied to a tool that is unbound, has a prerequisite, or needs a checkpoint or an approval, those the applied profiles require included, or to a grounded tool defined before `configureLayer` changed the layer's profiles, which refuses every call (R407) |
 
 A tool defined with `groundedTool` is checked with the flags it computed,
 those its domain profiles and the layer's raise included (§5.21.3), which

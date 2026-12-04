@@ -413,6 +413,12 @@ const EFFECTIVE = new WeakMap<object, SafetyFlags>();
  */
 const BY_EXECUTE = new WeakMap<object, object>();
 
+/**
+ * The layer's domain profiles each grounded tool defined here was defined
+ * under (`layerProfiles()` then), which its flags were computed with.
+ */
+const DEFINED_UNDER = new WeakMap<object, unknown>();
+
 /** The definition `tool` is, or is a copy of by its `execute` wrapper; undefined for any other tool. */
 function definitionOf(tool: object): object | undefined {
   if (EFFECTIVE.has(tool)) return tool;
@@ -432,6 +438,17 @@ function definitionOf(tool: object): object | undefined {
 export function computedFlags(tool: object): SafetyFlags | undefined {
   const definition = definitionOf(tool);
   return definition === undefined ? undefined : EFFECTIVE.get(definition);
+}
+
+/**
+ * Whether `tool`, a grounded tool defined here (or a copy that keeps its
+ * `execute`), was defined under other domain profiles of the layer than
+ * those in force now (`configureLayer` changed them since): it refuses
+ * every call (R407, §5.21.1), whatever flags it computed.
+ */
+export function refusedForLayerProfiles(tool: object): boolean {
+  const definition = definitionOf(tool);
+  return definition !== undefined && DEFINED_UNDER.has(definition) && DEFINED_UNDER.get(definition) !== layerProfiles();
 }
 
 /**
@@ -2469,6 +2486,7 @@ export function groundedTool<C extends CapabilityId, Args extends ToolArgs>(
   STATED_NAMES.set(definition, name);
   EFFECTIVE.set(definition, flags);
   BY_EXECUTE.set(definition.execute, definition);
+  DEFINED_UNDER.set(definition, fromLayer);
   POLICY.set(definition, policy);
   PERFORMS.set(definition, [...capabilities.map((capability) => ({ capability, risk })), ...nested]);
   if (person) PERSON.add(definition);
