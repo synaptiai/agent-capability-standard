@@ -2372,6 +2372,20 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   covers the tool's own grounding policies and the destination policies in
   force at the call, so records of calls decided under other policies
   carry another digest.
+- Binding (Fixed, security round 11): a nested call of a grounded tool,
+  and a queued call, get a copy of their arguments as JSON (members in
+  sorted order), the one the layer checked and recorded; a change the
+  called tool makes does not reach the composite's object, and
+  `queueTool` throws R407 for arguments with no canonical JSON. The state
+  a composite's code gets has `Object.prototype` as its prototype
+  (`instanceof` the runtime's class is false), and setting, deleting or
+  defining `invokeTool` or `queueTool` on it, `Object.defineProperty` and
+  `Object.freeze` throw; a tool's `secrets` and `seen` functions get a
+  state with no `invokeTool` or `queueTool`. `bindingProfiles(...)
+  .documents` is a deep-frozen copy taken at the check (a member JSON
+  drops is gone), and its `policy` and flags are frozen.
+  `lintAgentBindings` and `lintPromptTools` report F506 and V102 for a
+  copy of a grounded tool whose profiles raise them.
 
 **Interoperability data.**
 
@@ -3603,6 +3617,17 @@ that works with v2.0.0, each linked to its entry under Upgrading.
     and `rm`, from the `PATH` it was given, and the skills' command hooks
     `jq` and `git`: a program the repository ships on a relative or
     project `PATH` entry ran as the hook, outside the sandbox.
+  - In the binding, a nested call of a grounded tool, and a queued call,
+    ran with the composite's own arguments object, so a change after the
+    checks sent to a refused host while the trace named the checked digest.
+  - The binding's nesting state gave the runtime's own `invokeTool` and
+    `queueTool` through a property descriptor, the prototype, `valueOf()`
+    or `__proto__`; a tool's `secrets` and `seen` functions got the
+    runtime's state.
+  - `bindingProfiles` read a checked profile's nested objects again later,
+    so a caller's change reached uncached flags and `config_sha256`.
+  - The binding's lint missed F506 and V102 for a copy of a grounded tool
+    whose flags a domain profile raises.
   - The records guard compared resolved paths in ASCII letters only, so a
     link to the marker or the checkpoint key spelled with a letter the file
     system folds (the Kelvin sign, a long s) was not refused.
