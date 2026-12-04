@@ -387,11 +387,12 @@ class TestFrontmatterHooks:
     def test_a_held_value_counts_characters(
         self, shell: str, held: str, expected: str
     ) -> None:
-        """A value the hook holds itself is recognised when it has 4
-        characters or more, counted as the SDK counts a registered value's
-        length (code points), not in bytes."""
+        """A value the hook holds itself (secret_held, which secret_in reads
+        under LC_ALL=C) is recognised when it has 4 characters or more,
+        counted as the SDK counts a registered value's length (code points),
+        not in bytes."""
         script = SECRET_SCAN.read_text(encoding="utf-8") + (
-            '\nif secret_held "$1"; then echo yes; else echo no; fi\n'
+            '\nif secret_in "$1"; then echo yes; else echo no; fi\n'
         )
         result = subprocess.run(
             [shell, "-c", script, "scan", f"note {held} end"],
