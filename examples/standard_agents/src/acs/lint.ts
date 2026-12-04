@@ -114,7 +114,8 @@ function capabilityOf(tools: Tools, name: string): CapabilityId | undefined {
  *
  * A tool defined here is checked with the flags it computed, those its
  * domain profiles and the layer's raise included (§5.21.3), which its
- * record does not state: they are what its calls are checked with.
+ * record does not state: they are what its calls are checked with. So is a
+ * copy that keeps its `execute` wrapper (`computedFlags`).
  */
 export function lintPromptTools(
   prompt: string,

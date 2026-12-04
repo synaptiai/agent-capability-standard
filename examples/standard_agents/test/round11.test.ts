@@ -8,6 +8,7 @@ import type { ProfileFlags, ProfilePolicy } from '@synaptiai/acs-core/wasm';
 import { decideApproval, requestApproval } from '../src/acs/approval.js';
 import { groundedTool } from '../src/acs/grounded.js';
 import { configureLayer, registerTools, resetLayer } from '../src/acs/layer.js';
+import { lintAgentBindings, lintPromptTools } from '../src/acs/lint.js';
 import { effectiveFlags, type CapabilityId } from '../src/acs/ontology.js';
 import { bindingProfiles, type BindingProfiles } from '../src/acs/profiles.js';
 import { readTrace } from '../src/acs/records.js';
@@ -449,5 +450,69 @@ describe('a checked profile is the one applied, whatever the caller changes late
     expect(profiles.flags('retrieve').requires_approval).toBe(false);
     const other = await digestOfCall(bindingProfiles(core(), [{ domain: 'd', block: ['delete'] }]));
     expect(await digestOfCall(profiles)).not.toBe(other);
+  });
+});
+
+describe('the lint checks a copy of a grounded tool as its calls are checked', () => {
+  // computedFlags was keyed by the definition object, so a copy
+  // ({ ...tool }, Object.assign) lost the flags the profiles raise: no F506
+  // and no V102, though the copy runs the same wrapper, which refuses its
+  // calls (F502, F501).
+  const stub = (raise: (c: CapabilityId) => Partial<ProfileFlags>) =>
+    bindingProfiles(
+      {
+        checkProfiles: () => ({ diagnostics: [], suggestions: [] }),
+        profileFlags: (_p: Json[], c: CapabilityId): ProfileFlags => ({ ...effectiveFlags(c).flags, person: false, ...raise(c) }),
+        profilePolicy: (): ProfilePolicy => ({ minimum_confidence: null, grounding: [], destinations: [], trust_weights: {} }),
+      },
+      [{ domain: 'core' }],
+    );
+  const agent = { name: 'finisher', sideA: { prompt: 'p', stopTool: 'finish' }, sideB: { human: true } } as const;
+  const finishTool = (profiles?: BindingProfiles) =>
+    groundedTool({
+      name: 'finish',
+      capability: 'retrieve',
+      description: 'finish',
+      args: passthrough,
+      ...(profiles !== undefined ? { profiles } : {}),
+      execute: async () => ({ data: 1, evidence_anchors: [] }) as never,
+    });
+  type Tool = ReturnType<typeof finishTool>;
+  const copies: Record<string, (t: Tool) => Tool> = {
+    spread: (t) => ({ ...t, description: 'Finish the task' }),
+    assign: (t) => Object.assign({}, t),
+  };
+  const codes = (d: { code: string }[]) => d.map((x) => x.code);
+
+  it.each(Object.keys(copies))("%s: an approval the layer's profiles raise (F506)", async (how) => {
+    configureLayer({ profiles: stub(() => ({ requires_approval: true, person: true })) });
+    const finish = finishTool();
+    const copy = copies[how]!(finish);
+    expect(codes(lintAgentBindings(agent, { finish: copy }))).toEqual(['F506']);
+    expect((await copy.execute(memoryThread().state, {})).error_code).toBe('F502');
+  });
+
+  it.each(Object.keys(copies))("%s: a checkpoint the tool's own profiles raise (F506, V102)", async (how) => {
+    const finish = finishTool(stub((c) => (c === 'checkpoint' ? {} : { requires_checkpoint: true })));
+    const copy = copies[how]!(finish);
+    expect(codes(lintAgentBindings(agent, { finish: copy }))).toEqual(['F506']);
+    expect(codes(lintPromptTools('p', { finish: copy }))).toEqual(['V102']);
+    expect((await copy.execute(memoryThread().state, {})).error_code).toBe('F501');
+  });
+
+  it('control: the definition itself', () => {
+    configureLayer({ profiles: stub(() => ({ requires_approval: true, person: true })) });
+    expect(codes(lintAgentBindings(agent, { finish: finishTool() }))).toEqual(['F506']);
+  });
+
+  it('control: no profile raises anything, so a copy is not reported', () => {
+    expect(codes(lintAgentBindings(agent, { finish: { ...finishTool() } }))).toEqual([]);
+  });
+
+  it('a copy whose execute is another function is checked as a tool not defined here', () => {
+    configureLayer({ profiles: stub(() => ({ requires_approval: true, person: true })) });
+    const finish = finishTool();
+    const rewrapped = { ...finish, execute: (s: ThreadState, a: Record<string, unknown>) => finish.execute(s, a) };
+    expect(codes(lintAgentBindings(agent, { finish: rewrapped }))).toEqual([]);
   });
 });

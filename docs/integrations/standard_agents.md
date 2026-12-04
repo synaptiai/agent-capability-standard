@@ -949,7 +949,12 @@ offers:
 
 A tool defined with `groundedTool` is checked with the flags it computed,
 those its domain profiles and the layer's raise included (§5.21.3), which
-its record does not state; `checkBindings` takes them as `raised`.
+its record does not state; `checkBindings` takes them as `raised`. So is a
+copy of one (`{ ...tool }`, `Object.assign`) that keeps its `execute`, the
+wrapper that checks the copy's calls. A tool whose `execute` is another
+function, even one that calls the wrapper, is checked as a tool not defined
+here, with the flags its record states: the lint cannot tell what that
+function calls.
 
 `lintAgentBindings` checks an agent definition. `stopTool`, `sessionStop`,
 `sessionFail` and `sessionStatus` act when the named tool is called

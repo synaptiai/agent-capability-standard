@@ -403,14 +403,32 @@ const STATED_NAMES = new WeakMap<object, string>();
 const EFFECTIVE = new WeakMap<object, SafetyFlags>();
 
 /**
+ * The definition each `execute` wrapper defined here belongs to. A copy of
+ * a definition (`{ ...tool }`, `Object.assign`) keeps its wrapper, which
+ * checks the copy's calls as the definition's, so the lint reads the
+ * definition's flags and name for it too (security round 11).
+ */
+const BY_EXECUTE = new WeakMap<object, object>();
+
+/** The definition `tool` is, or is a copy of by its `execute` wrapper; undefined for any other tool. */
+function definitionOf(tool: object): object | undefined {
+  if (EFFECTIVE.has(tool)) return tool;
+  const execute = (tool as { execute?: unknown }).execute;
+  return typeof execute === 'function' ? BY_EXECUTE.get(execute) : undefined;
+}
+
+/**
  * The effective flags a tool defined with `groundedTool` or `controlTool`
  * computed for itself: its capabilities', the tools it invokes' and those
  * the applied domain profiles raise (§5.21.3), its own and the layer's,
  * which its record does not state. The lint checks with them (F506, V102),
- * as the tool's calls are checked. Undefined for any other tool.
+ * as the tool's calls are checked. A copy that keeps the definition's
+ * `execute` has the definition's; undefined for any other tool, one whose
+ * `execute` is another function (a wrapper of the wrapper included) too.
  */
 export function computedFlags(tool: object): SafetyFlags | undefined {
-  return EFFECTIVE.get(tool);
+  const definition = definitionOf(tool);
+  return definition === undefined ? undefined : EFFECTIVE.get(definition);
 }
 
 /**
@@ -466,7 +484,8 @@ function noteBound(name: string, as: CapabilityId | 'control'): void {
  * two.
  */
 export function statedName(tool: object): string | undefined {
-  return STATED_NAMES.get(tool);
+  const definition = definitionOf(tool);
+  return definition === undefined ? undefined : STATED_NAMES.get(definition);
 }
 
 /**
@@ -2412,6 +2431,7 @@ export function groundedTool<C extends CapabilityId, Args extends ToolArgs>(
   });
   STATED_NAMES.set(definition, name);
   EFFECTIVE.set(definition, flags);
+  BY_EXECUTE.set(definition.execute, definition);
   POLICY.set(definition, policy);
   PERFORMS.set(definition, [...capabilities.map((capability) => ({ capability, risk })), ...nested]);
   if (person) PERSON.add(definition);
@@ -2500,6 +2520,7 @@ export function controlTool<Args extends ToolArgs>(options: ControlToolOptions<A
   });
   STATED_NAMES.set(definition, name);
   EFFECTIVE.set(definition, { risk: 'low', mutation: false, requires_checkpoint: false, requires_approval: false });
+  BY_EXECUTE.set(definition.execute, definition);
   PERFORMS.set(definition, []);
   noteBound(name, 'control');
   return definition;
