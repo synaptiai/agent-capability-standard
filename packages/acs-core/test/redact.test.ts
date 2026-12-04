@@ -287,6 +287,14 @@ describe('reading a long text (security round 1, batch 5)', () => {
     ['Cookie: a', ' '],
     ["-b '", 'a=b '],
     ['password\\u0022: \\u0022', 'a '],
+    // An unquoted credential value read to a blank or a quote, `&`, `,` and
+    // `;` within it, a run of them read once (security round 11), and the
+    // HTML character reference that may end it.
+    ['password=', ',;'],
+    ['password=a', '&a'],
+    ['password=a', ',;a'],
+    ['token=a', '&amp;'],
+    ['token=a', '&quot'],
   ];
   it.each(unclosed)('reads 1 MB of %j then %j with no closing quote in linear time', (prefix, tail) => {
     const text = (prefix + tail.repeat(Math.ceil(1_000_000 / tail.length))).slice(0, 1_000_000);

@@ -254,6 +254,9 @@ const GAP = `(?:${WS}|\\\\+[nrt])`;
 /** ... and a blank before a `Bearer` token, also percent-encoded (`%20`, `%09`, `%0A`, `%0D`). */
 const BEARER_GAP = `(?:${GAP}|%(?:20|09|0[aAdD]))`;
 
+/** An HTML character reference (`&quot;`, `&#34;`, `&#x22;`), which ends with `;`. */
+const CHARACTER_REFERENCE = '&(?:[A-Za-z]{2,8}|#[0-9]{1,7}|#[xX][0-9A-Fa-f]{1,6});';
+
 /**
  * A run of blanks, read whole: a value after it starts after the run, so a
  * value that may hold blanks is not read again from each blank of the run.
@@ -551,8 +554,16 @@ export const DEFAULT_PATTERNS: readonly RegExp[] = [
   // read to its closing quote (`"passphrase": "correct horse ..."`) ...
   ...quotedForms(ASSIGN),
   // ... or an unquoted one (or one with no closing quote on its line) to a
-  // blank, a quote, `&`, `,` or `;`.
-  new RegExp(`${ASSIGN}(?:${QUOTE})?(?<secret>${valueChar('&,;')}{4,}|[&,;]${valueChar()}{3,})`, 'dgi'),
+  // blank or a quote, as the refusal rule reads it (UNQUOTED_VALUE), `&`,
+  // `,` and `;` within it too (`k9#Lm&2pQ;x7Rt`, `?token=<secret>&page=2`),
+  // of four or more characters; a `&`, `,` or `;` that ends it stays
+  // (`AccountKey=<secret>; ...`), unless it closes an HTML character
+  // reference (`&quot;`).
+  new RegExp(
+    `${ASSIGN}(?:${QUOTE})?` +
+      `(?<secret>${valueChar()}*${CHARACTER_REFERENCE}(?!${valueChar()})|${valueChar()}{3,}${valueChar('&,;')})`,
+    'dgi',
+  ),
   // A command's user option: the password (`curl -u user:<secret>`), read to
   // its closing quote when the option's value is quoted ...
   ...quotedForms(USER_OPTION_NAME, `[^${NOT_WS}:"'\\\\]*:`, 'dg'),

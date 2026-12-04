@@ -374,8 +374,11 @@ The reference implementations enforce this by code:
   (`kept_by_redaction`): a token glued to a letter or digit, or to the
   escape of one, and a private key's header line (its body is replaced).
   So redaction reads the forms the refusal rule decodes: an unquoted value
-  after a credential name that starts with `&`, `,` or `;` is read to a
-  blank or a quote (`DB_PASSWORD=&<secret>`, `password=&quot;<secret>&quot;`),
+  after a credential name is read to a blank or a quote, `&`, `,` and `;`
+  within it too (`DB_PASSWORD=&<secret>`, `DB_PASSWORD=k9#L&2p;x7R`,
+  `password=&quot;<secret>&quot;`; a `&`, `,` or `;` that ends it stays, and
+  a query string's parameters after a credential go with it:
+  `?token=<secret>&page=2` keeps `?token=[REDACTED]`),
   curl's cookie option whose `=` is `\u003d` (Gson) holds a cookie, a
   user option whose `=` is `\u003d` keeps `user:[REDACTED]`, and a
   credential on the line after an `Authorization` scheme that ends its line

@@ -60,9 +60,11 @@ and ``packages/acs-core/src/redact.ts`` holds the same ones) recognise:
   JSON string or a shell's double quotes); a quoted value is read to its
   closing quote on its line, whitespace and all (``"passphrase": "correct
   horse battery staple"``), and an unquoted one (or one whose quote does not
-  close on its line) to a blank, a quote, ``&``, ``,`` or ``;`` (one that
-  starts with ``&``, ``,`` or ``;`` to a blank or a quote, as the refusal
-  rule reads it: ``DB_PASSWORD=&<secret>``);
+  close on its line) to a blank or a quote, as the refusal rule reads
+  it, ``&``, ``,`` and ``;`` within it too (``DB_PASSWORD=k9#L&2p;x7R``;
+  ``?token=<secret>&page=2`` keeps ``?token=[REDACTED]``), but for a
+  ``&``, ``,`` or ``;`` that ends it, unless it closes an HTML character
+  reference (``password=&quot;<secret>&quot;``);
 - a command's user option (``curl -u user:<secret>``, ``-uuser:...``,
   ``--user``, ``-U``, ``--proxy-user``, its value after blanks, ``=`` or
   ``=`` as its JSON escape ``\\u003d``) and an option named for a
@@ -312,6 +314,9 @@ _GAP = rf"(?:{_WS}|\\+[nrt])"
 # ... and a blank before a `Bearer` token, also percent-encoded (`%20`,
 # `%09`, `%0A`, `%0D`), as a URL's query writes a header's value.
 _BEARER_GAP = rf"(?:{_GAP}|%(?:20|09|0[aAdD]))"
+# An HTML character reference (`&quot;`, `&#34;`, `&#x22;`), which ends
+# with `;`.
+_CHARACTER_REFERENCE = r"&(?:[A-Za-z]{2,8}|#[0-9]{1,7}|#[xX][0-9A-Fa-f]{1,6});"
 # A run of blanks, read whole: a value after it starts after the run, so a
 # value that may hold blanks is not read again from each blank of the run.
 _BLANKS = rf"{_GAP}*(?!{_GAP})"
@@ -616,10 +621,15 @@ DEFAULT_PATTERNS: tuple[re.Pattern[str], ...] = (
     # ...
     *_quoted_forms(_ASSIGN),
     # ... or an unquoted one (or one with no closing quote on its line) to a
-    # blank, a quote, `&`, `,` or `;`.
+    # blank or a quote, as the refusal rule reads it (_UNQUOTED_VALUE), `&`,
+    # `,` and `;` within it too (`k9#Lm&2pQ;x7Rt`, `?token=<secret>&page=2`),
+    # of 4 or more characters; a `&`, `,` or `;` that ends it stays
+    # (`AccountKey=<secret>; ...`), unless it closes an HTML character
+    # reference (`&quot;`).
     re.compile(
         rf"{_ASSIGN}(?:{_QUOTE})?"
-        rf"(?P<secret>{_value_char('&,;')}{{4,}}|[&,;]{_value_char()}{{3,}})",
+        rf"(?P<secret>{_value_char()}*{_CHARACTER_REFERENCE}(?!{_value_char()})"
+        rf"|{_value_char()}{{3,}}{_value_char('&,;')})",
         re.ASCII | re.IGNORECASE,
     ),
     # A command's user option: the password (`curl -u user:<secret>`), read
