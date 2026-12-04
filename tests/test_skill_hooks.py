@@ -4354,6 +4354,33 @@ class TestPathsReadExactly:
         here = {**bash_call(f"git stash apply {sha}"), "cwd": str(repo / "r")}
         assert run_command(hook, here, repo, shell, env).returncode == 0
 
+    @pytest.mark.parametrize("other", ["git_file", "core_worktree"])
+    def test_rollback_refuses_another_work_tree(
+        self, repo: Path, shell: str, tmp_path: Path, other: str
+    ) -> None:
+        """Security round 10: a work tree that shares the project's git
+        directory (a `.git` file naming it, or core.worktree) is another
+        tree; the restore there writes the project's saved changes onto it,
+        so it restores no checkpoint taken in this project."""
+        sha = checkpoint(repo, "ended")
+        hook = command_hook("rollback", "PreToolUse", "Bash")
+        env = {**ROLLBACK_ENV, "CLAUDE_PROJECT_DIR": str(repo)}
+        here = {**bash_call(f"git stash apply {sha}"), "cwd": str(repo)}
+        assert run_command(hook, here, repo, shell, env).returncode == 0  # control
+        if other == "git_file":
+            sub = repo / "sub"
+            sub.mkdir()
+            (sub / ".git").write_text(f"gitdir: {repo / '.git'}\n")
+            call = {**bash_call(f"git stash apply {sha}"), "cwd": str(sub)}
+        else:
+            elsewhere = tmp_path / "elsewhere"
+            elsewhere.mkdir()
+            git(repo, "config", "core.worktree", str(elsewhere))
+            call = here
+        result = run_command(hook, call, repo, shell, env)
+        assert result.returncode == 2, result.stderr
+        assert result.stderr.startswith("F503 ROLLBACK_FAILED: "), result.stderr
+
 
 # ---------------------------------------------------------------------------
 # Security round 5, batch 3, #3: a bracket expression bash reads otherwise

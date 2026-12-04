@@ -75,6 +75,7 @@ import {
 import {
   allowed,
   annotationRecord,
+  canonicalize,
   CapabilityOutputError,
   checkBindings,
   checkGrounding,
@@ -895,13 +896,15 @@ function nestingState(
   /**
    * The checks of a nested plain call's output (§5.18.10, §5.20, §5.21.3),
    * as `execute` makes them on a grounded tool's: the output contract
-   * (R402), then the composite's grounding policies that require the
-   * capability (F505), then its profiles' minimum confidence (F504). Null
-   * when the output passes, with the output.
+   * (R402), then the composite's grounding policies that require any
+   * capability the call performs, its additional ones too (F505, §5.21.3),
+   * then its profiles' minimum confidence (F504). Null when the output
+   * passes, with the output.
    */
   const checkOutput = (
     tool: string,
     capability: CapabilityId,
+    capabilities: readonly CapabilityId[],
     args: Record<string, unknown>,
     result: ToolResult,
   ):
@@ -925,7 +928,7 @@ function nestingState(
         ),
       };
     }
-    const policies = composite.grounding.filter((p) => p.require.includes(capability));
+    const policies = composite.grounding.filter((p) => capabilities.some((c) => p.require.includes(c)));
     if (policies.length > 0) {
       const bound = Object.keys(args).filter((k) => /^[A-Za-z_][A-Za-z0-9_-]*$/.test(k));
       for (const policy of policies) {
@@ -975,8 +978,21 @@ function nestingState(
    * the call with the call that covered it, before it runs and again with
    * its outcome (§5.18.8).
    */
-  const invokePlain = async (tool: string, bound: BoundTool, args: Record<string, unknown>): Promise<ToolResult> => {
+  const invokePlain = async (tool: string, bound: BoundTool, given: Record<string, unknown>): Promise<ToolResult> => {
     const capability = bound.control ? null : (bound.capabilities[0] ?? null);
+    // The arguments the layer checks, records and hands the runtime: one
+    // inert copy, the parse of their canonical JSON, taken before any
+    // check. The composite's code keeps its own object, so a change to it
+    // after the checks, or a getter that gives the checks one value and the
+    // runtime another, does not reach the call that runs (security round
+    // 10). Arguments with no canonical JSON stay as given; their digest
+    // fails below and the call is refused.
+    let args = given;
+    try {
+      args = JSON.parse(canonicalize(given)) as Record<string, unknown>;
+    } catch {
+      args = given;
+    }
     let args_digest: string | undefined;
     let unreadable: unknown;
     try {
@@ -1152,7 +1168,7 @@ function nestingState(
     let checked: ReturnType<typeof checkOutput> | undefined;
     if (result.status !== 'error' && capability !== null) {
       try {
-        checked = checkOutput(tool, capability, args, result);
+        checked = checkOutput(tool, capability, bound.capabilities, args, result);
       } catch (cause) {
         const message = cause instanceof Error ? cause.message : String(cause);
         await write(() =>
@@ -1484,7 +1500,11 @@ export function groundedTool<C extends CapabilityId, Args extends ToolArgs>(
     ...(options.grounding === undefined ? [] : groundingPolicies(options.grounding)),
     ...(fromProfiles.length > 0 ? groundingPolicies(fromProfiles) : []),
   ];
-  const policies = allPolicies.filter((p) => p.require.includes(capability));
+  // Each capability the tool performs, its additional ones too, is a C in
+  // turn (STANDARD 1.2.0 §5.21.3): a policy that requires any of them
+  // applies to its output.
+  const requires = (p: GroundingPolicy): boolean => capabilities.some((c) => p.require.includes(c));
+  const policies = allPolicies.filter(requires);
   // The tool's own secrets and the layer's (§6.7), read at each call. The
   // tool's join the layer's (registerSecrets), so that the entries other
   // tools and the audit hook write are redacted with them too: an array
@@ -1550,23 +1570,37 @@ export function groundedTool<C extends CapabilityId, Args extends ToolArgs>(
     ...flags,
   };
 
-  // What decides this tool's calls (§5.18.8): its binding record and the
-  // checkpoint maximum age, which the annotation does not state.
-  const configuration = {
-    annotation,
-    settings: {
-      checkpoint_max_age_ms: maxAge,
-      ...(options.profiles !== undefined ? { profiles: options.profiles.documents } : {}),
-      ...(fromLayer !== null && fromLayer !== options.profiles ? { layer_profiles: fromLayer.documents } : {}),
-    },
+  // What decides this tool's calls (§5.18.8): its binding record, the
+  // checkpoint maximum age, which the annotation does not state, the
+  // profiles, the tool's own grounding policies and the layer's destination
+  // policies in force at the call. The digest is computed again when
+  // configureLayer puts other destination policies in force, so calls
+  // decided under other rules carry another digest (security round 10).
+  const settings = {
+    checkpoint_max_age_ms: maxAge,
+    ...(options.profiles !== undefined ? { profiles: options.profiles.documents } : {}),
+    ...(fromLayer !== null && fromLayer !== options.profiles ? { layer_profiles: fromLayer.documents } : {}),
+    ...(options.grounding !== undefined ? { grounding: groundingPolicies(options.grounding) } : {}),
   };
-  let layer: Promise<RecordedBy> | undefined;
-  const recordedBy = (): Promise<RecordedBy> =>
-    (layer ??= digestOf(configuration as unknown as Json).then((config_sha256) => ({
-      name: LAYER_NAME,
-      version: STANDARD_VERSION,
-      config_sha256,
-    })));
+  let layer: { destinations: readonly (readonly string[])[]; record: Promise<RecordedBy> } | undefined;
+  const recordedBy = (): Promise<RecordedBy> => {
+    const destinations = destinationPolicies();
+    if (layer === undefined || layer.destinations !== destinations) {
+      const configuration = {
+        annotation,
+        settings: { ...settings, ...(destinations.length > 0 ? { destinations } : {}) },
+      };
+      layer = {
+        destinations,
+        record: digestOf(configuration as unknown as Json).then((config_sha256) => ({
+          name: LAYER_NAME,
+          version: STANDARD_VERSION,
+          config_sha256,
+        })),
+      };
+    }
+    return layer.record;
+  };
 
   /**
    * The flags and person requirement the profiles of the composites
@@ -1629,8 +1663,9 @@ export function groundedTool<C extends CapabilityId, Args extends ToolArgs>(
     // (`pendingRules`): their profiles raise this call's flags and person
     // requirement for what it performs and what its own nested calls
     // perform (`raisedFor`), as they raised the composites' own (§5.21.3),
-    // whether or not the call takes a token.
-    const rules = pendingRules(state.threadId, name, definition);
+    // whether or not the call takes a token. Read again after the call's
+    // last await, below.
+    let rules = pendingRules(state.threadId, name, definition);
     // The composite whose state this call may have been made through: its
     // entries wait for a hook only while that composite's does (records.ts).
     let under = pendingUnder(state.threadId, flow, name, definition);
@@ -1639,18 +1674,31 @@ export function groundedTool<C extends CapabilityId, Args extends ToolArgs>(
     try {
       const recorded_by = await recordedBy();
       layerRecord = recorded_by;
-      const raised = raisedFor(rules.profiles);
-      const need = joinFlags(flags, raised.flags);
+      let raised = raisedFor(rules.profiles);
+      let need = joinFlags(flags, raised.flags);
       needPerson = person || raised.person;
       // §5.18.7: no decision can bind to arguments that are not I-JSON
       // (§5.14), so a call that needs approval with such arguments is
       // refused with F502, not left to fail as the layer's own error.
-      const argsProblem = need.requires_approval ? iJsonProblem(argsJson) : null;
+      let argsProblem = need.requires_approval ? iJsonProblem(argsJson) : null;
       try {
         used.args_digest = await digestOf(argsJson);
       } catch (cause) {
         if (argsProblem === null) throw cause;
       }
+      // The rules again, now that the call awaits nothing more before it
+      // looks for a token (findToken, below, in the same synchronous run):
+      // a composite whose invocation of this tool became pending while the
+      // call awaited (a parallel call started in the same moment) has a
+      // token this call may take, and its destination policies, output
+      // rules and profiles reach this call as they reach its own nested
+      // call. Read only before the awaits, they were missed (security
+      // round 10).
+      rules = pendingRules(state.threadId, name, definition);
+      raised = raisedFor(rules.profiles);
+      need = joinFlags(flags, raised.flags);
+      needPerson = person || raised.person;
+      if (argsProblem === null && need.requires_approval) argsProblem = iJsonProblem(argsJson);
       const base = {
         ...identity,
         ...(needPerson ? { person_required: true as const } : {}),
@@ -2054,7 +2102,7 @@ export function groundedTool<C extends CapabilityId, Args extends ToolArgs>(
     // The output rules for this call: the tool's own, then those of the
     // composites enclosing it (§5.20, §5.21.3), in the order a nested plain
     // call's are checked (contract, grounding, minimum confidence).
-    const outputPolicies = [...policies, ...enclosingGrounding.filter((p) => p.require.includes(capability))];
+    const outputPolicies = [...policies, ...enclosingGrounding.filter(requires)];
     const outputMinimum = highest(minimumConfidence, enclosingMinimum);
 
     // Run with the nesting state, check the output contract (§5.18.9),

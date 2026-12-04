@@ -451,18 +451,20 @@ PERSIST_TOOLS=(TodoWrite TaskCreate TaskUpdate)
 # the match, or the value a rule reads out of it (a caller compares what two texts hold).
 # Each reads TEXT with the JSON escapes some encoders write decoded (secret_decoded), and secret_lines first looks for a
 # value the layer holds itself (secret_held).
-# The shapes of keys and tokens (the first two may hold whitespace)
-SECRET_SPACED='-----BEGIN [A-Z ]*PRIVATE KEY( BLOCK)?-----|[Bb]earer[[:space:]]+[A-Za-z0-9._~+/=-]{20,}'
+# The shapes of keys and tokens (the first two may hold whitespace; a blank before a Bearer token may be percent-encoded,
+# %20, %09, %0A or %0D, as a URL's query writes a header's value)
+SECRET_SPACED='-----BEGIN [A-Z ]*PRIVATE KEY( BLOCK)?-----|[Bb]earer([[:space:]]|%20|%09|%0[aAdD])+[A-Za-z0-9._~+/=-]{20,}'
 # sk- is read only where a token starts, not after an ASCII letter or digit, since its two letters end common words
-# (task-, risk-, disk-); the longer prefixes are read anywhere
-SECRET_ERE="$SECRET_SPACED"'|(AKIA|ASIA)[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{22,}|xox[abprs]-[A-Za-z0-9-]{10,}|(^|[^A-Za-z0-9])sk-[A-Za-z0-9_-]{20,}|eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}'
+# (task-, risk-, disk-): after another character, or after the percent escape (%22, %3A, %20) or the JSON escape
+# (\u0022, \b, \f) of one; the longer prefixes are read anywhere
+SECRET_ERE="$SECRET_SPACED"'|(AKIA|ASIA)[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{22,}|xox[abprs]-[A-Za-z0-9-]{10,}|(^|[^A-Za-z0-9]|(%|\\u00)([01][0-9A-Fa-f]|2[0-9A-Fa-f]|3[A-Fa-f]|40|5[B-Fb-f]|60|7[B-Fb-f])|\\[bf])sk-[A-Za-z0-9_-]{20,}|eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}'
 # ... and service tokens by their prefix (Stripe, Google, GitLab, npm, Vault, SendGrid) and a Slack webhook's path
 SECRET_ERE="$SECRET_ERE"'|[rs]k_(live|test)_[A-Za-z0-9]{16,}|AIza[0-9A-Za-z_-]{35}|glpat-[0-9A-Za-z_-]{20,}|npm_[A-Za-z0-9]{36}|hv[sbr]\.[A-Za-z0-9_-]{24,}|SG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}|hooks\.slack\.com/services/T[A-Za-z0-9]+/B[A-Za-z0-9]+/[A-Za-z0-9]{16,}'
 # A signed URL's signature, read in any letter case (grep -i): the value, 16 or more characters, of an X-Amz-Signature
 # (S3 SigV4), X-Goog-Signature (Cloud Storage), sig (Azure SAS) or Signature (S3 SigV2, CloudFront) query parameter, read
-# only after ? or & (as themselves, percent-encoded or as their JSON escapes), so prose such as signature= is not read; the
-# value stops at & and ? in any of those forms (%26, %3F)
-SECRET_SIGNED='([?&]|%3F|%26|\\u00(3F|26))(x-amz-signature|x-goog-signature|sig|signature)(=|%3D|\\u003D)([A-Za-z0-9._~+/=-]|\\/|%([014-9A-F][0-9A-F]|2[0-57-9A-F]|3[0-9A-E])){16,}'
+# only after ? or & (as themselves, percent-encoded, as their JSON escapes, or & as HTML writes it: &amp;, &#38;, &#x26;),
+# so prose such as signature= is not read; the value stops at & and ? in any of those forms (%26, %3F)
+SECRET_SIGNED='([?&]|%3F|%26|\\u00(3F|26)|&amp;|&#38;|&#x26;)(x-amz-signature|x-goog-signature|sig|signature)(=|%3D|\\u003D)([A-Za-z0-9._~+/=-]|\\/|%([014-9A-F][0-9A-F]|2[0-57-9A-F]|3[0-9A-E])){16,}'
 SECRET_KEY='(password|passwd|passphrase|pwd|secret|secret[_-]?key|token|api[_-]?key|access[_-]?key|client[_-]?secret|private[_-]?key|account[_-]?key|signing[_-]?key|encryption[_-]?key|hmac[_-]?key|master[_-]?key|credential)'
 # A quote, or an escaped one (\" in JSON text inside a JSON string)
 SECRET_Q="\\\\*[\"']"
@@ -2469,7 +2471,7 @@ commit_signature() {
 # One lookup, however many checkpoints were taken. A checkpoint can be
 # restored valid or not (§5.18.6).
 recorded_commit() {
-  local git_dir cwd entry sig have
+  local git_dir cwd entry sig have ran_in ours here
   git_dir_at "$project_dir" || return 1
   git_dir="$GIT_DIR_FOUND"
   git_dir_is_made "$git_dir" || return 1
@@ -2481,6 +2483,22 @@ recorded_commit() {
     git_dir_at "$cwd" || return 1
     [ "$GIT_DIR_FOUND" = "$git_dir" ] || return 1
   fi
+  # ... and into the project's work tree: a .git file naming the project's
+  # git directory, or core.worktree, gives another tree the same git
+  # directory, and a restore there writes the project's saved changes onto
+  # other state. The call's work tree is the project's, and the project lies
+  # in it. git's answers and the directory are read exactly: an x is printed
+  # after each, and the one line break git and pwd end with is taken off.
+  ran_in=$(hgit -C "${cwd:-$project_dir}" rev-parse --show-toplevel 2>/dev/null && printf x) || return 1
+  ours=$(hgit -C "$project_dir" rev-parse --show-toplevel 2>/dev/null && printf x) || return 1
+  [ "$ran_in" != x ] && [ "$ran_in" = "$ours" ] || return 1
+  here=$(cd -- "$project_dir" 2>/dev/null && pwd -P && printf x) || return 1
+  ours="${ours%x}"
+  ours="${ours%$'\n'}"
+  here="${here%x}"
+  here="${here%$'\n'}"
+  [ -n "$ours" ] || return 1
+  case "$here/" in "$ours"/*) ;; *) return 1 ;; esac
   entry="${git_dir}/acs/checkpoints/commits/$1"
   [ -f "$entry" ] && [ ! -L "$entry" ] || return 1
   sig=$(commit_signature "$git_dir" "$1") || return 1

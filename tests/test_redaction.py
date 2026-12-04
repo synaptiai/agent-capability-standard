@@ -828,6 +828,53 @@ def test_holds_credential_vector(vector: dict[str, Any]) -> None:
         assert redactor.holds_credential(wrapped) is expected
 
 
+# What redaction keeps of a value the refusal rule recognises: only the two
+# kinds a vector names in `kept_by_redaction` (both files' descriptions say
+# why): a token glued to a letter or digit, and a private key's header line.
+KEPT_BY_REDACTION = {"glued", "key_header"}
+
+
+def _without_markers(value: Any) -> Any:
+    """``value`` with each marker removed, so that what redaction kept, not
+    the marker in a quoted value's place, is what the refusal rule reads."""
+    if isinstance(value, str):
+        return value.replace(MARKER, "")
+    if isinstance(value, dict):
+        return {_without_markers(k): _without_markers(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_without_markers(v) for v in value]
+    return value
+
+
+_AGREEMENT = [
+    (name, v)
+    for name, doc in (("redact.json", DOC), ("credentials.json", CREDENTIALS))
+    for v in doc["vectors"]
+]
+
+
+@pytest.mark.parametrize(
+    ("name", "vector"), _AGREEMENT, ids=[f"{n}:{v['name']}" for n, v in _AGREEMENT]
+)
+def test_redaction_replaces_what_the_refusal_rule_recognises(
+    name: str, vector: dict[str, Any]
+) -> None:
+    """Redaction and refusal read one rule (STANDARD 1.2.0 §6.7): on every
+    vector of both files, a value the refusal rule recognises is one
+    redaction replaces, so the redacted value holds nothing the refusal rule
+    recognises, unless the vector names one of the two kinds redaction keeps
+    (``kept_by_redaction``)."""
+    redactor = Redactor(vector["secret_values"])
+    kept = vector.get("kept_by_redaction")
+    assert kept is None or kept in KEPT_BY_REDACTION
+    if not redactor.holds_credential(vector["input"]):
+        assert kept is None, "a vector the refusal rule passes names nothing kept"
+        return
+    redacted, _ = redactor.redact(vector["input"])
+    still = redactor.holds_credential(_without_markers(redacted))
+    assert still is (kept is not None), redacted
+
+
 # A list's flags (a command's arguments): the flags the option rules read in
 # a command's text, each a whole item, and items that are not one. The
 # value after each kind of flag holds a credential only read with the flag.
@@ -971,13 +1018,10 @@ def test_holds_credential_reads_a_value_json_cannot_write(data: dict[str, Any]) 
 # id with a letter or digit glued after it. No token starts, and no key id
 # ends, there for redaction, and the refusal rule reads these prefixes
 # anywhere. Each is pinned in both vector files: refused in
-# credentials.json, kept as written in redact.json.
-_REFUSAL_ONLY = {
-    v["input"]
-    for v in DOC["vectors"]
-    if v["name"].endswith(("_glued_after_a_letter", "_glued_before_a_letter"))
-    and v["expect"]["output"] == v["input"]
-} & set(BLOCKED)
+# credentials.json, kept as written in redact.json, and named there with
+# `kept_by_redaction: glued` (a token glued after the percent escape of a
+# letter or digit, `%41ghp_...`, among them).
+_REFUSAL_ONLY = {v["input"] for v in _TEXT if v.get("kept_by_redaction") == "glued"}
 
 
 def test_the_refusal_only_forms_are_the_glued_long_prefixes() -> None:
@@ -985,7 +1029,10 @@ def test_the_refusal_only_forms_are_the_glued_long_prefixes() -> None:
     none, since neither rule reads it glued after a letter. An AWS access
     key id has one more, for a letter glued after it."""
     names = {v["name"] for v in _TEXT if v["input"] in _REFUSAL_ONLY}
-    assert names == {"aws_key_id_glued_before_a_letter"} | {
+    assert names == {
+        "aws_key_id_glued_before_a_letter",
+        "token_after_percent_escape_of_a_letter_or_digit_kept",
+    } | {
         f"{family}_glued_after_a_letter"
         for family in (
             "aws_key_id",
@@ -1005,13 +1052,14 @@ def test_the_refusal_only_forms_are_the_glued_long_prefixes() -> None:
 
 def test_what_a_refusal_recognises_the_redactor_redacts() -> None:
     """Every credential the refusal rule recognises in text is a secret the
-    same layer redacts (§6.7), except a PEM key's opening line alone (the
-    redactor replaces a key's body, and the line has none) and the glued
-    forms of _REFUSAL_ONLY."""
-    for text in BLOCKED:
-        if text.startswith("-----BEGIN") or text in _REFUSAL_ONLY:
+    same layer redacts (§6.7), except the two kinds a vector names in
+    `kept_by_redaction`: a key's opening line alone (the redactor replaces
+    a key's body, and the line has none) and the glued forms of
+    _REFUSAL_ONLY."""
+    for vector in _TEXT:
+        if not vector["expect"]["holds"] or vector.get("kept_by_redaction"):
             continue
-        assert holds_secret(text), text
+        assert holds_secret(vector["input"]), vector["input"]
 
 
 def _adapter(tmp_path: Path, **more: Any) -> Any:

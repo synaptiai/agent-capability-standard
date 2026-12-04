@@ -27,7 +27,8 @@ and ``packages/acs-core/src/redact.ts`` holds the same ones) recognise:
   ``Bearer``, ``Basic``, ``Token``, ``Digest`` or ``Negotiate`` scheme, the
   credential; after any other first word (``ApiKey``, ``SSWS``, ``Bot``,
   ``Splunk``, a credential with no scheme), that word and the one after it
-  on its line; and a quoted value (``"Authorization": "..."``, ``-H
+  on its line (and, when that word ends its line, the credential on the
+  next); and a quoted value (``"Authorization": "..."``, ``-H
   "Authorization: ..."``) read to its closing quote, whitespace and all,
   after a scheme of the five;
 - ``Cookie`` and ``Set-Cookie`` header values, whole: a header line to the
@@ -35,10 +36,11 @@ and ``packages/acs-core/src/redact.ts`` holds the same ones) recognise:
   (``-H 'Cookie: ...'``) or a quoted member (``{"Cookie": "..."}``) to its
   closing quote, an unquoted member or one whose quote does not close on
   its line to a blank, ``,`` or ``;``; and curl's cookie option given a
-  cookie (``-b 'sid=...'``, ``--cookie sid=...``: a name and ``=`` within
-  its first 64 characters, so a cookie file's name and another program's
-  ``-b`` stay);
-- ``Bearer`` tokens (8 or more token characters);
+  cookie (``-b 'sid=...'``, ``--cookie sid=...``: a name and ``=``, or its
+  JSON escape ``\\u003d``, within its first 64 characters, so a cookie
+  file's name and another program's ``-b`` stay);
+- ``Bearer`` tokens (8 or more token characters), after a blank, an escaped
+  line break or tab, or a percent-encoded blank (``%20``);
 - the password of a URL's userinfo (``scheme://user:<secret>@``, the
   scheme a run of scheme characters that holds a letter, the user's name
   empty or not: ``redis://:<secret>@``, the slashes escaped or not:
@@ -58,14 +60,17 @@ and ``packages/acs-core/src/redact.ts`` holds the same ones) recognise:
   JSON string or a shell's double quotes); a quoted value is read to its
   closing quote on its line, whitespace and all (``"passphrase": "correct
   horse battery staple"``), and an unquoted one (or one whose quote does not
-  close on its line) to a blank, a quote, ``&``, ``,`` or ``;``;
+  close on its line) to a blank, a quote, ``&``, ``,`` or ``;`` (one that
+  starts with ``&``, ``,`` or ``;`` to a blank or a quote, as the refusal
+  rule reads it: ``DB_PASSWORD=&<secret>``);
 - a command's user option (``curl -u user:<secret>``, ``-uuser:...``,
   ``--user``, ``-U``, ``--proxy-user``) and an option named for a
   credential with its value after blanks (``--password <secret>``,
   ``--api-key <secret>``, not another option), also as a list's items
   (``['-u', 'user:<secret>']``, as an exception's text quotes a command),
   a quoted value or password read to its closing quote as above;
-- PEM ``PRIVATE KEY`` and OpenPGP ``PRIVATE KEY BLOCK`` blocks: the body,
+- PEM ``PRIVATE KEY`` and OpenPGP ``PRIVATE KEY BLOCK`` blocks (a header
+  split by a line break too): the body,
   or, after a header with no end (an excerpt, a truncated line), the rest of
   the text;
 - AWS access key ids, GitHub tokens, Slack tokens, ``sk-`` keys, JWTs, and
@@ -79,8 +84,9 @@ and ``packages/acs-core/src/redact.ts`` holds the same ones) recognise:
 - a signed URL's signature: the value, of 16 or more characters, of an
   ``X-Amz-Signature`` (S3 SigV4), ``X-Goog-Signature`` (Cloud Storage),
   ``sig`` (Azure SAS) or ``Signature`` (S3 SigV2, CloudFront) query
-  parameter, after ``?`` or ``&`` (as themselves, percent-encoded or as
-  their JSON escapes), so prose such as ``signature=`` is kept;
+  parameter, after ``?`` or ``&`` (as themselves, percent-encoded, as
+  their JSON escapes, or ``&`` as HTML writes it: ``&amp;``, ``&#38;``,
+  ``&#x26;``), so prose such as ``signature=`` is kept;
 - a header or credential given as a name/value pair or a ``[name, value]``
   tuple in JSON or code text (``"name": "Authorization", "value": "Basic
   ..."``, ``('Cookie', 'sid=...')``), its quotes escaped or not: its value,
@@ -90,10 +96,16 @@ and ``packages/acs-core/src/redact.ts`` holds the same ones) recognise:
 Wherever these read a quote, it may also be written as the JSON escape of
 its code point (``\\u0022``, ``\\u0027``: .NET writes JSON text inside a
 JSON string so). A token or a name that starts a word may start right after
-the JSON escape of any character that is not an ASCII letter or digit
-(``\\u0022``, ``\\u003d``, ``\\u0026``), or after an escaped line break or
-tab (``\\r\\n``: a recorded request's header in JSON text), as after the
-character itself.
+the JSON escape or the percent escape of any character that is not an ASCII
+letter or digit (``\\u0022``, ``\\u003d``, ``\\u0026``, ``%22``, ``%3A``,
+``%20``), or after an escaped line break or tab (``\\r\\n``: a recorded
+request's header in JSON text), as after the character itself; and a blank
+between a name, an option, a ``.netrc`` keyword or a scheme and its value
+may be an escaped line break or tab (``api_key:\\n    <secret>`` in JSON
+text), which the refusal rule reads as a blank. So redaction replaces what
+the refusal rule below recognises, but for a token glued to a letter or
+digit and a private key's header line
+(``tests/conformance/secrets/*.json`` name these, ``kept_by_redaction``).
 
 Not read: a password given to a short option with no name attached
 (``mysql -p<secret>``, ``sshpass -p <secret>``: ``-p`` means too many other
@@ -145,7 +157,7 @@ project knowledge (``token: rotate monthly``) would cost much.
 credential-shaped values: a registered value (in a string, a member name
 or a number's JSON text), the key and token formats above (PEM and OpenPGP
 private keys, AWS, GitHub, Slack, ``sk-`` keys, JWTs, a bearer token of 20
-or more characters; the longer prefixes anywhere, glued after a letter or
+or more characters, after a blank or a percent-encoded one; the longer prefixes anywhere, glued after a letter or
 digit too, and ``sk-`` only where a token starts, since its two letters end
 words such as ``task`` and ``risk``), a signed URL's signature as above,
 the password of a URL's userinfo unless it is a
@@ -189,7 +201,9 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import logging
 import re
+import weakref
 from collections.abc import Iterable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
@@ -198,6 +212,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "DEFAULT_PATTERNS",
+    "LOG_REDACTION",
     "encoded_forms",
     "holds_credential",
     "DEFAULT_REDACTOR",
@@ -255,14 +270,16 @@ def _escape_codes(chars: str) -> str:
 
 def _after(chars: str) -> str:
     """Where a word may start: after a character outside ``chars`` (a
-    character class's contents), or after the JSON escape of one, whose last
-    character is a letter or a digit: ``\\u0022`` (a quote), ``\\u003d``
-    (``=``, as Gson writes it), ``\\u0026`` (``&``), or a two-character escape
-    (``\\n``, ``\\r``, ``\\t``, ``\\b``, ``\\f``: a header after an escaped
-    line break). The escape of a letter or a digit starts no word, as the
-    letter or digit itself does not."""
+    character class's contents), or after the JSON escape or the percent
+    escape of one, whose last character is a letter or a digit: ``\\u0022``
+    (a quote), ``\\u003d`` (``=``, as Gson writes it), ``\\u0026`` (``&``),
+    ``%22``, ``%3A``, ``%20`` (a URL's query, percent-encoded), or a
+    two-character escape (``\\n``, ``\\r``, ``\\t``, ``\\b``, ``\\f``: a
+    header after an escaped line break). The escape of a letter or a digit
+    starts no word, as the letter or digit itself does not."""
+    codes = _escape_codes(chars)
     return (
-        rf"(?:(?<![{chars}])|(?<=\\u00(?:{_escape_codes(chars)}))"
+        rf"(?:(?<![{chars}])|(?<=\\u00(?:{codes}))|(?<=%(?:{codes}))"
         r"|(?<=\\[nrtbf]))"
     )
 
@@ -281,17 +298,29 @@ _QUOTE_CODES = {'"': "u0022", "'": "u0027"}
 # What separates a name from its value: `:` or `=`, or `=` as its JSON
 # escape (`\\u003d`, as Gson writes it).
 _SEP = r"(?:[:=]|\\+u003[dD])"
+# `=`, or its JSON escape.
+_EQUALS = r"(?:=|\\+u003[dD])"
+# A blank where it separates a name, an option or a scheme from what follows:
+# whitespace, or an escaped line break or tab (`\\n`, `\\r`, `\\t`, escaped
+# once or more), which the refusal rule decodes to a blank (_decoded), so a
+# value on the line after its name in JSON text is read as in the text the
+# JSON holds.
+_GAP = rf"(?:{_WS}|\\+[nrt])"
+# ... and a blank before a `Bearer` token, also percent-encoded (`%20`,
+# `%09`, `%0A`, `%0D`), as a URL's query writes a header's value.
+_BEARER_GAP = rf"(?:{_GAP}|%(?:20|09|0[aAdD]))"
 # A run of blanks, read whole: a value after it starts after the run, so a
 # value that may hold blanks is not read again from each blank of the run.
-_BLANKS = rf"{_WS}*(?!{_WS})"
+_BLANKS = rf"{_GAP}*(?!{_GAP})"
 
 
 def _value_char(excluded: str = "") -> str:
     """One character of a value: not whitespace, a quote, a backslash or one
-    of ``excluded``, or a run of backslashes that no quote follows (an
-    escaped quote, or a quote's JSON escape, ends the value, as a quote
-    does)."""
-    return rf"(?:[^{_NOT_WS}\"'\\{excluded}]|\\+(?![\\\"']|u00(?:22|27)))"
+    of ``excluded``, or a run of backslashes that no quote, ``n``, ``r`` or
+    ``t`` follows (an escaped quote, or a quote's JSON escape, ends the
+    value, as a quote does; an escaped line break or tab ends it, as a
+    blank does and as the refusal rule reads it)."""
+    return rf"(?:[^{_NOT_WS}\"'\\{excluded}]|\\+(?![\\\"'nrt]|u00(?:22|27)))"
 
 
 def _open_quote(quote: str) -> str:
@@ -327,19 +356,24 @@ _QUOTED_SECRET_NAME = (
 _SCHEMES = r"(?:bearer|basic|token|digest|negotiate)"
 # A header's scheme, which the value after it may start with (the blanks
 # after it read whole).
-_VALUE_SCHEME = rf"(?:{_SCHEMES}{_WS}+(?!{_WS}))?"
+_VALUE_SCHEME = rf"(?:{_SCHEMES}{_GAP}+(?!{_GAP}))?"
+# Where a private key's header or a header's scheme is split: a space or a
+# line break (and, in redaction, its JSON escape), as hooks/secret_scan.sh
+# reads a text with its line breaks read as blanks.
+_LINE_SPACE = r"[ \n\r]"
+_KEY_SPACE = r"(?:[ \n\r]|\\+[nrt])"
 # Any header scheme (`ApiKey`, `SSWS`, `Bot`, `AWS4-HMAC-SHA256`): a word
-# and the spaces after it (RFC 9110 puts one or more there), before the
-# credential; hooks/secret_scan.sh reads the same.
-_ANY_SCHEME = r"[A-Za-z][A-Za-z0-9._-]* +"
+# and the spaces after it (RFC 9110 puts one or more there; a line break is
+# read as one), before the credential; hooks/secret_scan.sh reads the same.
+_ANY_SCHEME = rf"[A-Za-z][A-Za-z0-9._-]*{_LINE_SPACE}+"
 # An Authorization or Proxy-Authorization header, up to its value (a JSON
 # member's or a code's quote before the separator, and blanks).
 _AUTHORIZATION = (
-    rf"{_after('A-Za-z0-9')}(?:proxy-)?authorization(?:{_QUOTE})?{_WS}*{_SEP}{_WS}*"
+    rf"{_after('A-Za-z0-9')}(?:proxy-)?authorization(?:{_QUOTE})?{_GAP}*{_SEP}{_GAP}*"
 )
 # A Cookie or Set-Cookie header, up to its value, as the Authorization
 # header above.
-_COOKIE = rf"(?:set-)?cookie(?:{_QUOTE})?{_WS}*{_SEP}{_WS}*"
+_COOKIE = rf"(?:set-)?cookie(?:{_QUOTE})?{_GAP}*{_SEP}{_GAP}*"
 # A character of a header line's value, which may hold blanks (`a=1;
 # sid=...`): not a line break, a quote or a backslash, or a run of
 # backslashes that no quote follows.
@@ -348,21 +382,21 @@ _LINE_CHAR = r"(?:[^\n\r\"'\\]|\\+(?![\\\"']|u00(?:22|27)))"
 # text, up to its value: `["Authorization", "Basic ...`, `('Cookie', '...`.
 # Each attempt starts at a bracket and reads to the next quote or
 # whitespace, so a text is read once.
-_TUPLE_HEAD = rf"[\[(]{_WS}*\\*{_QUOTED_SECRET_NAME}{_WS}*,{_WS}*"
+_TUPLE_HEAD = rf"[\[(]{_GAP}*\\*{_QUOTED_SECRET_NAME}{_GAP}*,{_GAP}*"
 _TUPLE_TEXT = rf"{_TUPLE_HEAD}{_QUOTE}{_VALUE_SCHEME}"
 # A header or credential given as a name/value pair in JSON or code text, up
 # to its value: `"Authorization", "value": "...`, as a HAR's `{"name": ...,
 # "value": ...}` reads. Each attempt starts at a quote.
 _PAIR_HEAD = (
-    rf"{_QUOTED_SECRET_NAME}{_WS}*,{_WS}*(?:{_QUOTE})?value(?:{_QUOTE})?{_WS}*{_SEP}"
-    rf"{_WS}*"
+    rf"{_QUOTED_SECRET_NAME}{_GAP}*,{_GAP}*(?:{_QUOTE})?value(?:{_QUOTE})?{_GAP}*{_SEP}"
+    rf"{_GAP}*"
 )
 _PAIR_TEXT = rf"{_PAIR_HEAD}{_QUOTE}{_VALUE_SCHEME}"
 # What separates a command's option from its value: blanks, `=`, or the
 # next item of a list (`'-u', '...`, `"--token", "...`), the value quoted
 # or not.
 _OPTION_SEPARATOR = (
-    rf"(?:{_WS}+(?:{_QUOTE})?|=(?:{_QUOTE})?|(?:{_QUOTE})?{_WS}*,{_WS}*{_QUOTE})"
+    rf"(?:{_GAP}+(?:{_QUOTE})?|=(?:{_QUOTE})?|(?:{_QUOTE})?{_GAP}*,{_GAP}*{_QUOTE})"
 )
 # The command-line flags the option rules below read, short and long, as
 # written (no other letter case): a command's user option (curl's `-u`,
@@ -386,7 +420,7 @@ _USER_OPTION = (
     rf"{_OPTION_SEPARATOR})[^{_NOT_WS}:\"'\\]{{0,256}}:"
 )
 # ... and the same option up to the quote its value opens with.
-_USER_OPTION_QUOTE_SEPARATOR = rf"(?:{_WS}+|=|(?:{_QUOTE})?{_WS}*,{_WS}*)"
+_USER_OPTION_QUOTE_SEPARATOR = rf"(?:{_GAP}+|=|(?:{_QUOTE})?{_GAP}*,{_GAP}*)"
 _USER_OPTION_NAME = (
     rf"{_after('A-Za-z0-9_-')}(?:{_USER_SHORT}{_USER_OPTION_QUOTE_SEPARATOR}?|{_USER_LONG}"
     rf"{_USER_OPTION_QUOTE_SEPARATOR})"
@@ -395,14 +429,14 @@ _USER_OPTION_NAME = (
 # `--db-token`), and what separates it from a value given after blanks or as
 # a list's next item; `--password=...` is an assignment.
 _CREDENTIAL_OPTION_NAME = rf"{_after('A-Za-z0-9_-')}{_CREDENTIAL_LONG}"
-_CREDENTIAL_OPTION_SEPARATOR = rf"(?:{_WS}+|(?:{_QUOTE})?{_WS}*,{_WS}*)"
+_CREDENTIAL_OPTION_SEPARATOR = rf"(?:{_GAP}+|(?:{_QUOTE})?{_GAP}*,{_GAP}*)"
 # ... up to its value, which is not another option.
 _CREDENTIAL_OPTION = (
-    rf"{_CREDENTIAL_OPTION_NAME}(?:{_WS}+(?:{_QUOTE})?|(?:{_QUOTE})?{_WS}*,{_WS}*"
+    rf"{_CREDENTIAL_OPTION_NAME}(?:{_GAP}+(?:{_QUOTE})?|(?:{_QUOTE})?{_GAP}*,{_GAP}*"
     rf"{_QUOTE})(?!-)"
 )
 # An assignment to a credential name, up to its value.
-_ASSIGN = rf"(?:{_NAMES})(?:{_QUOTE})?{_WS}*{_SEP}{_WS}*"
+_ASSIGN = rf"(?:{_NAMES})(?:{_QUOTE})?{_GAP}*{_SEP}{_GAP}*"
 # curl's cookie option (`-b`, `--cookie`), up to the quote its value opens
 # with, and up to its value, quoted or not, as the user option's.
 _COOKIE_OPTION_NAME = (
@@ -417,8 +451,8 @@ _COOKIE_OPTION = (
 # <secret>`, `default password <secret>`), up to its value: a netrc keyword,
 # at most one word, `password` and blanks.
 _NETRC = (
-    rf"{_after('A-Za-z0-9_-')}(?:machine|login|account|default){_WS}+"
-    rf"(?:[^{_NOT_WS}]+{_WS}+)?password{_WS}+"
+    rf"{_after('A-Za-z0-9_-')}(?:machine|login|account|default){_GAP}+"
+    rf"(?:[^{_NOT_WS}]+{_GAP}+)?password{_GAP}+"
 )
 
 
@@ -453,10 +487,10 @@ _WORD = _after("A-Za-z0-9")
 # in any of those forms, so no run is read again from each of its
 # positions.
 _SIGNED_URL_PARAMETER = (
-    r"(?:[?&]|%3F|%26|\\u00(?:3F|26))"
+    r"(?:[?&]|%3F|%26|\\u00(?:3F|26)|&amp;|&#38;|&#x26;)"
     r"(?:x-amz-signature|x-goog-signature|sig|signature)(?:=|%3D|\\u003D)"
 )
-_SIGNATURE_VALUE = r"(?:[A-Za-z0-9._~+/=-]|\\/|%(?!26|3F)[0-9A-F]{2}){16,}"
+_SIGNATURE_VALUE = r"(?:[A-Za-z0-9._~+/=-]|\\+/|%(?!26|3F)[0-9A-F]{2}){16,}"
 
 DEFAULT_PATTERNS: tuple[re.Pattern[str], ...] = (
     # PEM private key blocks and OpenPGP private key blocks (`PRIVATE KEY
@@ -465,9 +499,11 @@ DEFAULT_PATTERNS: tuple[re.Pattern[str], ...] = (
     # is replaced, so the next header is not read again to the end of the
     # text either.
     re.compile(
-        r"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----"
+        rf"-----BEGIN{_KEY_SPACE}+(?:[A-Z0-9]+{_KEY_SPACE}+)*PRIVATE{_KEY_SPACE}+KEY"
+        rf"(?:{_KEY_SPACE}+BLOCK)?-----"
         r"(?P<secret>[\s\S]+?)"
-        r"(?:-----END (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----|\Z)",
+        rf"(?:-----END{_KEY_SPACE}+(?:[A-Z0-9]+{_KEY_SPACE}+)*PRIVATE{_KEY_SPACE}+KEY"
+        rf"(?:{_KEY_SPACE}+BLOCK)?-----|\Z)",
         re.ASCII,
     ),
     # Authorization and Proxy-Authorization header values: a quoted value
@@ -480,20 +516,28 @@ DEFAULT_PATTERNS: tuple[re.Pattern[str], ...] = (
     # once, and the blanks after the colon are read whole, so the value is
     # not read again from each of them ...
     *_quoted_forms(
-        r"(?<!\\)", rf"(?:proxy-)?authorization{_WS}*:{_BLANKS}{_VALUE_SCHEME}"
+        r"(?<!\\)", rf"(?:proxy-)?authorization{_GAP}*:{_BLANKS}{_VALUE_SCHEME}"
     ),
     # ... or, unquoted: after any other first word (a scheme such as
     # `ApiKey`, `SSWS` or `Bot`, or a credential with no scheme), that word
     # and the one after it on its line, so the credential is replaced
     # whether or not the word was a scheme ...
     re.compile(
-        rf"{_AUTHORIZATION}(?:{_QUOTE})?(?!{_SCHEMES}{_WS})"
+        rf"{_AUTHORIZATION}(?:{_QUOTE})?(?!{_SCHEMES}{_GAP})"
         rf"(?P<secret>{_value_char(',;')}+(?:[ \t]+{_value_char(',;')}+)?)",
+        re.ASCII | re.IGNORECASE,
+    ),
+    # ... and, after a scheme that ends its line (`ApiKey` then a line break,
+    # as written or as its JSON escape), the credential on the next line, as
+    # the refusal rule reads it (_AUTHORIZATION_SCHEME_VALUE) ...
+    re.compile(
+        rf"{_AUTHORIZATION}(?:{_QUOTE})?[A-Za-z][A-Za-z0-9._-]*[ \t]*"
+        rf"(?:[\n\r]|\\+[nr]){_GAP}*(?P<secret>[A-Za-z0-9._~+/=-]{{8,}})",
         re.ASCII | re.IGNORECASE,
     ),
     # ... and after one of the five schemes, the credential.
     re.compile(
-        rf"{_AUTHORIZATION}(?:{_QUOTE})?(?:{_SCHEMES}{_WS}+)?"
+        rf"{_AUTHORIZATION}(?:{_QUOTE})?(?:{_SCHEMES}{_GAP}+)?"
         rf"(?P<secret>{_value_char(',;')}+)",
         re.ASCII | re.IGNORECASE,
     ),
@@ -512,12 +556,12 @@ DEFAULT_PATTERNS: tuple[re.Pattern[str], ...] = (
     *_quoted_forms(_COOKIE),
     # ... a header line quoted whole (`-H 'Cookie: ...'`) read to its closing
     # quote, the same way ...
-    *_quoted_forms(r"(?<!\\)", rf"(?:set-)?cookie{_WS}*:{_BLANKS}"),
+    *_quoted_forms(r"(?<!\\)", rf"(?:set-)?cookie{_GAP}*:{_BLANKS}"),
     # ... a header line, from its first character that is not a blank to the
     # end of its line (a cookie string holds blanks: `a=1; sid=...`; a
     # Set-Cookie line's attributes go with it) ...
     re.compile(
-        rf"(?:set-)?cookie{_WS}*:{_WS}*(?P<secret>{_value_char()}{_LINE_CHAR}{{3,}})",
+        rf"(?:set-)?cookie{_GAP}*:{_GAP}*(?P<secret>{_value_char()}{_LINE_CHAR}{{3,}})",
         re.ASCII | re.IGNORECASE,
     ),
     # ... or, after `=` or a quote that does not close on its line, to a
@@ -529,16 +573,18 @@ DEFAULT_PATTERNS: tuple[re.Pattern[str], ...] = (
     # curl's cookie option given a cookie string (`-b 'sid=...'`, `--cookie
     # sid=...`, not a cookie file's name: a name and `=` within its first 64
     # characters), quoted ...
-    *_quoted_forms(_COOKIE_OPTION_NAME, r"(?=[^\n\r\"'\\=]{0,64}=)", re.NOFLAG),
+    *_quoted_forms(
+        _COOKIE_OPTION_NAME, rf"(?=[^\n\r\"'\\=]{{0,64}}{_EQUALS})", re.NOFLAG
+    ),
     # ... or not.
     re.compile(
-        rf"{_COOKIE_OPTION}(?=[^{_NOT_WS}\"'\\=]{{0,64}}=)"
+        rf"{_COOKIE_OPTION}(?=[^{_NOT_WS}\"'\\=]{{0,64}}{_EQUALS})"
         rf"(?P<secret>{_value_char()}{{4,}})",
         re.ASCII,
     ),
     # Bearer tokens.
     re.compile(
-        rf"{_after('A-Za-z0-9')}bearer{_WS}+(?P<secret>[A-Za-z0-9._~+/=-]{{8,}})",
+        rf"{_after('A-Za-z0-9')}bearer{_BEARER_GAP}+(?P<secret>[A-Za-z0-9._~+/=-]{{8,}})",
         re.ASCII | re.IGNORECASE,
     ),
     # The password of a URL's userinfo, the user's name empty or not
@@ -560,7 +606,8 @@ DEFAULT_PATTERNS: tuple[re.Pattern[str], ...] = (
     # ... or an unquoted one (or one with no closing quote on its line) to a
     # blank, a quote, `&`, `,` or `;`.
     re.compile(
-        rf"{_ASSIGN}(?:{_QUOTE})?(?P<secret>{_value_char('&,;')}{{4,}})",
+        rf"{_ASSIGN}(?:{_QUOTE})?"
+        rf"(?P<secret>{_value_char('&,;')}{{4,}}|[&,;]{_value_char()}{{3,}})",
         re.ASCII | re.IGNORECASE,
     ),
     # A command's user option: the password (`curl -u user:<secret>`), read
@@ -634,7 +681,11 @@ its positions (tests/test_redaction.py times them on 1 MB)."""
 # Credential shapes a refusal relies on (holds_credential): the formats of
 # keys and tokens, no prose. hooks/secret_scan.sh holds the same ones.
 _CREDENTIAL_SHAPES: tuple[re.Pattern[str], ...] = (
-    re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----", re.ASCII),
+    re.compile(
+        rf"-----BEGIN{_LINE_SPACE}[A-Z \n\r]*PRIVATE{_LINE_SPACE}KEY"
+        rf"(?:{_LINE_SPACE}BLOCK)?-----",
+        re.ASCII,
+    ),
     re.compile(r"(?:AKIA|ASIA)[0-9A-Z]{16}", re.ASCII),
     re.compile(r"gh[pousr]_[A-Za-z0-9]{36}", re.ASCII),
     re.compile(r"github_pat_[A-Za-z0-9_]{22,}", re.ASCII),
@@ -642,8 +693,8 @@ _CREDENTIAL_SHAPES: tuple[re.Pattern[str], ...] = (
     # `sk-` only where a token starts (not after an ASCII letter or digit):
     # its two letters end common words (`task-...`, `risk-...`, `disk-...`).
     # The longer prefixes above and below are read anywhere.
-    re.compile(r"(?<![A-Za-z0-9])sk-[A-Za-z0-9_-]{20,}", re.ASCII),
-    re.compile(rf"[Bb]earer{_WS}+[A-Za-z0-9._~+/=-]{{20,}}", re.ASCII),
+    re.compile(rf"{_WORD}sk-[A-Za-z0-9_-]{{20,}}", re.ASCII),
+    re.compile(rf"[Bb]earer{_BEARER_GAP}+[A-Za-z0-9._~+/=-]{{20,}}", re.ASCII),
     # Read from the start of a run to its first `eyJ` (whose first part is
     # the longest), so a run is read once.
     re.compile(
@@ -677,7 +728,7 @@ _UNQUOTED_VALUE = re.compile(
     rf"{_ASSIGN}(?P<value>[^{_NOT_WS}\"']{{12,}})", re.ASCII | re.IGNORECASE
 )
 _OPTION_VALUE = re.compile(
-    rf"{_CREDENTIAL_OPTION_NAME}{_WS}+(?P<value>[^{_NOT_WS}\"'-][^{_NOT_WS}\"']{{11,}})",
+    rf"{_CREDENTIAL_OPTION_NAME}{_GAP}+(?P<value>[^{_NOT_WS}\"'-][^{_NOT_WS}\"']{{11,}})",
     re.ASCII | re.IGNORECASE,
 )
 # A command's user option's password (``curl -u user:<value>``): 8 or more
@@ -709,8 +760,8 @@ _PLACEHOLDER = re.compile(
 # after one of the five: 8 or more token characters with letters and
 # digits ...
 _AUTHORIZATION_VALUE = re.compile(
-    rf"(?:proxy-)?authorization(?:{_QUOTE})?{_WS}*[:=]{_WS}*(?:{_QUOTE})?"
-    rf"(?:{_SCHEMES}{_WS}+)?"
+    rf"(?:proxy-)?authorization(?:{_QUOTE})?{_GAP}*[:=]{_GAP}*(?:{_QUOTE})?"
+    rf"(?:{_SCHEMES}{_GAP}+)?"
     r"(?P<value>[A-Za-z0-9._~+/=-]{8,})",
     re.ASCII | re.IGNORECASE,
 )
@@ -718,7 +769,7 @@ _AUTHORIZATION_VALUE = re.compile(
 # readings are tried: the first word of a value may be its scheme or its
 # credential.
 _AUTHORIZATION_SCHEME_VALUE = re.compile(
-    rf"(?:proxy-)?authorization(?:{_QUOTE})?{_WS}*[:=]{_WS}*(?:{_QUOTE})?"
+    rf"(?:proxy-)?authorization(?:{_QUOTE})?{_GAP}*[:=]{_GAP}*(?:{_QUOTE})?"
     rf"{_ANY_SCHEME}(?P<value>[A-Za-z0-9._~+/=-]{{8,}})",
     re.ASCII | re.IGNORECASE,
 )
@@ -729,7 +780,7 @@ _PAIR_VALUE_TEXT = re.compile(
     rf"{_PAIR_TEXT}(?P<value>[A-Za-z0-9._~+/=-]{{8,}})", re.ASCII | re.IGNORECASE
 )
 _TUPLE_VALUE_TEXT = re.compile(
-    rf"{_TUPLE_TEXT}(?P<value>[A-Za-z0-9._~+/=-]{{8,}}){_QUOTE}{_WS}*[\])]",
+    rf"{_TUPLE_TEXT}(?P<value>[A-Za-z0-9._~+/=-]{{8,}}){_QUOTE}{_GAP}*[\])]",
     re.ASCII | re.IGNORECASE,
 )
 # ... and the same after any other scheme.
@@ -739,7 +790,7 @@ _PAIR_SCHEME_VALUE_TEXT = re.compile(
 )
 _TUPLE_SCHEME_VALUE_TEXT = re.compile(
     rf"{_TUPLE_HEAD}{_QUOTE}{_ANY_SCHEME}(?P<value>[A-Za-z0-9._~+/=-]{{8,}})"
-    rf"{_QUOTE}{_WS}*[\])]",
+    rf"{_QUOTE}{_GAP}*[\])]",
     re.ASCII | re.IGNORECASE,
 )
 # A .netrc entry's password: 8 or more characters with letters and digits.
@@ -747,7 +798,7 @@ _NETRC_VALUE = re.compile(rf"{_NETRC}(?P<value>[^{_NOT_WS}\"']{{8,}})", re.ASCII
 # A Cookie or Set-Cookie header's value, to the end of its line or its
 # closing quote (a control character, a quote or a backslash ends it) ...
 _COOKIE_VALUE = re.compile(
-    rf"(?:set-)?cookie(?:{_QUOTE})?{_WS}*[:=]{_WS}*(?:{_QUOTE})?"
+    rf"(?:set-)?cookie(?:{_QUOTE})?{_GAP}*[:=]{_GAP}*(?:{_QUOTE})?"
     r"(?P<value>[^ \t\n\r\f\v\"'\\][^\x00-\x1f\x7f\"'\\]*)",
     re.ASCII | re.IGNORECASE,
 )
@@ -1506,3 +1557,54 @@ def holds_secret(value: Any) -> bool:
 def holds_credential(value: Any) -> bool:
     """:meth:`Redactor.holds_credential` of :data:`DEFAULT_REDACTOR`."""
     return DEFAULT_REDACTOR.holds_credential(value)
+
+
+class _LogRedaction(logging.Filter):
+    """A logging filter that redacts each record's message, traceback and
+    stack (STANDARD 1.2.0
+    section 6.7: a host's log of what it did is an audit record, section
+    6.4, and carries no secret) with the default patterns and the values
+    registered with every redactor added to it (:meth:`add`: each
+    adapter's). The safety layer's modules put it on their loggers, so every
+    line that names a tool (a name the model called, which may hold a
+    registered value) is redacted in one place, as the layer's records and
+    decision reasons are. A logger's filter does not apply to the records of
+    its children, so each of those modules adds it to its own logger."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._redactors: weakref.WeakSet[Redactor] = weakref.WeakSet()
+
+    def add(self, redactor: Redactor) -> None:
+        """Redact with ``redactor``'s registered values too, while it lives."""
+        self._redactors.add(redactor)
+
+    def _redacted(self, text: str) -> str:
+        text, _ = DEFAULT_REDACTOR.redact_text(text)
+        for redactor in list(self._redactors):
+            text, _ = redactor.redact_text(text)
+        return text
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        try:
+            message = record.getMessage()
+        except Exception:
+            return True
+        text = self._redacted(message)
+        if text != message:
+            record.msg = text
+            record.args = ()
+        # A traceback (logger.exception) and a stack are formatted by the
+        # handler from exc_info and stack_info, not from the message: they
+        # are formatted here and redacted, and a handler uses the text kept.
+        if record.exc_info and not record.exc_text:
+            record.exc_text = logging.Formatter().formatException(record.exc_info)
+        if record.exc_text:
+            record.exc_text = self._redacted(record.exc_text)
+        if record.stack_info:
+            record.stack_info = self._redacted(record.stack_info)
+        return True
+
+
+LOG_REDACTION = _LogRedaction()
+"""The filter the safety layer's loggers carry (:class:`_LogRedaction`)."""

@@ -1,0 +1,93 @@
+{
+  "description": "A grounding policy requiring generate applies to the output of a call bound as retrieve with generate as an additional capability: each capability a call performs is a C in turn (section 5.21.3), so an output no anchor grounds and not marked inferred is refused with F505 (section 5.20). The same output of a call bound as retrieve alone is not checked by that policy.",
+  "ontology": "2.2.0",
+  "grounding_policy": [
+    "generate"
+  ],
+  "bindings": [
+    {
+      "tool": "save",
+      "ontology": "2.2.0",
+      "capability": "checkpoint"
+    },
+    {
+      "tool": "write",
+      "ontology": "2.2.0",
+      "capability": "mutate"
+    },
+    {
+      "tool": "undo",
+      "ontology": "2.2.0",
+      "capability": "rollback"
+    },
+    {
+      "tool": "done",
+      "ontology": "2.2.0",
+      "control": true
+    },
+    {
+      "tool": "batch",
+      "ontology": "2.2.0",
+      "capability": "invoke",
+      "invokes": [
+        "write"
+      ]
+    },
+    {
+      "tool": "fix",
+      "ontology": "2.2.0",
+      "capability": "invoke",
+      "invokes": [
+        "undo"
+      ]
+    },
+    {
+      "tool": "solo",
+      "ontology": "2.2.0",
+      "capability": "invoke"
+    },
+    {
+      "tool": "apply",
+      "ontology": "2.2.0",
+      "capability": "plan",
+      "additional_capabilities": [
+        "mutate"
+      ]
+    },
+    {
+      "tool": "fetch_and_write",
+      "ontology": "2.2.0",
+      "capability": "retrieve",
+      "additional_capabilities": [
+        "generate"
+      ]
+    },
+    {
+      "tool": "fetch",
+      "ontology": "2.2.0",
+      "capability": "retrieve"
+    }
+  ],
+  "sequence": [
+    {
+      "call": "fetch_and_write",
+      "returns": {
+        "data": "The patient has condition X.",
+        "evidence_anchors": [],
+        "confidence": 0.5
+      },
+      "expect": {
+        "refuse_output": "F505"
+      }
+    },
+    {
+      "call": "fetch",
+      "returns": {
+        "data": "The patient has condition X.",
+        "evidence_anchors": [],
+        "confidence": 0.5
+      },
+      "expect": "run"
+    }
+  ]
+}

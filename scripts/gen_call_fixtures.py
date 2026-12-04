@@ -469,6 +469,7 @@ def calls(
     needs: list[str] | None = None,
     without: list[str] | None = None,
     destination_policy: list[str] | None = None,
+    grounding_policy: list[str] | None = None,
     write: dict[str, Any] | None = None,
     extra: list[dict[str, Any]] | None = None,
 ) -> None:
@@ -479,6 +480,8 @@ def calls(
         fixture["without"] = without
     if destination_policy is not None:
         fixture["destination_policy"] = destination_policy
+    if grounding_policy is not None:
+        fixture["grounding_policy"] = grounding_policy
     fixture["bindings"] = standard_bindings(write) + (extra or [])
     fixture["sequence"] = sequence
     if name in call_fixtures:
@@ -727,6 +730,29 @@ calls(
         call("find", RUN),
     ],
     extra=FIND,
+)
+# A grounding policy applies to the output of a call that performs a
+# capability it requires, as an additional capability too: each capability
+# a call performs is a C in turn (section 5.21.3). An output with no anchor
+# that counts and no inference_method is refused with F505 (section 5.20);
+# the same output of a call that performs no required capability runs.
+UNGROUNDED = {
+    "data": "The patient has condition X.",
+    "evidence_anchors": [],
+    "confidence": 0.5,
+}
+calls(
+    "grounding_additional_capability",
+    "A grounding policy requiring generate applies to the output of a call bound as retrieve with generate as an additional capability: each capability a call performs is a C in turn (section 5.21.3), so an output no anchor grounds and not marked inferred is refused with F505 (section 5.20). The same output of a call bound as retrieve alone is not checked by that policy.",
+    [
+        call("fetch_and_write", refuse_output("F505"), returns=UNGROUNDED),
+        call("fetch", RUN, returns=UNGROUNDED),
+    ],
+    grounding_policy=["generate"],
+    extra=[
+        rec("fetch_and_write", "retrieve", additional_capabilities=["generate"]),
+        rec("fetch", "retrieve"),
+    ],
 )
 calls(
     "nested_output_breaks_contract",

@@ -18,6 +18,7 @@ import vectors from '../../../tests/conformance/grounding/check.json' with { typ
 // The refusal rule's credential vectors (informative), which the Python
 // redactor and hooks/secret_scan.sh run too.
 import credentials from '../../../tests/conformance/secrets/credentials.json' with { type: 'json' };
+import redactions from '../../../tests/conformance/secrets/redact.json' with { type: 'json' };
 
 interface Vector {
   name: string;
@@ -221,6 +222,43 @@ describe('credentials a refusal recognises (§6.7)', () => {
     expect(holdsCredential(t)).toBe(false);
     expect(holdsCredential({ todos: [{ content: t }] })).toBe(false);
   });
+  // Redaction and refusal read one rule (§6.7): on every vector of both
+  // files, a value the refusal rule recognises is one redaction replaces, so
+  // the redacted value (each marker removed) holds nothing the refusal rule
+  // recognises, unless the vector names one of the two kinds redaction keeps
+  // (`kept_by_redaction`: a token glued to a letter or digit, a private
+  // key's header line). tests/test_redaction.py runs the same check.
+  const withoutMarkers = (value: Json): Json => {
+    if (typeof value === 'string') return value.split('[REDACTED]').join('');
+    if (Array.isArray(value)) return value.map(withoutMarkers);
+    if (value !== null && typeof value === 'object') {
+      return Object.fromEntries(Object.entries(value).map(([k, v]) => [withoutMarkers(k) as string, withoutMarkers(v)]));
+    }
+    return value;
+  };
+  interface AgreementVector {
+    name: string;
+    kept_by_redaction?: string;
+    input: Json;
+    secret_values: string[];
+  }
+  const agreement = [
+    ...(redactions.vectors as AgreementVector[]).map((v) => ['redact.json', v] as const),
+    ...(credentials.vectors as AgreementVector[]).map((v) => ['credentials.json', v] as const),
+  ];
+  it.each(agreement.map(([f, v]) => [`${f}:${v.name}`, v] as const))(
+    'redaction replaces what the refusal rule recognises: %s',
+    (_name, v) => {
+      const kept = v.kept_by_redaction;
+      expect(kept === undefined || ['glued', 'key_header'].includes(kept)).toBe(true);
+      if (!holdsCredential(v.input, v.secret_values)) {
+        expect(kept).toBeUndefined();
+        return;
+      }
+      const { value } = redactJson(v.input, v.secret_values);
+      expect(holdsCredential(withoutMarkers(value), v.secret_values)).toBe(kept !== undefined);
+    },
+  );
   it('reads a member name as an assignment, and registered values', () => {
     expect(holdsCredential({ api_key: 'abc123def456ghi' })).toBe(true);
     expect(holdsCredential({ note: 'deploy with s3cr3t-value' }, ['s3cr3t-value'])).toBe(true);

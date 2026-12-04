@@ -76,7 +76,7 @@ from .state.evidence_store import (
     EvidenceStoreProtocol,
 )
 from .state.rate_limiter import RateLimitConfig, RateLimiter
-from .state.redaction import DEFAULT_REDACTOR, Redactor
+from .state.redaction import DEFAULT_REDACTOR, LOG_REDACTION, Redactor
 from .state.snapshots import FileSnapshotStore
 from .utils.project_settings import refused_project_env
 from .utils.sandbox import (
@@ -105,6 +105,8 @@ if TYPE_CHECKING:
     from .query import CostSummary
 
 logger = logging.getLogger("grounded_agency.adapter")
+# Each line it logs is redacted (section 6.7): a tool name may hold a secret.
+logger.addFilter(LOG_REDACTION)
 
 # The Claude Code permission modes in which this adapter relies on a
 # PreToolUse "ask" reaching a person through can_use_tool (or the
@@ -954,6 +956,8 @@ class GroundedAgentAdapter:
         # evidence are redacted with it, and persist and audit calls whose
         # data holds a credential are refused (§5.18.10).
         self.redactor = Redactor(self.config.secret_values)
+        # The layer's log lines are redacted with its secrets too.
+        LOG_REDACTION.add(self.redactor)
         # The tracker enforces the layer's maximum age on every checkpoint,
         # one taken through its own API or read back from its state file
         # included (STANDARD 1.2.0 section 5.18.6). Its checkpoints are
@@ -992,11 +996,11 @@ class GroundedAgentAdapter:
         self._started_at = now()
         started_at = self._started_at
         # `git stash pop|apply <commit>` is a rollback only for a commit a
-        # checkpoint of this scope recorded, run in the git directory that
-        # checkpoint was taken in (section 5.18.3).
-        self.mapper.is_checkpoint_commit = lambda commit, git_dir: (
+        # checkpoint of this scope recorded, run in the git directory and
+        # the work tree that checkpoint was taken in (section 5.18.3).
+        self.mapper.is_checkpoint_commit = lambda commit, git_dir, work_tree: (
             self.checkpoint_tracker.has_commit(
-                commit, since=started_at, git_dir=git_dir
+                commit, since=started_at, git_dir=git_dir, work_tree=work_tree
             )
         )
         self._state_lock = threading.Lock()
@@ -1276,7 +1280,19 @@ class GroundedAgentAdapter:
         capability = mapping.capability_id if mapping is not UNCLASSIFIED_TOOL else None
         if not capability:
             return None
-        policies = [p for p in self._grounding if p.requires(capability)]
+        # Each capability the call performs, its additional ones too, is a
+        # C in turn (STANDARD 1.2.0 section 5.21.3): a policy that requires
+        # any of them applies to the call's output.
+        required = [
+            c
+            for c in mapping.capabilities
+            if any(p.requires(c) for p in self._grounding)
+        ]
+        policies = [
+            p
+            for p in self._grounding
+            if any(p.requires(c) for c in mapping.capabilities)
+        ]
         if not policies and minimum is None:
             return None
         bound = [
@@ -1291,7 +1307,7 @@ class GroundedAgentAdapter:
             message = (
                 f"{tool}'s result holds no {capability} output (section 5.18.9), "
                 "so nothing grounds it, and a grounding policy requires "
-                f"{capability} (section 5.20)"
+                f"{required[0]} (section 5.20)"
             )
         else:
             for policy in policies:
@@ -1444,6 +1460,19 @@ class GroundedAgentAdapter:
             return None
         return self._result_fault(tool, args, _mcp_tool_result(response))
 
+    def _redacted_error_result(self, result: Any) -> dict[str, Any] | None:
+        """An MCP tool's error result (``is_error``) with every secret in it
+        replaced (STANDARD 1.2.0 section 6.7: a returned error carries no
+        secret, as the Standard Agents binding redacts a non-success
+        result), or None when it is not an error result or holds nothing to
+        replace. A success is the tool's output and is left as it is."""
+        if not isinstance(result, dict) or not (
+            result.get("is_error") is True or result.get("isError") is True
+        ):
+            return None
+        redacted, pointers = self.redactor.redact(result)
+        return redacted if pointers else None
+
     def _refuses_host_result(self, tool: str, args: Any, response: Any) -> bool:
         """Whether the PostToolUse hook refuses this result: the checkpoint
         recorder's test (a call whose output is refused takes no
@@ -1460,6 +1489,7 @@ class GroundedAgentAdapter:
         *,
         call: str | None,
         checkpoint_id: str | None = None,
+        **details: Any,
     ) -> str:
         """Refuse the output of a call that has run (sections 5.18.10,
         5.20): its outcome is a failure with the code, recorded against the
@@ -1476,6 +1506,7 @@ class GroundedAgentAdapter:
             outcome="failed",
             reason=reason,
             checkpoint_id=checkpoint_id,
+            **details,
         )
         if call is not None:
             with self._state_lock:
@@ -1887,6 +1918,20 @@ class GroundedAgentAdapter:
             while len(self._hook_checks) > _HOOK_CHECK_LIMIT:
                 self._hook_checks.popitem(last=False)
 
+    def _recheck_noted(self, call: str | None, args: Any, mapping: ToolMapping) -> None:
+        """Keep, for ``call``, the arguments and the mapping the permission
+        callback checked and allowed (a host's changed arguments, classified
+        again; a binding registered again while the person decided), in
+        place of what the PreToolUse hook checked."""
+        if call is None:
+            return
+        with self._state_lock:
+            kept = self._hook_checks.get(call)
+            if kept is not None:
+                self._hook_checks[call] = kept._replace(
+                    args_key=_args_key(args), mapping=mapping
+                )
+
     def _hook_check(self, call: str | None) -> _HookCheck | None:
         """What the PreToolUse hook checked of ``call``, if it kept it."""
         if call is None:
@@ -1933,6 +1978,50 @@ class GroundedAgentAdapter:
             cwd,
             boundary=self._kept_boundary(tool_name, call),
         )
+
+    def _ran_otherwise(
+        self,
+        checked: _HookCheck | None,
+        tool_name: str,
+        tool_input: Any,
+        mapping: ToolMapping,
+    ) -> dict[str, Any]:
+        """What a call's record says when it ran with other arguments, or
+        under another binding, than those its PreToolUse hook checked (another
+        hook's ``updatedInput`` on a call Claude Code's own rules allow, a
+        host gap; or a binding registered again before the call reported
+        back): the digest of what
+        ran (section 5.18.7, the arguments shown under the binding that
+        ran) and ``ran_otherwise``, which of the two changed, so no record
+        names a decision on one digest for a call that ran on another.
+        Logged at WARNING. Empty when the call ran as checked."""
+        if checked is None:
+            return {}
+        changed = []
+        if checked.args_key != _args_key(tool_input):
+            changed.append("arguments")
+        # A binding is registered (an MCP tool's); a built-in tool's and
+        # Bash's classification is the adapter's own, read again after the
+        # call, and its change is no binding registered anew.
+        if (
+            tool_name.startswith("mcp__")
+            and checked.mapping is not None
+            and checked.mapping != mapping
+        ):
+            changed.append("binding")
+        if not changed:
+            return {}
+        try:
+            digest: str | None = self._shown_digest(tool_name, mapping, tool_input)
+        except ValueError, TypeError:
+            digest = None
+        name, _ = self.redactor.redact_text(tool_name)
+        logger.warning(
+            "%s ran with %s other than those its PreToolUse hook checked",
+            name,
+            " and a ".join(changed),
+        )
+        return {"digest": digest, "ran_otherwise": changed}
 
     def _kept_boundary(self, tool_name: str, call: str | None) -> bool | None:
         """For a Bash call, whether the boundary held when the PreToolUse
@@ -2189,23 +2278,19 @@ class GroundedAgentAdapter:
         ``can_use_tool`` (and warns that the callback is shadowed). The
         checks run in the PreToolUse hook, so they apply to listed tools too.
 
-        Where ``base`` names a ``permission_prompt_tool_name``, no
-        ``can_use_tool`` callback is installed: the SDK refuses the two
-        together, and that tool is then the permission flow that answers
-        the hook's ``"ask"``. This layer then never sees a call allowed, so
-        it cannot check again, at the allow, that a held checkpoint is
-        still valid, nor when a decision arrived (STANDARD 1.2.0 sections
-        5.18.6, 5.18.7): the PreToolUse hook refuses a call that requires a
-        checkpoint (R407) and one whose binding sets ``approval.expires``
-        (F502), and so is a call that requires approval of a tool
-        ``create_grounded_mcp_server`` serves (R407: that tool runs only a
-        call this layer saw allowed). The prompt tool decides the other
-        calls that require approval.
+        Options that name a ``permission_prompt_tool_name`` are refused
+        (``ValueError``; the maintainer's decision of 4 December 2026): the
+        SDK installs no ``can_use_tool`` beside one, and this layer then
+        sees neither the prompt tool's answer nor the call before it runs,
+        so it cannot check again arguments the answer changes, a binding
+        registered again while it decides, or a held checkpoint and the
+        time of the decision at the allow (STANDARD 1.2.0 sections 5.18.6,
+        5.18.7). A host decides through ``can_use_tool``.
 
         Options this adapter wrapped can be wrapped again: their hooks are
         kept, and the safety hook is replaced by one built for the options
-        now wrapped, so a permission prompt tool or a permission mode set
-        between the two wraps applies as if they were wrapped once.
+        now wrapped, so a permission mode set between the two wraps applies
+        as if they were wrapped once.
 
         Args:
             base: ClaudeAgentOptions instance
@@ -2217,6 +2302,15 @@ class GroundedAgentAdapter:
             The type is Any to avoid hard dependency on claude_agent_sdk.
             At runtime, expects a ClaudeAgentOptions dataclass.
         """
+        if getattr(base, "permission_prompt_tool_name", None):
+            raise ValueError(
+                "R407 SAFETY_CHECK_FAILED: the options name a "
+                "permission_prompt_tool_name; this layer cannot check a call "
+                "that tool decides (its updatedInput, a binding registered "
+                "again meanwhile, a checkpoint at the allow; STANDARD 1.2.0 "
+                "sections 5.18.6, 5.18.7). Decide permissions with a "
+                "can_use_tool callback instead."
+            )
         # Build hooks dict
         existing_hooks = getattr(base, "hooks", None) or {}
         # Options this adapter already wrapped keep their hooks (adding a
@@ -2278,7 +2372,6 @@ class GroundedAgentAdapter:
         pre_hooks = list(existing_hooks.get("PreToolUse", []))
         safety_pre_hook = self._make_pretooluse_safety_hook(
             options_mode=getattr(base, "permission_mode", None),
-            prompt_tool=bool(getattr(base, "permission_prompt_tool_name", None)),
             project_settings=(
                 os.fspath(getattr(base, "cwd", None) or os.getcwd()),
                 getattr(base, "setting_sources", None),
@@ -2350,19 +2443,17 @@ class GroundedAgentAdapter:
             **sandbox_kwargs,
         }
 
-        # The permission callback. The SDK refuses can_use_tool beside a
-        # permission prompt tool, so a host that decides permissions with
-        # one keeps it; the PreToolUse hook still runs for every call.
-        if not getattr(base, "permission_prompt_tool_name", None):
-            host_callback = getattr(base, "can_use_tool", None)
-            if getattr(host_callback, "_grounded_adapter", None) is self:
-                # Options this adapter already wrapped: chain to the
-                # callback they came with, not to this adapter's own.
-                host_callback = getattr(host_callback, "_host_can_use_tool", None)
-            permission_callback = self._make_permission_callback(host_callback)
-            permission_callback._grounded_adapter = self
-            permission_callback._host_can_use_tool = host_callback
-            kwargs["can_use_tool"] = permission_callback
+        # The permission callback (options naming a permission prompt tool
+        # were refused above).
+        host_callback = getattr(base, "can_use_tool", None)
+        if getattr(host_callback, "_grounded_adapter", None) is self:
+            # Options this adapter already wrapped: chain to the
+            # callback they came with, not to this adapter's own.
+            host_callback = getattr(host_callback, "_host_can_use_tool", None)
+        permission_callback = self._make_permission_callback(host_callback)
+        permission_callback._grounded_adapter = self
+        permission_callback._host_can_use_tool = host_callback
+        kwargs["can_use_tool"] = permission_callback
 
         # Inject output_format if configured and not already set
         if (
@@ -2942,7 +3033,6 @@ class GroundedAgentAdapter:
     def _make_pretooluse_safety_hook(
         self,
         options_mode: str | None = None,
-        prompt_tool: bool = False,
         project_settings: tuple[str, Sequence[str] | None] | None = None,
     ) -> Any:
         """
@@ -2972,16 +3062,9 @@ class GroundedAgentAdapter:
            prerequisite V102.
         5. Checkpoint (F501): a gated call holds the newest valid checkpoint
            no other call holds, keyed by its ``tool_use_id`` (a call with
-           none cannot hold one: R407). With ``prompt_tool`` the call is
-           refused with R407 instead: a permission prompt tool may decide
-           it, and this layer cannot check its hold again when it is
-           allowed (section 5.18.6).
+           none cannot hold one: R407).
         6. Approval (F502), with ``approval="ask"``: a binding that needs
-           more than one approver or an approver's role is refused, and so,
-           with ``prompt_tool``, is one that sets ``approval.expires`` (this
-           layer cannot see when that tool's decision arrives), and one of
-           a tool ``create_grounded_mcp_server`` serves (R407: it runs only
-           a call this layer saw allowed); in a
+           more than one approver or an approver's role is refused; in a
            permission mode outside :data:`PROMPTING_PERMISSION_MODES` the
            call is refused; otherwise the digest of the shown value is
            recorded, the time of the request noted for a binding that sets
@@ -2999,9 +3082,6 @@ class GroundedAgentAdapter:
         Args:
             options_mode: The wrapped options' ``permission_mode``: used
                 when the hook input carries none.
-            prompt_tool: The wrapped options name a
-                ``permission_prompt_tool_name``, so no permission callback
-                sees a call allowed.
 
         Returns:
             Async hook callback function
@@ -3167,24 +3247,7 @@ class GroundedAgentAdapter:
                         return deny(refusal)
                     logger.warning("PreToolUse warning (non-strict): %s", refusal)
 
-                if mapping.requires_checkpoint and prompt_tool:
-                    message = self._refuse(
-                        ErrorCode.SAFETY_CHECK_FAILED,
-                        mapping,
-                        tool_name,
-                        call,
-                        f"{_subject(mapping, tool_name)} requires a checkpoint, "
-                        f"and a permission prompt tool decides this session's "
-                        f"calls: this layer never sees the call allowed, so it "
-                        f"cannot check again then that the checkpoint is still "
-                        f"valid (STANDARD 1.2.0 §5.18.6). {tool_name} did not "
-                        f"run; the host can pass a can_use_tool callback "
-                        f"instead of the prompt tool.",
-                    )
-                    if strict:
-                        return deny(message)
-                    logger.warning("PreToolUse warning (non-strict): %s", message)
-                elif mapping.requires_checkpoint:
+                if mapping.requires_checkpoint:
                     scope = (input_data.get("session_id"), input_data.get("agent_id"))
                     if call is None:
                         message = self._unheld_call_refusal(mapping, tool_name)
@@ -3210,48 +3273,10 @@ class GroundedAgentAdapter:
                             )
 
                 if asks and mapping.requires_approval:
-                    policy = mapping.approval
                     refusal = self._approval_policy_refusal(mapping, tool_name, call)
                     if refusal is not None:
                         release()
                         return deny(refusal)
-                    expires = policy.expires_seconds if policy is not None else None
-                    if expires is not None and prompt_tool:
-                        release()
-                        return deny(
-                            self._refuse(
-                                ErrorCode.APPROVAL_REQUIRED,
-                                mapping,
-                                tool_name,
-                                call,
-                                f"{_subject(mapping, tool_name)} takes a "
-                                f"decision only within {expires:g} s of the "
-                                f"request (its binding's approval.expires), and "
-                                f"a permission prompt tool decides this "
-                                f"session's calls: this layer cannot see when "
-                                f"its decision arrives (STANDARD 1.2.0 §5.18.7). "
-                                f"{tool_name} did not run.",
-                            )
-                        )
-                    if prompt_tool and self._is_grounded_tool(tool_name):
-                        release()
-                        return deny(
-                            self._refuse(
-                                ErrorCode.SAFETY_CHECK_FAILED,
-                                mapping,
-                                tool_name,
-                                call,
-                                f"{_subject(mapping, tool_name)} requires "
-                                f"approval, and a permission prompt tool decides "
-                                f"this session's calls: this layer never sees "
-                                f"the call allowed, so the grounded MCP tool "
-                                f"cannot tell an allowed call from one that "
-                                f"was refused or never decided (STANDARD 1.2.0 "
-                                f"§5.18.8). {tool_name} did not run; the host "
-                                f"can pass a can_use_tool callback instead of "
-                                f"the prompt tool.",
-                            )
-                        )
                     mode = (
                         input_data.get("permission_mode") or options_mode or "default"
                     )
@@ -3419,6 +3444,9 @@ class GroundedAgentAdapter:
             holder = tool_use_id or input_data.get("tool_use_id")
             if holder:
                 self._forget_call(holder)
+            # What the PreToolUse hook checked of the call, before
+            # _call_dir forgets it.
+            checked = self._hook_check(holder)
             call_dir = self._call_dir(holder, input_data)
             tool_name = input_data.get("tool_name", "")
             tool_input = input_data.get("tool_input", {})
@@ -3440,6 +3468,7 @@ class GroundedAgentAdapter:
                             "Checkpoint %s used by %s", checkpoint_id, tool_name
                         )
                 mapping = self._ran_mapping(tool_name, tool_input, call_dir, holder)
+                otherwise = self._ran_otherwise(checked, tool_name, tool_input, mapping)
                 tool_response = input_data.get("tool_response")
                 try:
                     fault = self._host_result_fault(
@@ -3458,7 +3487,7 @@ class GroundedAgentAdapter:
                     None
                     if fault is None
                     else self._fail_call(
-                        *fault, call=holder, checkpoint_id=checkpoint_id
+                        *fault, call=holder, checkpoint_id=checkpoint_id, **otherwise
                     )
                 )
                 is_error = refusal is not None
@@ -3479,9 +3508,25 @@ class GroundedAgentAdapter:
                         mapping,
                         holder,
                         checkpoint_id=checkpoint_id,
+                        **otherwise,
                     )
                 if refusal is not None:
                     return _replace_result(refusal)
+                # Another MCP server's error result reaches the session
+                # redacted, as a served tool's does (section 6.7).
+                if tool_name.startswith("mcp__"):
+                    redacted = self._redacted_error_result(
+                        _mcp_tool_result(tool_response)
+                    )
+                    if redacted is not None and isinstance(
+                        redacted.get("content"), list
+                    ):
+                        return {
+                            "hookSpecificOutput": {
+                                "hookEventName": "PostToolUse",
+                                "updatedMCPToolOutput": redacted["content"],
+                            }
+                        }
             except Exception as e:
                 logger.error("Post-call recorder failed: %s", e)
                 # Fail closed (section 5.18.8): a result this layer checks,
@@ -3938,6 +3983,9 @@ class GroundedAgentAdapter:
                         digest = self._shown_digest(tool_name, mapping1, args1)
                     except ValueError, TypeError:
                         digest = None
+                # What the call runs with is now what this callback checked:
+                # its outcome record compares with that (_ran_otherwise).
+                self._recheck_noted(holder, args1, mapping1)
                 self._record(
                     "allowed",
                     tool_name,

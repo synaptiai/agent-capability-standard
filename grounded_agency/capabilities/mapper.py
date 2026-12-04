@@ -38,6 +38,7 @@ from typing import TYPE_CHECKING, Any
 
 from ..errors import ErrorCode, Severity, ValidationError, text_form
 from ..remote_writes import binding_records as _remote_write_bindings
+from ..state.redaction import LOG_REDACTION
 from ..utils.git import SAFE_GIT_OPTIONS, git_dir_is_made, safe_git_environment
 from ..utils.sandbox import CHECKED_PERMISSION_MODES
 from .registry import CapabilityNode, CapabilityRegistry
@@ -47,6 +48,8 @@ if TYPE_CHECKING:
     from .bindings import ApprovalPolicy
 
 logger = logging.getLogger("grounded_agency.capabilities.mapper")
+# Each line it logs is redacted (section 6.7): a tool name may hold a secret.
+logger.addFilter(LOG_REDACTION)
 
 # Risk levels in ascending order; the higher of two levels is the stricter.
 RISK_LEVELS: tuple[str, ...] = ("low", "medium", "high")
@@ -779,6 +782,33 @@ def absolute_git_dir(cwd: str | None = None) -> str | None:
     return out[:-1]
 
 
+def git_location(cwd: str | None = None) -> tuple[str, str] | None:
+    """Where git finds a repository from ``cwd``: its absolute git directory
+    and its work tree, exactly as ``git rev-parse --absolute-git-dir
+    --show-toplevel`` prints them (a ``.git`` file naming another git
+    directory, and ``core.worktree``, applied), or None when git is not
+    installed, finds none or no work tree (a bare repository), or fails. A
+    restore of a checkpoint counts as a rollback only where both are the
+    ones it was taken in (section 5.18.3): a work tree that shares the
+    project's git directory is another tree."""
+    git = shutil.which("git")
+    if git is None:
+        return None
+    try:
+        done = _git(
+            git, _where(cwd), "rev-parse", "--absolute-git-dir", "--show-toplevel"
+        )
+    except OSError, ValueError, subprocess.SubprocessError:
+        return None
+    out = done.stdout.decode("utf-8", "surrogateescape")
+    if done.returncode != 0 or not out.endswith("\n"):
+        return None
+    lines = out[:-1].split("\n")
+    if len(lines) != 2 or not all(lines):
+        return None
+    return lines[0], lines[1]
+
+
 def git_dir_may_be_content(cwd: str | None = None) -> bool:
     """Whether the git directory git finds from ``cwd`` (this process's
     working directory when it is None) may be repository content: one git
@@ -1356,7 +1386,7 @@ class ToolCapabilityMapper:
         # worktrees share one object store) restores other state. The
         # adapter sets it from its checkpoint tracker; with None, every such
         # command is a gated mutation.
-        self.is_checkpoint_commit: Callable[[str, str], bool] | None = None
+        self.is_checkpoint_commit: Callable[[str, str, str], bool] | None = None
         # Whether git, run in a directory (the call's, or None for this
         # process's), may ask another host for an object it reads: a git
         # command the allow-list reads as `observe` takes the worst case
@@ -2223,19 +2253,20 @@ class ToolCapabilityMapper:
     def _restores_checkpoint(self, words: list[str], cwd: str | None) -> bool:
         """Whether `git stash pop|apply <commit>` (``words``) run in ``cwd``
         names, as its only argument, the full id of a commit the layer
-        recorded as a checkpoint taken in the git directory git finds from
-        ``cwd`` (:func:`absolute_git_dir`). A lookup that fails, and a
-        directory whose git directory git does not give, is a no."""
+        recorded as a checkpoint taken in the git directory and the work
+        tree git finds from ``cwd`` (:func:`git_location`). A lookup that
+        fails, and a directory whose git directory or work tree git does
+        not give, is a no."""
         if len(words) != 4 or not _COMMIT_ID.fullmatch(words[3]):
             return False
         recorded = self.is_checkpoint_commit
         if recorded is None:
             return False
-        git_dir = absolute_git_dir(cwd)
-        if git_dir is None:
+        location = git_location(cwd)
+        if location is None:
             return False
         try:
-            return bool(recorded(words[3], git_dir))
+            return bool(recorded(words[3], *location))
         except Exception:
             logger.exception("Could not look up checkpoint commit %s", words[3])
             return False

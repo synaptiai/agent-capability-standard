@@ -263,7 +263,7 @@ The command line is read with the shell's quoting rules and split into simple co
 | `git status`, `git log`, `git rev-parse`, `git ls-files`, and `git stash list` or `git stash show` as the line's only command with no option that writes (not in a partial clone, a repository with submodules, a shipped git directory, or one whose own configuration or hooks name a program git runs) | observe | low | No | No |
 | `git stash create`, the line's only command | checkpoint | low | No | No |
 | `git stash create` where the repository's own configuration (local, worktree, the files they include) names a program git runs (`core.fsmonitor` other than `true`/`false`, a filter, a diff or merge driver, a signature program, a pager) or its hooks hold `post-index-change`, as a project delivered with its `.git` can (take the first checkpoint with `create_checkpoint`) | checkpoint, execute, mutate, send | high | Yes | Yes |
-| `git stash pop <commit>` or `git stash apply <commit>`, the line's only command with no option, where `<commit>` is the full id of a commit a checkpoint of this adapter's scope recorded (the commit `git stash create` printed, kept as the checkpoint's `metadata["commit"]`), and the call runs in the git directory that checkpoint was taken in (`metadata["git_dir"]`, the absolute git directory git found where `git stash create` ran: a restore into another repository or a linked worktree, which shares the object store, restores other state) | rollback | medium | No (one taken earlier) | No |
+| `git stash pop <commit>` or `git stash apply <commit>`, the line's only command with no option, where `<commit>` is the full id of a commit a checkpoint of this adapter's scope recorded (the commit `git stash create` printed, kept as the checkpoint's `metadata["commit"]`), and the call runs in the git directory and the work tree that checkpoint was taken in (`metadata["git_dir"]` and `metadata["work_tree"]`, what `git rev-parse --absolute-git-dir --show-toplevel` printed where `git stash create` ran: a restore into another repository, a linked worktree, which shares the object store, or a tree that shares the git directory through a `.git` file or `core.worktree` restores other state) | rollback | medium | No (one taken earlier) | No |
 | Any other `git stash` (git applies any merge commit as if it were a stash): `pop` or `apply` of another revision, an abbreviated id or with an option, a bare `pop` or `apply` (they read `refs/stash`, where `git stash create` writes nothing), any other form (`store`, `push`, `drop`, none), and one in a line of several commands | mutate | high | Yes | Yes |
 | `rm`, `mv`, `chmod`, and the local git changes: `git reset`, `git checkout --`, `git clean`, `git branch -d`, `git stash push` | mutate | high | Yes | Yes |
 | A local git change, or a restore of anything but a recorded checkpoint, in a partial clone or a repository with submodules (`git reset` fetches the objects it lacks), or where the repository's configuration names a program git runs or its hooks hold `post-index-change`, `reference-transaction` or `post-checkout` (`mapper.git_change_may_run`); a recorded restore where the configuration names a program | mutate, send | high | Yes | Yes |
@@ -390,7 +390,7 @@ flowchart TB
 
 - **A refused output fails the call that ran.** A result that carries no output in its text, or whose output fails the contract (a missing field, an `evidence_anchors` that is not an array, a required `confidence` outside 0 to 1, a value that is not I-JSON), is `R402 EXECUTION_FAILED`: the call's record is `failed` with R402 and the call's id, and the call used its checkpoint and its decision. A `checkpoint` tool's call takes no checkpoint, and no call counts as a prerequisite that ran.
 - **Where it is checked.** A served tool checks its own result. A tool of another MCP server bound to a capability (`register_mcp_tool`, `load_bindings`), or one served with `require_layer=False`, is checked at PostToolUse, and the hook replaces a refused result with the refusal (`updatedMCPToolOutput`), so the model reads the refusal and not the output.
-- **Errors.** A result whose `is_error` is `True` is passed on; any other value is checked, since the session receives the result as no error.
+- **Errors.** A result whose `is_error` is `True` is passed on, not checked, with every secret in it replaced: a served tool's own error result, and an error its handler raises, which the tool returns as an error result with its text redacted rather than raising it to the SDK. Another server's error result is replaced with its redacted form where Claude Code passes it to PostToolUse as an error result; Claude Code 2.1.332 passes an MCP tool's error to PostToolUseFailure instead, where no hook can replace it (a host gap in `spec/SECURITY.md` §5.5). Any other value is checked, since the session receives the result as no error. The adapter's log lines, their tracebacks included, are redacted too, with the default patterns and the values registered with every adapter: a tool name that holds one is not logged.
 - **`GroundedAgentConfig(check_outputs=False)`** skips only the R402 check, and is outside class SL: the grounding policies and a minimum confidence still read the output the one text item carries, the text the session reads, as the I-JSON object it holds, whether or not it meets the output contract (a `confidence` that is not a number from 0 to 1 is refused with F504 `invalid_confidence`).
 
 ## Checkpoint Lifecycle
@@ -518,7 +518,7 @@ The ontology sets `requires_approval: true` on `execute`, `mutate` and `send`, a
 - **The binding when the decision arrives.** A decision counts against the binding as it is when it arrives: PreToolUse keeps the mapping it checked the call under, and the permission callback classifies the call again before it asks your callback and after your callback allows. A call whose binding changed in between (you registered the tool again, or a composite was loaded again because a tool it invokes was) is checked again under the new binding and, where it requires approval, refused with F502: the decision was asked under the other. The new binding's `min_approvers` above 1 or `role` is F502 too, and its `approval.expires` counts from PreToolUse's ask. Register a tool's binding before its calls, not while one waits for a decision.
 - **Changed arguments.** When your callback allows with an `updated_input` other than the input, the adapter classifies the new arguments again and refuses the call if they need approval (F502: the decision was on other arguments), or a checkpoint or prerequisite the call does not hold (F501, F503, V102).
 - **What the hook checked.** The permission callback decides only on what the PreToolUse hook checked of the call: the hook keeps, by `tool_use_id`, the digest of the input it checked, the call's directory and the time of its ask, until the call reports back or the callback refuses it (no boundary clears them). An input other than that one, as when another PreToolUse hook answers with `updatedInput`, is changed arguments: checked again against the secret and destination rules (F504), and refused when it needs a checkpoint the call does not hold (F501) or approval (F502). A call the hook has no record of is refused with R407. A call the hook passed that Claude Code's own rules allow without the callback (`allowed_tools`, an allow rule, `bypassPermissions`) runs with another hook's `updatedInput` unchecked: keep the tools such a hook rewrites out of those rules.
-- **Wrapping again.** Options `wrap_options()` returned can be wrapped again (after setting a `permission_prompt_tool_name` or a `permission_mode`, say): the hooks are kept, and the safety hook is replaced by one built for the options now wrapped.
+- **Wrapping again.** Options `wrap_options()` returned can be wrapped again (after setting a `permission_mode`, say): the hooks are kept, and the safety hook is replaced by one built for the options now wrapped.
 
 ### Who Decides
 
@@ -527,19 +527,19 @@ The ontology sets `requires_approval: true` on `execute`, `mutate` and `send`, a
 title: Who decides a call that requires approval
 ---
 flowchart TB
-  accDescr: In permission modes default, acceptEdits and plan, PreToolUse answers ask with F502; in any other mode it refuses with F502. If the wrapped options have a can_use_tool callback, the adapter's callback checks the checkpoint, calls yours, refuses a decision later than the binding's approval.expires, re-checks changed arguments and uses the checkpoint at the allow; anything but an allow is F502 and releases the hold. A permission prompt tool decides when there is one, a call that needs no checkpoint and whose binding sets no expiry. With neither, the call is refused with F502.
+  accDescr: In permission modes default, acceptEdits and plan, PreToolUse answers ask with F502; in any other mode it refuses with F502. If the wrapped options have a can_use_tool callback, the adapter's callback checks the checkpoint, calls yours, refuses a decision later than the binding's approval.expires, re-checks changed arguments and uses the checkpoint at the allow; anything but an allow is F502 and releases the hold. Without one, the call is refused with F502. Options that name a permission prompt tool are refused by wrap_options.
   mode{"Mode default, acceptEdits or plan?"} -->|no| f502["deny: F502"]
   mode -->|yes| ask["PreToolUse: ask, F502"]
   ask --> q1{"A can_use_tool callback?"}
   q1 -->|yes| cb["Yours decides; the adapter re-checks and uses the checkpoint"]
-  q1 -->|no| q2{"A permission prompt tool?"}
-  q2 -->|yes| ppt["Claude Code asks that tool; a call that needs a checkpoint was refused first, R407"]
-  q2 -->|no| none["deny: F502, no one can give it"]
+  q1 -->|no| none["deny: F502, no one can give it"]
 ```
 
 The adapter relies on a prompt only in the Claude Code permission modes that put it to a person: `default`, `acceptEdits` and `plan` (`grounded_agency.adapter.PROMPTING_PERMISSION_MODES`, not configurable). The mode is read from the hook input, else from the wrapped options' `permission_mode`. In `bypassPermissions` the documentation does not say that a hook's `"ask"` reaches the callback, in `auto` a classifier can answer the prompt, and `dontAsk` denies the call anyway, so in those modes, and in any mode the adapter does not know, a call that requires approval is refused with F502: it could otherwise run on a decision no person made. To run such a session, set `approval="off"`, which is outside class SL.
 
-The adapter installs no callback beside a permission prompt tool, because the SDK refuses the two together. It then never sees a call allowed, so it cannot check a checkpoint again at the allow, nor when the decision came: PreToolUse refuses a call that needs a checkpoint (R407), one whose binding sets `approval.expires` (F502) and one of a served tool (R407); the prompt tool decides the rest. With neither, the call is refused: no one can decide it.
+`wrap_options()` refuses options that name a `permission_prompt_tool_name` (`ValueError`): the SDK installs no `can_use_tool` beside one, and the adapter would then see neither the prompt tool's answer nor the call before it runs, so it could not check again arguments the answer changes (`updatedInput`), a binding registered again while it decided, or the checkpoint and the time of the decision at the allow. Decide approvals with a `can_use_tool` callback. Without one, a call that requires approval is refused: no one can decide it.
+
+A call Claude Code's own rules allow without the callback can still run with another hook's `updatedInput` (a host gap), and a binding can be registered again before a call reports back: the call's record then names the digest of what ran (`digest`, under the binding that ran) and what changed (`ran_otherwise`: `arguments`, `binding` or both), and the adapter logs a warning.
 
 Your callback is also called for the calls Claude Code asks about on its own account, whether or not their capability requires approval. When it refuses a call that requires approval, the adapter's answer is `F502 APPROVAL_REQUIRED: <tool> was not approved: <your message>`.
 
@@ -828,7 +828,11 @@ as fact, so it is refused, not redacted.
 `GroundedAgentConfig(grounding=GroundingPolicy(require={"search"}))` (one
 policy or a tuple), with a `search` tool that `create_grounded_mcp_server`
 serves, applies §5.20 to the output of each call of that tool: an output
-that is neither grounded nor marked inferred fails with F505. A policy that
+that is neither grounded nor marked inferred fails with F505. A policy
+applies to a call that performs a capability it requires as one of its
+`additional_capabilities` too (a `retrieve` tool bound with `generate`, under
+a policy requiring `generate`): each capability a call performs is a C in
+turn (§5.21.3). A policy that
 names a capability the ontology does not define is a `ValueError` naming
 V101. The call's argument names are what its `acs:` anchors may cite, and
 the adapter gives no `evidence_seen`: a hook sees the tool call, not the
@@ -1412,10 +1416,12 @@ class CheckpointTracker:
     # back from checkpoint_dir (another scope's) does not count
     def has_taken_since(self, when: datetime) -> bool: ...
     # Whether a checkpoint this tracker took (since `since`) recorded this
-    # commit as its restore point, in the git directory `git_dir` (any when
-    # omitted): what makes `git stash apply <commit>` run there a rollback
+    # commit as its restore point, in the git directory `git_dir` and the
+    # work tree `work_tree` (any when omitted): what makes
+    # `git stash apply <commit>` run there a rollback
     def has_commit(
-        self, commit: str, since: datetime | None = None, git_dir: str | None = None
+        self, commit: str, since: datetime | None = None,
+        git_dir: str | None = None, work_tree: str | None = None
     ) -> bool: ...
 
     # Hold the newest valid checkpoint no other call holds.

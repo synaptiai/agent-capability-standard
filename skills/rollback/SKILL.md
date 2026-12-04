@@ -346,6 +346,27 @@ hooks:
               rb_cwd_gd="$(rb_git -C "$CWD" rev-parse --absolute-git-dir 2>/dev/null)" || { rb_s=$?; rb_cwd_gd=""; [ "$rb_s" != 124 ] || rb_stalled="the repository of the call's directory"; }
               [ "$rb_cwd_gd" = "$GD" ] || GD=""
             fi
+            # ... and the project's work tree: a .git file naming the project's git
+            # directory, or core.worktree, gives another tree the same git directory,
+            # and a restore there writes the project's saved changes onto it. The
+            # call's work tree is the project's, and the project lies in it (an x
+            # printed after each answer, the one line break taken off).
+            if [ -n "$GD" ]; then
+              rb_ran_in="$(rb_git -C "${CWD:-$P}" rev-parse --show-toplevel 2>/dev/null && printf x)" || { rb_s=$?; rb_ran_in=""; [ "$rb_s" != 124 ] || rb_stalled="the repository of the call's directory"; }
+              rb_ours="$(rb_git -C "$P" rev-parse --show-toplevel 2>/dev/null && printf x)" || { rb_s=$?; rb_ours=""; [ "$rb_s" != 124 ] || rb_stalled="the project's repository"; }
+              rb_here="$(cd -- "$P" 2>/dev/null && pwd -P && printf x)" || rb_here=""
+              if [ -z "$rb_ours" ] || [ "$rb_ours" = x ] || [ "$rb_ran_in" != "$rb_ours" ] || [ -z "$rb_here" ]; then
+                GD=""
+              else
+                rb_nl="$(printf '\nx')"
+                rb_nl="${rb_nl%x}"
+                rb_ours="${rb_ours%x}"
+                rb_ours="${rb_ours%"$rb_nl"}"
+                rb_here="${rb_here%x}"
+                rb_here="${rb_here%"$rb_nl"}"
+                case "$rb_here/" in "$rb_ours"/*) ;; *) GD="" ;; esac
+              fi
+            fi
             KEY=""
             if [ -n "$GD" ] && [ -f "$GD/acs/checkpoints/key" ] && [ ! -L "$GD/acs/checkpoints/key" ]; then
               KEY="$(head -c 128 "$GD/acs/checkpoints/key" 2>/dev/null || true)"

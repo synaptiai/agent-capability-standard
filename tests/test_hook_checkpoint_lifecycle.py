@@ -391,6 +391,38 @@ def test_a_restore_looks_up_one_entry_not_the_history(tmp_path: Path) -> None:
     assert other.stderr.startswith("F501 CHECKPOINT_REQUIRED: ")
 
 
+@pytest.mark.parametrize("other", ["git_file", "core_worktree"])
+def test_a_restore_into_another_work_tree_is_gated(tmp_path: Path, other: str) -> None:
+    """Security round 10: a work tree that shares the project's git
+    directory (a `.git` file naming it, or core.worktree) is another tree,
+    and `git stash apply <commit>` there writes the project's saved changes
+    onto it: it is no rollback of the project's checkpoint, but a gated
+    call (F501 here, with no marker). The control restores in the project."""
+    project = _clean_repo(tmp_path / "proj")
+    _run(TAKE, _stash("git stash create", {"stdout": SHA}), project)
+    _run(STOP, {"hook_event_name": "Stop"}, project)
+    assert _restore(project, SHA).returncode == 0
+    payload = {
+        "tool_name": "Bash",
+        "tool_input": {"command": f"git stash apply {SHA}"},
+        "permission_mode": "default",
+        "tool_use_id": "r2",
+    }
+    if other == "git_file":
+        sub = project / "sub"
+        sub.mkdir()
+        (sub / ".git").write_text(f"gitdir: {project / '.git'}\n")
+        payload["cwd"] = str(sub)
+    else:
+        elsewhere = tmp_path / "elsewhere"
+        elsewhere.mkdir()
+        _git(project, "config", "core.worktree", str(elsewhere))
+        payload["cwd"] = str(project)
+    result = _run(PRE, payload, project, ACS_HOOK_APPROVAL="off")
+    assert result.returncode == 2
+    assert result.stderr.startswith("F501 CHECKPOINT_REQUIRED: ")
+
+
 def test_a_clean_tree_enters_no_commit(tmp_path: Path) -> None:
     _clean_repo(tmp_path)
     _run(TAKE, _stash("git stash create", {"stdout": ""}), tmp_path)

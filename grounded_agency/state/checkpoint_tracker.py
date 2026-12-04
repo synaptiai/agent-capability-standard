@@ -51,7 +51,7 @@ from typing import TYPE_CHECKING, Any
 from ..layer_records import refused_repository
 from ..utils.git import SAFE_GIT_OPTIONS, git_dir_is_made, safe_git_environment
 from ..utils.layer_dir import LayerDir, LinkedPathError, open_layer_dir
-from .redaction import DEFAULT_REDACTOR, Redactor
+from .redaction import DEFAULT_REDACTOR, LOG_REDACTION, Redactor
 
 try:  # POSIX: trackers that share a directory serialise their writes
     import fcntl as _fcntl
@@ -69,6 +69,8 @@ _ARCHIVE_DIR = "archive"
 _ARCHIVE_FILE = "pruned_checkpoints.jsonl"
 
 logger = logging.getLogger(__name__)
+# Each line it logs is redacted (section 6.7): a tool name may hold a secret.
+logger.addFilter(LOG_REDACTION)
 
 
 # STANDARD 1.2.0 section 5.18.6: a layer's maximum age is at most 30 minutes.
@@ -1054,16 +1056,19 @@ class CheckpointTracker:
         commit: str,
         since: datetime | None = None,
         git_dir: str | None = None,
+        work_tree: str | None = None,
     ) -> bool:
         """Whether a checkpoint this tracker took at or after ``since`` (any
         time when omitted) and not after now, valid or not, recorded
         ``commit`` as its restore point (``metadata["commit"]``, as ``git
         stash create`` printed it), in the git directory ``git_dir``
         (``metadata["git_dir"]``, the absolute git directory git found where
-        it was taken; any, or none, when ``git_dir`` is omitted): what lets
-        ``git stash pop|apply <commit>`` count as a rollback (section
-        5.18.3). A restore in another repository or worktree restores other
-        state. A checkpoint read back from the state file was taken in
+        it was taken; any, or none, when ``git_dir`` is omitted) and the work
+        tree ``work_tree`` (``metadata["work_tree"]``, the same way): what
+        lets ``git stash pop|apply <commit>`` count as a rollback (section
+        5.18.3). A restore in another repository, worktree or work tree
+        (one a ``.git`` file or ``core.worktree`` gives the same git
+        directory) restores other state. A checkpoint read back from the state file was taken in
         another scope and is not counted; one pruned from the history is not
         found."""
         with self._lock:
@@ -1072,6 +1077,7 @@ class CheckpointTracker:
                 c.id not in self._earlier
                 and c.metadata.get("commit") == commit
                 and (git_dir is None or c.metadata.get("git_dir") == git_dir)
+                and (work_tree is None or c.metadata.get("work_tree") == work_tree)
                 and (since is None or c.created_at >= since)
                 and c.created_at <= now
                 for c in self._all()
