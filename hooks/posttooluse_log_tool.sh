@@ -13,6 +13,12 @@
 # with no approval. POSIX sh, so a hook started by sh runs it too; each name
 # it sets starts with acs_. A directory's name is read with an x printed
 # after it and taken off with the line break, as a name may end in one.
+# The PATH the hook was given is kept, unnarrowed, in acs_given_path (and
+# ACS_HOOK_GIVEN_PATH across the restart under bash -p): the agent's commands
+# run with it, and the pre-tool-use hook reads it to classify them.
+case $- in *p*) acs_given_path=${ACS_HOOK_GIVEN_PATH-${PATH-}} ;; *) acs_given_path=${PATH-} ;; esac
+ACS_HOOK_GIVEN_PATH=$acs_given_path
+export ACS_HOOK_GIVEN_PATH
 acs_project=${CLAUDE_PROJECT_DIR:-${CLAUDE_PLUGIN_ROOT:-$PWD}}
 case $acs_project in /*) ;; *) acs_project=./$acs_project ;; esac
 acs_project=$(cd -P -- "$acs_project" 2> /dev/null && pwd -P && printf x) && acs_project=${acs_project%??} || acs_project=
