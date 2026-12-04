@@ -2136,14 +2136,24 @@ for entry in "${PERSIST_TOOLS[@]}"; do
       [[ "$SECRET_HELD" =~ ^[0-9a-f]{64}$ ]] || SECRET_HELD=""
     fi
     held=$(printf '%s' "$payload" | jq -r "$SECRET_MEMBER_JQ"' .tool_input | acs_held(false)' 2>/dev/null) || block "$unread"
+    # Each string as written (an empty line between two, so no string reads
+    # as the continuation of the one before), and apart from them each that
+    # holds a line break with its line breaks read as blanks (read as
+    # secret_in reads its folded pass: a Cookie header's value is read on its
+    # own lines only).
     stored=$(printf '%s' "$payload" | jq -r "$SECRET_MEMBER_JQ"'
       # join, in time linear in the text (the builtin join copies what it has built at each piece)
       def joined($s): (.[0:1] + (.[1:] | map($s + .))) | add // "";
+      .tool_input | [(.. | strings, (objects | keys_unsorted[])), acs_flag_pairs] + [.. | numbers | tojson]
+      | joined("\n\n") | split("\u0000") | joined(" ")' 2>/dev/null) || block "$unread"
+    folded=$(printf '%s' "$payload" | jq -r "$SECRET_MEMBER_JQ"'
+      def joined($s): (.[0:1] + (.[1:] | map($s + .))) | add // "";
       def blanked: split("\r") | joined(" ") | split("\n") | joined(" ");
-      .tool_input | [(.. | strings, (objects | keys_unsorted[])), acs_flag_pairs] as $s
-      | $s + [$s[] | select(index("\n") != null or index("\r") != null) | blanked] + [.. | numbers | tojson]
+      .tool_input | [(.. | strings, (objects | keys_unsorted[])), acs_flag_pairs]
+      | [.[] | select(index("\n") != null or index("\r") != null) | blanked]
       | joined("\n") | split("\u0000") | joined(" ")' 2>/dev/null) || block "$unread"
-    if [ "$held" = "true" ] || { [ "$held" = "false" ] && (set +o pipefail; secret_lines "$stored"); }; then
+    if [ "$held" = "true" ] || { [ "$held" = "false" ] && { (set +o pipefail; secret_lines "$stored") \
+      || { [ -n "$folded" ] && (set +o pipefail; SECRET_FOLDED_PASS=1 secret_lines "$folded"); }; }; }; then
       block "F504 CONSTRAINT_VIOLATED: $tool_name (persist): the data it would store holds what looks like a credential; persist where the secret is kept, or cite it by reference, not the secret (STANDARD 1.2.0 §5.18.10, §6.7)"
     fi
     [ "$held" = "false" ] || block "$unread"

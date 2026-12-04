@@ -121,10 +121,14 @@ hooks:
             if [ -n "$RECORD" ]; then
               # The record as a reader decodes it (escapes resolved: \u0067 is g):
               # each of its string values and member names, each read on its own,
-              # as it is and with its line breaks read as blanks, and each number's
-              # JSON text (secret_lines); never its JSON text as a whole, so no rule
-              # reads a match across two members, as the SDKs read data
-              DECODED="$(printf '%s' "$RECORD" | jq -rs 'def joined($s): (.[0:1] + (.[1:] | map($s + .))) | add // ""; if length == 1 and (.[0] | type) == "object" then .[0] | ((.. | strings, (objects | keys_unsorted[])) | ., (select(index("\n") != null or index("\r") != null) | split("\r") | joined(" ") | split("\n") | joined(" "))), (.. | numbers | tojson) else error("not one object") end' 2>/dev/null)" || {
+              # as it is (an empty line after each, so no string reads as the
+              # continuation of the one before) and, apart (DECODED_FOLDED, read as
+              # secret_in reads its folded pass), with its line breaks read as blanks,
+              # and each number's JSON text (secret_lines); never its JSON text as a
+              # whole, so no rule reads a match across two members, as the SDKs read
+              # data
+              DECODED_FOLDED="$(printf '%s' "$RECORD" | jq -rs 'def joined($s): (.[0:1] + (.[1:] | map($s + .))) | add // ""; if length == 1 and (.[0] | type) == "object" then .[0] | .. | strings, (objects | keys_unsorted[]) | select(index("\n") != null or index("\r") != null) | split("\r") | joined(" ") | split("\n") | joined(" ") else empty end' 2>/dev/null)" || DECODED_FOLDED=""
+              DECODED="$(printf '%s' "$RECORD" | jq -rs 'if length == 1 and (.[0] | type) == "object" then .[0] | ((.. | strings, (objects | keys_unsorted[])) | ., ""), (.. | numbers | tojson) else error("not one object") end' 2>/dev/null)" || {
                 echo "F504 CONSTRAINT_VIOLATED: the audit record is not one JSON object; append it as printf '%s\n' '<json>' >> \"\${CLAUDE_PROJECT_DIR:-.}/.claude/audit/records.jsonl\"" >&2
                 exit 2
               }
@@ -179,6 +183,7 @@ hooks:
                   ;;
               esac
               DECODED=""
+              DECODED_FOLDED=""
               # Any other command, read word by word (jq reads one of up to 16384
               # bytes in well under a second)
               reader_program() {
@@ -1055,6 +1060,7 @@ hooks:
             # A command in the one append form is read as its record's values
             # (DECODED, FLAGGED); any other command is read as text
             if [ "$HELD" = true ] || { [ -z "$RECORD" ] && secret_in "$CMD"; } || secret_lines "$DECODED" \
+              || { [ -n "$DECODED_FOLDED" ] && SECRET_FOLDED_PASS=1 secret_lines "$DECODED_FOLDED"; } \
               || { [ -n "$FLAGGED" ] && secret_lines "$FLAGGED"; }; then
               echo "F504 CONSTRAINT_VIOLATED: the audit record holds what looks like a credential; cite it by reference or digest (STANDARD 1.2.0 §6.7)" >&2
               exit 2

@@ -9340,7 +9340,14 @@ the continued cookie.
   after a line break followed by a space only, and after any escaped line
   break, read the same continuation (`_COOKIE_FOLD`: a line break followed
   by spaces or tabs, in the text `_decoded_lines`/`decodedLines` gives,
-  whose escaped line breaks and tabs are kept). All three give the same
+  whose escaped line breaks and tabs are kept). The callers that build one
+  text of several strings, each as written and with its line breaks read
+  as blanks (the pre-tool-use hook's persist scan, the persist skill's
+  content, the audit skill's record), read the blanked copies apart, as
+  `secret_in` reads its folded pass, and put an empty line between two
+  strings, so no string reads as the continuation of the one before; CI's
+  `test_they_agree_on_the_credential_vectors` caught the persist scan's
+  joined text in a first version. All three give the same
   verdict on 16 forms (a real or escaped LF or CRLF, then nothing, a space,
   a tab or an escaped tab) and on prose after a Cookie line, under bash 5
   and `/bin/bash` 3.2.

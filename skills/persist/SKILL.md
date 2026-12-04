@@ -306,8 +306,11 @@ hooks:
                  elif ($t.old_string | type) == "string" then $before | apply($t)
                  else $before end) as $after
               | ($before | straight) as $b | ($after | straight) as $a
-              # Each text read on its own, as it is and with its line breaks read as blanks
-              | def lines_of($texts): $texts + [$texts[] | select(index("\n") != null or index("\r") != null) | blanked]
+              # Each text read on its own, as it is (an empty line between two, so no text reads as the
+              # continuation of the one before) and, apart, with its line breaks read as blanks (as
+              # secret_in reads its folded pass: the value of a Cookie header is read on its own lines only)
+              | def lines_of($texts): $texts | joined("\n\n") | split("\u0000") | joined(" ");
+                def folded_of($texts): [$texts[] | select(index("\n") != null or index("\r") != null) | blanked]
                   | joined("\n") | split("\u0000") | joined(" ");
               # ... and the windows with their line breaks read as blanks (a credential on one line is
               # read in the lines the call adds), and decoded too where that changes either, so what the
@@ -315,9 +318,11 @@ hooks:
                 def sides($r): [$r.after, $r.before] | map(blanked)
                   | (if map(decoded) != . then map(. + "\n" + decoded) else . end) | map(split("\u0000") | joined(" "));
                 ($carried + [added($b; $a)] | group_by(.) | map(.[0])) as $texts
-              | [lines_of($texts + ($texts | map(decoded) - $texts))]
+              | ($texts + ($texts | map(decoded) - $texts)) as $all
+              | [lines_of($all)]
                 + (if ($t.content | type) == "string" or $b == $a then ["", ""] else region($b; $a)
                    | if ($a | contains("PRIVATE KEY")) and inkey(.) then "" | halt_error(4) else sides(.) end end)
+                + [folded_of($all)]
             ' 2>/dev/null)" || STATUS=$?
             case "$STATUS" in
               0) ;;
@@ -328,6 +333,7 @@ hooks:
             # The three texts: what the call carries and the lines it adds, and the changed lines
             # with the lines around them as the file will hold them and as it holds them now
             CONTENT="$(printf '%s' "$READ" | jq -r '.[0]' 2>/dev/null)" &&
+              FOLDED="$(printf '%s' "$READ" | jq -r '.[3]' 2>/dev/null)" &&
               AFTER="$(printf '%s' "$READ" | jq -r '.[1]' 2>/dev/null)" &&
               WAS="$(printf '%s' "$READ" | jq -r '.[2]' 2>/dev/null)" ||
               { echo "R407 SAFETY_CHECK_FAILED: cannot read the tool call or the file it writes (jq is required)" >&2; exit 2; }
@@ -492,7 +498,7 @@ hooks:
             )
             # END secret-scan
             # Memory is read back as fact, so a credential is refused, not redacted
-            if secret_lines "$CONTENT"; then
+            if secret_lines "$CONTENT" || { [ -n "$FOLDED" ] && SECRET_FOLDED_PASS=1 secret_lines "$FOLDED"; }; then
               echo "F504 CONSTRAINT_VIOLATED: the content holds what looks like a credential; persist where the secret is kept, not the secret (STANDARD 1.2.0 §6.7)" >&2
               exit 2
             fi
