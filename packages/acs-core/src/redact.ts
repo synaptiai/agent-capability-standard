@@ -32,7 +32,8 @@
  * quoted whole, `-H "Authorization: ..."`, read to its closing quote),
  * `Cookie` and `Set-Cookie` header values whole (a header line to the end
  * of its line, a header line quoted whole or a quoted member to its closing
- * quote, an unquoted member to a blank, `,` or `;`), curl's cookie option
+ * quote, an unquoted member to the end of its line or a quote, as the
+ * refusal rule reads it: `cookie=theme=dark; sid=...`), curl's cookie option
  * given a cookie (`-b 'sid=...'`, `--cookie sid=...`: a name and `=`, or
  * its JSON escape `\u003d`, within its first 64 characters), `Bearer`
  * tokens (after a blank, an escaped line break or tab, or a percent-encoded
@@ -532,9 +533,10 @@ export const DEFAULT_PATTERNS: readonly RegExp[] = [
   // end of its line (a cookie string holds blanks: `a=1; sid=...`; a
   // Set-Cookie line's attributes go with it) ...
   new RegExp(`(?:set-)?cookie${GAP}*:${GAP}*(?<secret>${valueChar()}${LINE_CHAR}{3,})`, 'dgi'),
-  // ... or, after `=` or a quote that does not close on its line, to a
-  // blank, `,` or `;`.
-  new RegExp(`${COOKIE}(?:${QUOTE})?(?<secret>${valueChar(',;')}{4,})`, 'dgi'),
+  // ... or, after `=` or a quote that does not close on its line, to the end
+  // of its line or a quote, as the refusal rule reads it (COOKIE_VALUE:
+  // `cookie=theme=dark; sid=...`).
+  new RegExp(`${COOKIE}(?:${QUOTE})?(?<secret>${valueChar()}${LINE_CHAR}{3,})`, 'dgi'),
   // curl's cookie option given a cookie string (`-b 'sid=...'`, `--cookie
   // sid=...`, not a cookie file's name: a name and `=` within its first 64
   // characters), quoted ...

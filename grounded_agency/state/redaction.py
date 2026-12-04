@@ -35,7 +35,8 @@ and ``packages/acs-core/src/redact.ts`` holds the same ones) recognise:
   end of its line (``Cookie: a=1; sid=...``), a header line quoted whole
   (``-H 'Cookie: ...'``) or a quoted member (``{"Cookie": "..."}``) to its
   closing quote, an unquoted member or one whose quote does not close on
-  its line to a blank, ``,`` or ``;``; and curl's cookie option given a
+  its line to the end of its line or a quote, as the refusal rule reads it
+  (``cookie=theme=dark; sid=...``); and curl's cookie option given a
   cookie (``-b 'sid=...'``, ``--cookie sid=...``: a name and ``=``, or its
   JSON escape ``\\u003d``, within its first 64 characters, so a cookie
   file's name and another program's ``-b`` stay);
@@ -581,10 +582,11 @@ DEFAULT_PATTERNS: tuple[re.Pattern[str], ...] = (
         rf"(?:set-)?cookie{_GAP}*:{_GAP}*(?P<secret>{_value_char()}{_LINE_CHAR}{{3,}})",
         re.ASCII | re.IGNORECASE,
     ),
-    # ... or, after `=` or a quote that does not close on its line, to a
-    # blank, `,` or `;`.
+    # ... or, after `=` or a quote that does not close on its line, to the
+    # end of its line or a quote, as the refusal rule reads it
+    # (_COOKIE_VALUE: `cookie=theme=dark; sid=...`).
     re.compile(
-        rf"{_COOKIE}(?:{_QUOTE})?(?P<secret>{_value_char(',;')}{{4,}})",
+        rf"{_COOKIE}(?:{_QUOTE})?(?P<secret>{_value_char()}{_LINE_CHAR}{{3,}})",
         re.ASCII | re.IGNORECASE,
     ),
     # curl's cookie option given a cookie string (`-b 'sid=...'`, `--cookie

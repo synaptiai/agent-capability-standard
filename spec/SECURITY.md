@@ -379,6 +379,8 @@ The reference implementations enforce this by code:
   `password=&quot;<secret>&quot;`; a `&`, `,` or `;` that ends it stays, and
   a query string's parameters after a credential go with it:
   `?token=<secret>&page=2` keeps `?token=[REDACTED]`),
+  a `Cookie` value after `=`, or after a quote that does not close on its
+  line, is read to the end of its line (`cookie=theme=dark; sid=<secret>`),
   curl's cookie option whose `=` is `\u003d` (Gson) holds a cookie, a
   user option whose `=` is `\u003d` keeps `user:[REDACTED]`, and a
   credential on the line after an `Authorization` scheme that ends its line
