@@ -16,7 +16,7 @@ import type { CapabilityId, DeclaredFlags } from './ontology.js';
 
 /** The applied profiles, as `groundedTool`'s `profiles` option takes them. */
 export interface BindingProfiles {
-  /** The profiles as given: part of every record's `config_sha256` (§5.18.8). */
+  /** The profiles as checked, a frozen copy: part of every record's `config_sha256` (§5.18.8). */
   readonly documents: readonly Json[];
   /** The effective flags of `capability` under the profiles, with a tool's declared flags (`CoreContext.profileFlags`). */
   flags(capability: CapabilityId, declared?: DeclaredFlags): ProfileFlags;
@@ -48,20 +48,41 @@ function warningText(d: Diagnostic): string {
 }
 
 /**
+ * A deep-frozen copy of `value` as JSON, the form the core reads it in:
+ * the parse of its JSON text, every object and array in it frozen.
+ */
+export function frozenJson<T>(value: T): T {
+  const freeze = (v: unknown): unknown => {
+    if (typeof v === 'object' && v !== null) {
+      for (const member of Object.values(v)) freeze(member);
+      Object.freeze(v);
+    }
+    return v;
+  };
+  return freeze(JSON.parse(JSON.stringify(value)) as unknown) as T;
+}
+
+/**
  * Check `documents` with the core and keep what a grounded tool applies.
  * Throws the core's error (`CoreError`, kind `bad_request`, with the
  * diagnostics of §5.21.2) for a profile with an error. Reports each
  * warning (a misspelled top-level member is W604, and ignored) to
  * `onWarning`, and keeps them as `warnings` (§5.21.4).
+ *
+ * The documents are copied when they are checked (`frozenJson`), and the
+ * check, the rules, the flags and `documents` (and so `config_sha256`)
+ * all read that copy: a later change to the caller's objects changes none
+ * of them (security round 11). The rules and the flags the core returns
+ * are frozen copies too.
  */
 export function bindingProfiles(
   core: ProfileCore,
   documents: readonly Json[],
   options: BindingProfilesOptions = {},
 ): BindingProfiles {
-  const list = Object.freeze([...documents]);
-  const policy = core.profilePolicy([...list]);
-  const warnings = Object.freeze(core.checkProfiles([...list]).diagnostics.filter((d) => d.severity === 'warning'));
+  const list = frozenJson([...documents]);
+  const policy = frozenJson(core.profilePolicy([...list]));
+  const warnings = frozenJson(core.checkProfiles([...list]).diagnostics.filter((d) => d.severity === 'warning'));
   const report = options.onWarning ?? ((d: Diagnostic) => console.warn(warningText(d)));
   for (const w of warnings) report(w);
   const flags = new Map<string, ProfileFlags>();
@@ -73,7 +94,7 @@ export function bindingProfiles(
       const key = JSON.stringify([capability, declared ?? null]);
       let found = flags.get(key);
       if (found === undefined) {
-        found = core.profileFlags([...list], capability, declared);
+        found = frozenJson(core.profileFlags([...list], capability, declared));
         flags.set(key, found);
       }
       return found;

@@ -3,9 +3,13 @@
 import { defineTool, type ThreadState } from '@standardagents/spec';
 import { afterEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
+import type { Json } from '@synaptiai/acs-core';
+import type { ProfileFlags, ProfilePolicy } from '@synaptiai/acs-core/wasm';
 import { decideApproval, requestApproval } from '../src/acs/approval.js';
 import { groundedTool } from '../src/acs/grounded.js';
 import { configureLayer, registerTools, resetLayer } from '../src/acs/layer.js';
+import { effectiveFlags, type CapabilityId } from '../src/acs/ontology.js';
+import { bindingProfiles, type BindingProfiles } from '../src/acs/profiles.js';
 import { readTrace } from '../src/acs/records.js';
 import { memoryThread, user, type MemoryThread } from './memory_thread.js';
 
@@ -365,5 +369,85 @@ describe("no route through a composite's state reaches the runtime's own invokeT
     expect(typeof (given as unknown as Raw).queueTool).toBe('undefined');
     expect(Object.values(routes(given!)).some((raw) => typeof raw?.invokeTool === 'function' || typeof raw?.queueTool === 'function')).toBe(false);
     expect(given!.threadId).toBe('thread-1');
+  });
+});
+
+describe('a checked profile is the one applied, whatever the caller changes later', () => {
+  // bindingProfiles froze only the outer list and computed flags lazily
+  // from the caller's own objects, and the digest read them live: a change
+  // after the check applied to capabilities not yet asked for and moved
+  // config_sha256, a mix of rules no single profile states.
+  type Doc = { domain: string; block: string[] };
+  /** A core whose flags require an approval for each capability a document's `block` names. */
+  const core = (policy: ProfilePolicy = { minimum_confidence: null, grounding: [], destinations: [], trust_weights: {} }) => ({
+    checkProfiles: () => ({ diagnostics: [], suggestions: [] }),
+    profileFlags: (docs: Json[], capability: CapabilityId): ProfileFlags => {
+      const blocked = (docs as unknown as Doc[]).some((d) => d.block.includes(capability));
+      return { ...effectiveFlags(capability).flags, ...(blocked ? { requires_approval: true } : {}), person: blocked };
+    },
+    profilePolicy: (): ProfilePolicy => policy,
+  });
+
+  it('flags of a capability not yet asked for', () => {
+    const doc: Doc = { domain: 'd', block: ['retrieve', 'search'] };
+    const profiles = bindingProfiles(core(), [doc as unknown as Json]);
+    expect(profiles.flags('retrieve').requires_approval).toBe(true);
+    doc.block.length = 0;
+    expect(profiles.flags('search').requires_approval).toBe(true);
+    expect(profiles.documents).toEqual([{ domain: 'd', block: ['retrieve', 'search'] }]);
+  });
+
+  it('the rules the core returned', () => {
+    const policy: ProfilePolicy = { minimum_confidence: null, grounding: [], destinations: [['https://ok.example/*']], trust_weights: {} };
+    const profiles = bindingProfiles(core(policy), [{ domain: 'd', block: [] }]);
+    policy.destinations[0]!.push('https://*');
+    policy.destinations.push(['*']);
+    expect(profiles.policy.destinations).toEqual([['https://ok.example/*']]);
+  });
+
+  const digestOfCall = async (profiles: BindingProfiles, change?: () => void): Promise<string | undefined> => {
+    const tool = groundedTool({
+      name: 'look',
+      capability: 'retrieve',
+      description: 'look',
+      args: passthrough,
+      profiles,
+      execute: async () => ({ data: {}, confidence: 1, evidence_anchors: [{ ref: 'file:a', kind: 'file' }] }) as never,
+    });
+    change?.();
+    const t = memoryThread();
+    const result = await tool.execute(t.state, {});
+    expect(result.status).toBe('success');
+    return (await readTrace(t.state)).at(-1)?.recorded_by?.config_sha256;
+  };
+
+  it('config_sha256', async () => {
+    const changed: Doc = { domain: 'd', block: ['delete'] };
+    const untouched: Doc = { domain: 'd', block: ['delete'] };
+    const a = await digestOfCall(bindingProfiles(core(), [changed as unknown as Json]), () => changed.block.push('mutate'));
+    const b = await digestOfCall(bindingProfiles(core(), [untouched as unknown as Json]));
+    expect(a).toBe(b);
+  });
+
+  it('config_sha256 of profiles built by hand', async () => {
+    const byHand = (doc: Doc): BindingProfiles => ({
+      documents: [doc as unknown as Json],
+      flags: (c) => ({ ...effectiveFlags(c).flags, person: false }),
+      policy: { minimum_confidence: null, grounding: [], destinations: [], trust_weights: {} },
+      warnings: [],
+    });
+    const changed: Doc = { domain: 'd', block: [] };
+    const a = await digestOfCall(byHand(changed), () => changed.block.push('mutate'));
+    const b = await digestOfCall(byHand({ domain: 'd', block: [] }));
+    expect(a).toBe(b);
+  });
+
+  it('control: profiles left as they are', async () => {
+    const doc: Doc = { domain: 'd', block: ['search'] };
+    const profiles = bindingProfiles(core(), [doc as unknown as Json]);
+    expect(profiles.flags('search').requires_approval).toBe(true);
+    expect(profiles.flags('retrieve').requires_approval).toBe(false);
+    const other = await digestOfCall(bindingProfiles(core(), [{ domain: 'd', block: ['delete'] }]));
+    expect(await digestOfCall(profiles)).not.toBe(other);
   });
 });

@@ -98,7 +98,7 @@ import {
 } from '@synaptiai/acs-core';
 import { notifyEvidence } from './evidence.js';
 import { destinationPolicies, layerProfiles, layerSecrets, registeredTool, registerSecrets } from './layer.js';
-import { confidenceFailure, type BindingProfiles } from './profiles.js';
+import { confidenceFailure, frozenJson, type BindingProfiles } from './profiles.js';
 import {
   CAPABILITIES,
   ONTOLOGY_VERSION,
@@ -1663,10 +1663,20 @@ export function groundedTool<C extends CapabilityId, Args extends ToolArgs>(
   // policies in force at the call. The digest is computed again when
   // configureLayer puts other destination policies in force, so calls
   // decided under other rules carry another digest (security round 10).
+  // The profiles' documents as they are now (`bindingProfiles` gives a
+  // frozen copy already; profiles built by hand are copied here), so a
+  // later change to them does not change the digest (security round 11).
+  const documentsOf = (profiles: BindingProfiles): readonly Json[] => {
+    try {
+      return frozenJson(profiles.documents);
+    } catch {
+      return profiles.documents;
+    }
+  };
   const settings = {
     checkpoint_max_age_ms: maxAge,
-    ...(options.profiles !== undefined ? { profiles: options.profiles.documents } : {}),
-    ...(fromLayer !== null && fromLayer !== options.profiles ? { layer_profiles: fromLayer.documents } : {}),
+    ...(options.profiles !== undefined ? { profiles: documentsOf(options.profiles) } : {}),
+    ...(fromLayer !== null && fromLayer !== options.profiles ? { layer_profiles: documentsOf(fromLayer) } : {}),
     ...(options.grounding !== undefined ? { grounding: groundingPolicies(options.grounding) } : {}),
   };
   let layer: { destinations: readonly (readonly string[])[]; record: Promise<RecordedBy> } | undefined;

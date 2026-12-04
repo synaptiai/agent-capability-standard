@@ -905,7 +905,10 @@ A grounded tool takes four more options:
   of `@synaptiai/acs-core/wasm`, once, passed to every tool, or to
   `configureLayer({ profiles })` before the tools are defined, which applies
   them to every grounded tool beside its own (a tool defined before the
-  layer's profiles changed refuses its calls, R407). They raise
+  layer's profiles changed refuses its calls, R407). `bindingProfiles`
+  copies the documents when it checks them and freezes the copy: the
+  flags, the rules and `config_sha256` all come from that copy, so a later
+  change to the caller's objects changes none of them. They raise
   each capability's flags at the call's effective risk, with the tools it
   `invokes`, and a composite's flags for what the tools it invokes perform,
   transitively, so profiles given to a composite alone reach its nested
