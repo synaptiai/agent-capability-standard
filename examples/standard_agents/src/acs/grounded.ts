@@ -721,6 +721,60 @@ function pendingRules(thread: string, tool: string, definition: object): Enclosi
   };
 }
 
+/** The two members of a thread's state the layer gives a tool's code in place of the runtime's. */
+type Invocation = Pick<ThreadState, 'invokeTool' | 'queueTool'>;
+
+/**
+ * The runtime's `state` as a tool's own code sees it: every member read
+ * from it, functions bound to it, except `invokeTool` and `queueTool`,
+ * which are `invocation`'s (absent where it has none). No route through
+ * the view reaches the runtime's own two (security round 11): a property
+ * descriptor states the value a read gives, the view's prototype is
+ * `Object.prototype` (not the state's class), a name found only on
+ * `Object.prototype` (`valueOf`, `__proto__`, `__lookupGetter__`) and
+ * `constructor` are read with the view itself as the receiver, and the two
+ * members cannot be set, deleted or defined. The proxy's target is an
+ * empty object of its own, so a frozen or class-instance state is viewed
+ * the same way: the proxy invariants bind only what the target holds.
+ */
+function guardedState(state: ThreadState, invocation: Partial<Invocation>): ThreadState {
+  const shadowed = (key: PropertyKey): key is keyof Invocation => key === 'invokeTool' || key === 'queueTool';
+  // A name the state has below Object.prototype, other than `constructor`
+  // (whose `prototype` holds the class's own methods).
+  const forwarded = (key: PropertyKey): boolean => {
+    if (key === 'constructor') return false;
+    for (let o: object | null = state; o !== null && o !== Object.prototype; o = Reflect.getPrototypeOf(o)) {
+      if (Reflect.getOwnPropertyDescriptor(o, key) !== undefined) return true;
+    }
+    return false;
+  };
+  const read = (key: PropertyKey, receiver: unknown): unknown => {
+    if (shadowed(key)) return invocation[key];
+    if (!forwarded(key)) return Reflect.get(Object.prototype, key, receiver);
+    const value = Reflect.get(state, key, state) as unknown;
+    return typeof value === 'function' ? (value as (...a: unknown[]) => unknown).bind(state) : value;
+  };
+  const handler: ProxyHandler<object> = {
+    get: (_target, key, receiver) => read(key, receiver),
+    has: (_target, key) => (shadowed(key) ? invocation[key] !== undefined : Reflect.has(state, key)),
+    ownKeys: () => Reflect.ownKeys(state).filter((key) => !shadowed(key) || invocation[key] !== undefined),
+    getOwnPropertyDescriptor: (_target, key) => {
+      const own = shadowed(key) ? invocation[key] !== undefined : Reflect.getOwnPropertyDescriptor(state, key) !== undefined;
+      if (!own) return undefined;
+      const described = Reflect.getOwnPropertyDescriptor(state, key);
+      return { value: read(key, view), writable: false, enumerable: described?.enumerable ?? true, configurable: true };
+    },
+    getPrototypeOf: () => Object.prototype,
+    setPrototypeOf: () => false,
+    set: (_target, key, value) => !shadowed(key) && Reflect.set(state, key, value, state),
+    deleteProperty: (_target, key) => !shadowed(key) && Reflect.deleteProperty(state, key),
+    defineProperty: () => false,
+    preventExtensions: () => false,
+  };
+  const view = new Proxy({}, handler) as ThreadState;
+  return view;
+}
+
 /**
  * The arguments a composite's code hands a nested or queued call, as the
  * layer checks, records and runs them: one inert copy, the parse of their
@@ -740,8 +794,9 @@ function inertCopy(given: Record<string, unknown>): Record<string, unknown> {
  * issues a nesting token for a grounded or control tool it lists, and checks
  * and records itself a call of a listed tool defined with plain
  * `defineTool` and a binding record (`invokePlain`); and a `queueTool` that
- * queues only a listed grounded or control tool. Once the composite's call
- * has ended, an invocation through it is not a nested call (§5.18.4): its
+ * queues only a listed grounded or control tool (`guardedState`: no other
+ * route through the state reaches the runtime's own two). Once the
+ * composite's call has ended, an invocation through it is not a nested call (§5.18.4): its
  * code kept the state and invoked later, or did not wait for the
  * invocation. It is refused with F504, not run uncovered: a plain tool it
  * reaches has no wrapper to check it as a call of its own.
@@ -1355,14 +1410,7 @@ function nestingState(
     state.queueTool(tool, copy);
   };
 
-  return new Proxy(state, {
-    get(target, property) {
-      if (property === 'invokeTool') return invokeTool;
-      if (property === 'queueTool') return queueTool;
-      const value = Reflect.get(target, property, target) as unknown;
-      return typeof value === 'function' ? (value as (...a: unknown[]) => unknown).bind(target) : value;
-    },
-  });
+  return guardedState(state, { invokeTool, queueTool });
 }
 
 /** What the checks before a call decided. */
@@ -2090,7 +2138,10 @@ export function groundedTool<C extends CapabilityId, Args extends ToolArgs>(
   const callOf = async (state: ThreadState, args: z.infer<Args>, read: { secrets: readonly string[] }): Promise<ToolResult> => {
     let secrets: readonly string[];
     try {
-      secrets = await secretsOf(state);
+      // The tool's own code, which may keep what it is given: a view of the
+      // state with no invokeTool or queueTool, since no invocation can be a
+      // nested call before the call is checked (guardedState).
+      secrets = await secretsOf(guardedState(state, {}));
       read.secrets = secrets;
     } catch (cause) {
       // The layer cannot tell what the call's data may hold, so it refuses

@@ -684,7 +684,12 @@ export default groundedTool({
 - **The list is enforced twice.** The binding passes the names as the tool's
   `uses` (an empty list for a tool with no `invokes`), so a runtime that
   enforces `uses` refuses `invokeTool` and `queueTool` outside the list. The
-  wrapper refuses one itself (F504) and records it.
+  wrapper refuses one itself (F504) and records it. The state the
+  composite's code gets is a view of the runtime's in which no property
+  descriptor, prototype, `valueOf()` or `constructor` reaches the runtime's
+  own `invokeTool` or `queueTool`, whether the runtime's state is a plain,
+  frozen or class-instance object; a tool's `secrets` function gets a view
+  with neither.
 - **Nesting tokens.** Each invocation the composite's own code makes while
   it runs issues a one-shot token for that tool, those arguments and that
   execution, carrying what the composite's call held. A grounded tool that
@@ -758,7 +763,9 @@ export default groundedTool({
   enumerable afterwards is not listed (F504), and a later change to the
   options object changes nothing.
 - **What `invokes` cannot bound.** The composite's own code can still write
-  the store or reach the network directly, so the flags it takes from
+  the store or reach the network directly, call a tool's `execute` itself,
+  or invoke a tool in another thread (`getParentThread`, `getChildThread`),
+  so the flags it takes from
   `invokes` are a lower bound. Declare `flags` or `additional_capabilities`
   for what it does itself.
 - **Rules that reach a nested call without a token.** The destination
