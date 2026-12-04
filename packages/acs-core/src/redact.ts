@@ -61,7 +61,9 @@
  * escapes, or `&` as HTML writes it, `&amp;`, `&#38;`, `&#x26;`),
  * and a header or credential given as a name/value pair or a `[name, value]`
  * tuple in JSON or code text (`"name": "Authorization", "value": "Basic
- * ..."`, `('Cookie', 'sid=...')`); quotes around a name and a value may be
+ * ..."`, `('Cookie', 'sid=...')`; a value with no closing quote on its line
+ * after a scheme other than the five, that word and the credential after it,
+ * as the refusal rule reads it); quotes around a name and a value may be
  * escaped (`{\"password\": \"...\"}`, JSON text inside a JSON string), or
  * written as their code point's JSON escape (`\u0022`, as .NET writes JSON
  * text inside a JSON string). A token may start right after the JSON escape
@@ -257,6 +259,12 @@ const BEARER_GAP = `(?:${GAP}|%(?:20|09|0[aAdD]))`;
  * value that may hold blanks is not read again from each blank of the run.
  */
 const BLANKS = `${GAP}*(?!${GAP})`;
+
+/**
+ * A blank within a line: a space or a tab, or an escaped tab (`\t`, escaped
+ * once or more), which the refusal rule decodes to a blank.
+ */
+const LINE_GAP = '(?:[ \\t]|\\\\+t)';
 
 /**
  * One character (code point) of a value: not whitespace, a quote, a
@@ -483,14 +491,14 @@ export const DEFAULT_PATTERNS: readonly RegExp[] = [
   // word was a scheme ...
   new RegExp(
     `${AUTHORIZATION}(?:${QUOTE})?(?!${SCHEMES}${GAP})` +
-      `(?<secret>${valueChar(',;')}+(?:[ \\t]+${valueChar(',;')}+)?)`,
+      `(?<secret>${valueChar(',;')}+(?:${LINE_GAP}+${valueChar(',;')}+)?)`,
     'dgi',
   ),
   // ... and, after a scheme that ends its line (`ApiKey` then a line break,
   // as written or as its JSON escape), the credential on the next line, as
   // the refusal rule reads it (AUTHORIZATION_SCHEME_VALUE) ...
   new RegExp(
-    `${AUTHORIZATION}(?:${QUOTE})?[A-Za-z][A-Za-z0-9._-]*[ \\t]*` +
+    `${AUTHORIZATION}(?:${QUOTE})?[A-Za-z][A-Za-z0-9._-]*${LINE_GAP}*` +
       `(?:[\\n\\r]|\\\\+[nr])${GAP}*(?<secret>[A-Za-z0-9._~+/=-]{8,})`,
     'dgi',
   ),
@@ -500,8 +508,16 @@ export const DEFAULT_PATTERNS: readonly RegExp[] = [
   // tuple in text: its value, of four characters or more, read to its
   // closing quote (`"Cookie", "theme=dark; sid=..."`) ...
   ...quotedForms(`(?:${TUPLE_HEAD}|${PAIR_HEAD})`, VALUE_SCHEME),
-  // ... or, with no closing quote on its line, to a blank, `,` or `;`.
-  new RegExp(`(?:${TUPLE_TEXT}|${PAIR_TEXT})(?<secret>${valueChar(',;')}{4,})`, 'dgi'),
+  // ... or, with no closing quote on its line, to a blank, `,` or `;`: a
+  // first word (a scheme other than the five, or the credential), and the
+  // word after it when that starts with 8 token characters, after blanks or
+  // a line break, as the refusal rule reads a value after any scheme
+  // (PAIR_SCHEME_VALUE_TEXT).
+  new RegExp(
+    `(?:${TUPLE_TEXT}|${PAIR_TEXT})` +
+      `(?<secret>${valueChar(',;')}+${GAP}+(?=[A-Za-z0-9._~+/=-]{8})${valueChar(',;')}+|${valueChar(',;')}{4,})`,
+    'dgi',
+  ),
   // Cookie and Set-Cookie header values: a quoted value (`"Cookie": "..."`,
   // `{'Cookie': '...'}`) read to its closing quote, whitespace and all ...
   ...quotedForms(COOKIE),

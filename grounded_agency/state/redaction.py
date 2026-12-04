@@ -92,7 +92,9 @@ and ``packages/acs-core/src/redact.ts`` holds the same ones) recognise:
   tuple in JSON or code text (``"name": "Authorization", "value": "Basic
   ..."``, ``('Cookie', 'sid=...')``), its quotes escaped or not: its value,
   of 4 or more characters, read to its closing quote as above (a
-  ``Cookie`` header's later cookies too).
+  ``Cookie`` header's later cookies too), or, with no closing quote on its
+  line, to a blank, ``,`` or ``;`` (after a scheme other than the five,
+  that word and the credential after it, as the refusal rule reads it).
 
 Wherever these read a quote, it may also be written as the JSON escape of
 its code point (``\\u0022``, ``\\u0027``: .NET writes JSON text inside a
@@ -313,6 +315,9 @@ _BEARER_GAP = rf"(?:{_GAP}|%(?:20|09|0[aAdD]))"
 # A run of blanks, read whole: a value after it starts after the run, so a
 # value that may hold blanks is not read again from each blank of the run.
 _BLANKS = rf"{_GAP}*(?!{_GAP})"
+# A blank within a line: a space or a tab, or an escaped tab (`\\t`,
+# escaped once or more), which the refusal rule decodes to a blank.
+_LINE_GAP = r"(?:[ \t]|\\+t)"
 
 
 def _value_char(excluded: str = "") -> str:
@@ -526,14 +531,14 @@ DEFAULT_PATTERNS: tuple[re.Pattern[str], ...] = (
     # whether or not the word was a scheme ...
     re.compile(
         rf"{_AUTHORIZATION}(?:{_QUOTE})?(?!{_SCHEMES}{_GAP})"
-        rf"(?P<secret>{_value_char(',;')}+(?:[ \t]+{_value_char(',;')}+)?)",
+        rf"(?P<secret>{_value_char(',;')}+(?:{_LINE_GAP}+{_value_char(',;')}+)?)",
         re.ASCII | re.IGNORECASE,
     ),
     # ... and, after a scheme that ends its line (`ApiKey` then a line break,
     # as written or as its JSON escape), the credential on the next line, as
     # the refusal rule reads it (_AUTHORIZATION_SCHEME_VALUE) ...
     re.compile(
-        rf"{_AUTHORIZATION}(?:{_QUOTE})?[A-Za-z][A-Za-z0-9._-]*[ \t]*"
+        rf"{_AUTHORIZATION}(?:{_QUOTE})?[A-Za-z][A-Za-z0-9._-]*{_LINE_GAP}*"
         rf"(?:[\n\r]|\\+[nr]){_GAP}*(?P<secret>[A-Za-z0-9._~+/=-]{{8,}})",
         re.ASCII | re.IGNORECASE,
     ),
@@ -547,9 +552,14 @@ DEFAULT_PATTERNS: tuple[re.Pattern[str], ...] = (
     # tuple in text: its value, of four characters or more, read to its
     # closing quote (`"Cookie", "theme=dark; sid=..."`) ...
     *_quoted_forms(rf"(?:{_TUPLE_HEAD}|{_PAIR_HEAD})", _VALUE_SCHEME),
-    # ... or, with no closing quote on its line, to a blank, `,` or `;`.
+    # ... or, with no closing quote on its line, to a blank, `,` or `;`: a
+    # first word (a scheme other than the five, or the credential), and the
+    # word after it when that starts with 8 token characters, after blanks
+    # or a line break, as the refusal rule reads a value after any scheme
+    # (_PAIR_SCHEME_VALUE_TEXT).
     re.compile(
-        rf"(?:{_TUPLE_TEXT}|{_PAIR_TEXT})(?P<secret>{_value_char(',;')}{{4,}})",
+        rf"(?:{_TUPLE_TEXT}|{_PAIR_TEXT})(?P<secret>{_value_char(',;')}+{_GAP}+"
+        rf"(?=[A-Za-z0-9._~+/=-]{{8}}){_value_char(',;')}+|{_value_char(',;')}{{4,}})",
         re.ASCII | re.IGNORECASE,
     ),
     # Cookie and Set-Cookie header values: a quoted value (`"Cookie":

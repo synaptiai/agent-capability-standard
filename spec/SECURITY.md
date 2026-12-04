@@ -379,7 +379,9 @@ The reference implementations enforce this by code:
   curl's cookie option whose `=` is `\u003d` (Gson) holds a cookie, a
   user option whose `=` is `\u003d` keeps `user:[REDACTED]`, and a
   credential on the line after an `Authorization` scheme that ends its line
-  is replaced.
+  is replaced, as is one after a scheme and an escaped tab (`SSWS\t<secret>`
+  in JSON text), and one after a scheme in a name/value pair whose value
+  has no closing quote on its line.
 - The Python evidence store reads metadata nested too deep for it as JSON
   text redacted first, while its structure can still be read, and keeps it
   whole: a cut could keep part of a secret no redactor then recognises.
