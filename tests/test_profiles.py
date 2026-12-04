@@ -1372,3 +1372,73 @@ def test_the_runner_runs_a_catalog_file_under_its_header(
     engine.load_catalog(path)
     result = WorkflowRunner(engine).run("w", None, FakeHost(Clock()))
     assert (result.outcome, result.code) == end, result
+
+
+class TestCheckedProfilesAreTheAppliedOnes:
+    """The profiles applied are those checked (§5.21.2, security round 11
+    #5): ``AppliedProfiles`` copies each profile before its check, so a
+    change the caller makes to its own objects afterwards applies to no
+    flag and no configuration digest. Before, it kept a shallow copy and
+    computed flags lazily from the caller's nested objects: an emptied
+    ``block_autonomous`` let an uncached capability run with no person,
+    and a value the check refuses (V101) was applied."""
+
+    @staticmethod
+    def _profile() -> dict[str, Any]:
+        return {
+            "domain": "d",
+            "version": "1.0.0",
+            "risk_thresholds": {"block_autonomous": ["retrieve", "search"]},
+        }
+
+    def test_a_later_change_to_the_callers_profile_applies_nowhere(
+        self, validator: _core.Validator
+    ) -> None:
+        profile = self._profile()
+        applied = AppliedProfiles([profile], validator=validator)
+        assert applied.flags("retrieve").requires_approval
+
+        profile["risk_thresholds"]["block_autonomous"].clear()
+        assert applied.flags("search").requires_approval
+        assert applied.documents[0]["risk_thresholds"]["block_autonomous"] == [
+            "retrieve",
+            "search",
+        ]
+        profile["risk_thresholds"]["block_autonomous"] = ["nonexistent_cap"]
+        assert applied.flags("detect").requires_approval is False
+
+    def test_a_change_to_the_documents_read_back_applies_nowhere(
+        self, validator: _core.Validator
+    ) -> None:
+        applied = AppliedProfiles([self._profile()], validator=validator)
+        applied.documents[0]["risk_thresholds"]["block_autonomous"].clear()
+        assert applied.flags("search").requires_approval
+
+    @pytest.mark.asyncio
+    async def test_the_adapter_keeps_the_profiles_it_checked(
+        self, tmp_path: Path
+    ) -> None:
+        profile = self._profile()
+        adapter = GroundedAgentAdapter(
+            GroundedAgentConfig(
+                ontology_path=str(ONTOLOGY),
+                checkpoint_dir=str(tmp_path / "cp"),
+                profiles=[profile],
+            )
+        )
+        digest = adapter.recorded_by["config_sha256"]
+        profile["risk_thresholds"]["block_autonomous"].clear()
+        hook = adapter._make_pretooluse_safety_hook()
+        call = {"tool_name": "Grep", "tool_input": {"pattern": "x"}}
+        result = await hook(call, "c1", None)
+        assert result["hookSpecificOutput"]["permissionDecision"] == "ask"
+        assert adapter.recorded_by["config_sha256"] == digest
+
+    def test_profiles_given_anew_apply(self, validator: _core.Validator) -> None:
+        """The control: a changed profile given anew is checked and
+        applied."""
+        profile = self._profile()
+        profile["risk_thresholds"]["block_autonomous"] = ["retrieve"]
+        applied = AppliedProfiles([profile], validator=validator)
+        assert applied.flags("retrieve").requires_approval
+        assert not applied.flags("search").requires_approval

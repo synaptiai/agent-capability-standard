@@ -1122,3 +1122,76 @@ class TestPathsReadExactly:
         )
         assert taken.returncode == 0
         assert not (project / ".claude" / "checkpoint.ok").exists()
+
+
+# Letters a file system folds that are not ASCII: the KELVIN SIGN (U+212A),
+# which APFS and other case-insensitive file systems read as k, and LONG S
+# (U+017F), read as s. Written as escapes so the test file is ASCII.
+KELVIN = "K"
+LONG_S = "ſ"
+# A code point HFS+ ignores in a name (ZERO WIDTH NON-JOINER).
+IGNORED = "‌"
+
+
+class TestLettersTheFileSystemFolds:
+    """Security round 11 #17: the resolved-path checks compared ASCII
+    letters in any case, so a link the repository ships to
+    ``.claude/checkpoint.o<KELVIN>`` or ``.git/ac<LONG S>/checkpoints/key``,
+    which a case-insensitive file system opens as the marker and the key,
+    was asked about as an ordinary mutate. An approved Write through it
+    forged the marker, or replaced the key and entered a commit that a
+    restore then counted as recorded. Now a resolved path outside ASCII
+    is compared by what the file system says (device and inode), and a
+    part outside ASCII written directly into a directory that holds the
+    records is refused."""
+
+    @pytest.fixture
+    def shipped(self, project: Path) -> Path:
+        notes = project / "notes"
+        (notes / "m").symlink_to(f"../.claude/checkpoint.o{KELVIN}")
+        (notes / "key").symlink_to(f"../.git/ac{LONG_S}/checkpoints/key")
+        (notes / "c").symlink_to(f"../.git/ac{LONG_S}/checkpoints/commits")
+        (notes / "cpdir").symlink_to(f"../.claude/checkpoint{LONG_S}")
+        (notes / "head").symlink_to(f"../.claude/audit.h{IGNORED}ead")
+        (notes / "git").symlink_to(f"../.git/n{IGNORED}ew")
+        return project
+
+    @pytest.mark.parametrize(
+        "path",
+        [
+            "notes/m",
+            "notes/key",
+            f"notes/c/{M}",
+            "notes/cpdir/used/x",
+            "notes/head",
+            "notes/git",
+        ],
+    )
+    def test_a_link_to_a_folded_spelling_is_refused(
+        self, shipped: Path, path: str
+    ) -> None:
+        marker = fresh_marker(shipped)
+        result = run_pre(shipped, "Write", {"file_path": path, "content": "x"})
+        assert refused_f504(result), (path, result.stdout, result.stderr)
+        assert marker.exists()
+
+    def test_a_folded_dot_claude_at_the_top_is_refused(self, project: Path) -> None:
+        """A name at the project's top whose ASCII letters spell .claude
+        (HFS+ ignores the others)."""
+        fresh_marker(project)
+        (project / "notes" / "top").symlink_to(f"../.cl{IGNORED}aude")
+        result = run_pre(project, "Write", {"file_path": "notes/top/x", "content": "x"})
+        assert refused_f504(result), result.stderr
+
+    @pytest.mark.parametrize(
+        "path",
+        ["notes/café.txt", "café.txt", "文档笔记.md"],
+    )
+    def test_other_names_outside_ascii_are_asked(
+        self, shipped: Path, path: str
+    ) -> None:
+        """The control: a name outside ASCII elsewhere is an ordinary
+        mutate."""
+        fresh_marker(shipped)
+        result = run_pre(shipped, "Write", {"file_path": path, "content": "x"})
+        assert asked(result), (path, result.stderr)

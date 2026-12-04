@@ -41,7 +41,6 @@ import hashlib
 import json
 import os
 import re
-import shutil
 import stat
 import subprocess
 import sys
@@ -50,7 +49,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from ..sandbox_settings import _refused_entry
-from .git import SAFE_GIT_OPTIONS, safe_git_environment
+from .git import SAFE_GIT_OPTIONS, git_program, safe_git_environment
 from .project_settings import PROJECT_SETTINGS_FILES, _read_regular_file
 
 __all__ = [
@@ -433,7 +432,7 @@ def git_toplevel(project_dir: str) -> str | None:
 
 
 def _rev_parse(project_dir: str, option: str) -> str | None:
-    git = shutil.which("git")
+    git = git_program()
     if git is None:
         return None
     try:

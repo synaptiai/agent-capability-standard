@@ -390,7 +390,7 @@ flowchart TB
 
 - **A refused output fails the call that ran.** A result that carries no output in its text, or whose output fails the contract (a missing field, an `evidence_anchors` that is not an array, a required `confidence` outside 0 to 1, a value that is not I-JSON), is `R402 EXECUTION_FAILED`: the call's record is `failed` with R402 and the call's id, and the call used its checkpoint and its decision. A `checkpoint` tool's call takes no checkpoint, and no call counts as a prerequisite that ran.
 - **Where it is checked.** A served tool checks its own result. A tool of another MCP server bound to a capability (`register_mcp_tool`, `load_bindings`), or one served with `require_layer=False`, is checked at PostToolUse, and the hook replaces a refused result with the refusal (`updatedMCPToolOutput`), so the model reads the refusal and not the output.
-- **Errors.** A result whose `is_error` is `True` is passed on, not checked, with every secret in it replaced: a served tool's own error result, and an error its handler raises, which the tool returns as an error result with its text redacted rather than raising it to the SDK. Another server's error result is replaced with its redacted form where Claude Code passes it to PostToolUse as an error result; Claude Code 2.1.332 passes an MCP tool's error to PostToolUseFailure instead, where no hook can replace it (a host gap in `spec/SECURITY.md` §5.5). Any other value is checked, since the session receives the result as no error. The adapter's log lines, their tracebacks included, are redacted too, with the default patterns and the values registered with every adapter: a tool name that holds one is not logged.
+- **Errors.** A result whose `is_error` is `True` is passed on, not checked, with every secret in it replaced: a served tool's own error result, and an error its handler raises, which the tool returns as an error result with its text redacted rather than raising it to the SDK. A control-only tool's (`control: true`) are redacted alike, though no check applies to its call. Another server's error result is replaced with its redacted form where Claude Code passes it to PostToolUse as an error result; Claude Code 2.1.332 passes an MCP tool's error to PostToolUseFailure instead, where no hook can replace it (a host gap in `spec/SECURITY.md` §5.5). Any other value is checked; and a result whose `is_error` (or `isError`) is anything but absent, `None` or `False` is passed on redacted as well, since the SDK reads the member as a lax boolean and hands `1` or `"true"` to the session as an error (a value it reads as false, such as `0`, is redacted too). The adapter's log lines, their tracebacks included, are redacted too, with the default patterns and the values registered with every adapter: a tool name that holds one is not logged.
 - **`GroundedAgentConfig(check_outputs=False)`** skips only the R402 check, and is outside class SL: the grounding policies and a minimum confidence still read the output the one text item carries, the text the session reads, as the I-JSON object it holds, whether or not it meets the output contract (a `confidence` that is not a number from 0 to 1 is refused with F504 `invalid_confidence`).
 
 ## Checkpoint Lifecycle
@@ -537,7 +537,7 @@ flowchart TB
 
 The adapter relies on a prompt only in the Claude Code permission modes that put it to a person: `default`, `acceptEdits` and `plan` (`grounded_agency.adapter.PROMPTING_PERMISSION_MODES`, not configurable). The mode is read from the hook input, else from the wrapped options' `permission_mode`. In `bypassPermissions` the documentation does not say that a hook's `"ask"` reaches the callback, in `auto` a classifier can answer the prompt, and `dontAsk` denies the call anyway, so in those modes, and in any mode the adapter does not know, a call that requires approval is refused with F502: it could otherwise run on a decision no person made. To run such a session, set `approval="off"`, which is outside class SL.
 
-`wrap_options()` refuses options that name a `permission_prompt_tool_name` (`ValueError`): the SDK installs no `can_use_tool` beside one, and the adapter would then see neither the prompt tool's answer nor the call before it runs, so it could not check again arguments the answer changes (`updatedInput`), a binding registered again while it decided, or the checkpoint and the time of the decision at the allow. Decide approvals with a `can_use_tool` callback. Without one, a call that requires approval is refused: no one can decide it.
+`wrap_options()` refuses options that name a permission prompt tool (`ValueError`), in `permission_prompt_tool_name` or as `--permission-prompt-tool` in `extra_args` (in any spelling: the SDK passes `extra_args` after its own flags, and the CLI reads the last one); and while options it wrapped are changed to name one, the PreToolUse hook refuses every call with R407: the SDK installs no `can_use_tool` beside one, and the adapter would then see neither the prompt tool's answer nor the call before it runs, so it could not check again arguments the answer changes (`updatedInput`), a binding registered again while it decided, or the checkpoint and the time of the decision at the allow. Decide approvals with a `can_use_tool` callback. Without one, a call that requires approval is refused: no one can decide it.
 
 A call Claude Code's own rules allow without the callback can still run with another hook's `updatedInput` (a host gap), and a binding can be registered again before a call reports back: the call's record then names the digest of what ran (`digest`, under the binding that ran) and what changed (`ran_otherwise`: `arguments`, `binding` or both), and the adapter logs a warning.
 
@@ -761,7 +761,11 @@ Every store implements `EvidenceStoreProtocol` (§6.6): `append` and
 `call_id`), `get(record_id)`, `records(capability=, kind=, run_id=)` in
 append order, `export()` (one `EvidenceRecord` per JSON Lines line),
 `info()` (durability, whether it is bounded, the count, the records it
-removed), `subscribe(listener)` and `record_capture_failure()`.
+removed), `subscribe(listener)` and `record_capture_failure()`. A record's
+`tool`, `call_id`, `run_id` and `frame` are redacted with the store's
+redactor, as its anchor is: the tool is the name the model called, which a
+prompt injection can make a secret. A query by `run_id` matches the
+redacted value.
 
 - `EvidenceStore` keeps records in memory (durability `memory`, bounded by
   `max_anchors`, priority eviction). It keeps a frozen copy of each anchor:
@@ -1001,7 +1005,10 @@ built, and profiles need `approval="ask"` (with approvals off, the approvals
 they require would be skipped). With `strict_mode=False`, which only logs a
 missing checkpoint, a profile whose `checkpoint_policy` raises
 `requires_checkpoint` (any value but `never`) raises `ProfileError` as well.
-The applied profiles are part of every record's `config_sha256`.
+The applied profiles are part of every record's `config_sha256`. The
+adapter copies each profile before it checks it, and `profiles.documents`
+returns a copy: a change made afterwards to the objects you passed applies
+to no flag and no digest; to change a profile, build an adapter with it.
 
 A profile's grounding policy (`require_grounding`, with
 `required_anchor_types` as its kinds) joins `GroundedAgentConfig.grounding`,

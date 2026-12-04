@@ -31,8 +31,11 @@
  * the credential on the next; a quoted value, or a header line
  * quoted whole, `-H "Authorization: ..."`, read to its closing quote),
  * `Cookie` and `Set-Cookie` header values whole (a header line to the end
- * of its line, a header line quoted whole or a quoted member to its closing
- * quote, an unquoted member to a blank, `,` or `;`), curl's cookie option
+ * of its line and the lines that continue it, a line break followed by a
+ * space or a tab, RFC 9112's obs-fold; a header line quoted whole or a
+ * quoted member to its closing quote; an unquoted member to the end of its
+ * line or a quote, as the
+ * refusal rule reads it: `cookie=theme=dark; sid=...`), curl's cookie option
  * given a cookie (`-b 'sid=...'`, `--cookie sid=...`: a name and `=`, or
  * its JSON escape `\u003d`, within its first 64 characters), `Bearer`
  * tokens (after a blank, an escaped line break or tab, or a percent-encoded
@@ -42,9 +45,10 @@
  * entry's password, an assignment to a credential name (`password`,
  * `passphrase`, `token`, `secret_key`, `api_key`, `account_key`,
  * `hmac_key`, `credential`, ..., alone or ending a longer name, with `=` or
- * `:`, or `=` as its JSON escape `\u003d`) of four
+ * `:`, `=` as its JSON escape `\u003d`, `=>` or `:=`) of four
  * characters or more, a command's user option (`curl -u user:<secret>`,
- * `--user`, `-U`, `--proxy-user`) and an option named for a credential
+ * `--user`, `-U`, `--proxy-user`, its value after blanks, `=` or `=` as its
+ * JSON escape `\u003d`) and an option named for a credential
  * with its value after blanks (`--password <secret>`, not another option),
  * also as a list's items (`['-u', 'user:<secret>']`), PEM and OpenPGP
  * private key bodies (a header split by a line break too; after a header
@@ -60,7 +64,9 @@
  * escapes, or `&` as HTML writes it, `&amp;`, `&#38;`, `&#x26;`),
  * and a header or credential given as a name/value pair or a `[name, value]`
  * tuple in JSON or code text (`"name": "Authorization", "value": "Basic
- * ..."`, `('Cookie', 'sid=...')`); quotes around a name and a value may be
+ * ..."`, `('Cookie', 'sid=...')`; a value with no closing quote on its line
+ * after a scheme other than the five, that word and the credential after it,
+ * as the refusal rule reads it); quotes around a name and a value may be
  * escaped (`{\"password\": \"...\"}`, JSON text inside a JSON string), or
  * written as their code point's JSON escape (`\u0022`, as .NET writes JSON
  * text inside a JSON string). A token may start right after the JSON escape
@@ -74,10 +80,11 @@
  * pair or a tuple) is read to its closing quote on its line, whitespace and
  * all (`"passphrase": "correct horse battery staple"`, a `Cookie` header's
  * later cookies), and an unquoted one (or one whose quote does not close on
- * its line) to a blank or a quote (or `,` or `;` in a pair or tuple, and
- * `&`, `,` or `;` in an assignment, unless the value starts with one: then
- * to a blank or a quote, as the refusal rule reads it, so
- * `DB_PASSWORD=&<secret>` is replaced).
+ * its line) to a blank or a quote (or `,` or `;` in a pair or tuple; in an
+ * assignment, `&`, `,` and `;` within it too, as the refusal rule reads it,
+ * but for one that ends it, unless that closes an HTML character reference:
+ * `DB_PASSWORD=k9#L&2p;x7R` keeps `DB_PASSWORD=[REDACTED]`, and
+ * `?token=<secret>&page=2` keeps `?token=[REDACTED]`).
  * Not read: a password given to a short option with no name attached
  * (`mysql -p<secret>`), npm's `_auth=` and a Docker configuration's `auth`
  * member, a name ending in `_pass`, other vendors' token formats, and a
@@ -251,11 +258,20 @@ const GAP = `(?:${WS}|\\\\+[nrt])`;
 /** ... and a blank before a `Bearer` token, also percent-encoded (`%20`, `%09`, `%0A`, `%0D`). */
 const BEARER_GAP = `(?:${GAP}|%(?:20|09|0[aAdD]))`;
 
+/** An HTML character reference (`&quot;`, `&#34;`, `&#x22;`), which ends with `;`. */
+const CHARACTER_REFERENCE = '&(?:[A-Za-z]{2,8}|#[0-9]{1,7}|#[xX][0-9A-Fa-f]{1,6});';
+
 /**
  * A run of blanks, read whole: a value after it starts after the run, so a
  * value that may hold blanks is not read again from each blank of the run.
  */
 const BLANKS = `${GAP}*(?!${GAP})`;
+
+/**
+ * A blank within a line: a space or a tab, or an escaped tab (`\t`, escaped
+ * once or more), which the refusal rule decodes to a blank.
+ */
+const LINE_GAP = '(?:[ \\t]|\\\\+t)';
 
 /**
  * One character (code point) of a value: not whitespace, a quote, a
@@ -336,6 +352,18 @@ const COOKIE = `(?:set-)?cookie(?:${QUOTE})?${GAP}*${SEP}${GAP}*`;
 const LINE_CHAR = `(?:${char(`\\n\\r"'\\\\`)}|\\\\+(?![\\\\"']|u00(?:22|27)))`;
 
 /**
+ * Line breaks that continue a header's value on the next line, which starts
+ * with a space or a tab (obs-fold, RFC 9112 §5.2): redaction reads the next
+ * line with the value. The refusal rule reads the same continuation
+ * ({@link COOKIE_FOLD}), and only it, in a text whose escaped line breaks and
+ * tabs are kept as such ({@link decodedLines}): a line that starts otherwise
+ * ends the header, as hooks/secret_scan.sh reads it (the maintainer's decision
+ * of 4 December 2026, security round 11 #12).
+ */
+const FOLD = '[\\r\\n]+(?=[ \\t])';
+const COOKIE_FOLD = '(?:\\r\\n|\\r|\\n)[ \\t]+';
+
+/**
  * A header or credential given as a `[name, value]` tuple in JSON or code
  * text, up to its value: `["Authorization", "Basic ...`, `('Cookie', '...`.
  * Each attempt starts at a bracket and reads to the next quote or
@@ -353,11 +381,11 @@ const PAIR_HEAD = `${QUOTED_SECRET_NAME}${GAP}*,${GAP}*(?:${QUOTE})?value(?:${QU
 const PAIR_TEXT = `${PAIR_HEAD}${QUOTE}${VALUE_SCHEME}`;
 
 /**
- * What separates a command's option from its value: blanks, `=`, or the
- * next item of a list (`'-u', '...`, `"--token", "...`), the value quoted or
- * not.
+ * What separates a command's option from its value: blanks, `=` (or its JSON
+ * escape, as Gson writes it), or the next item of a list (`'-u', '...`,
+ * `"--token", "...`), the value quoted or not.
  */
-const OPTION_SEPARATOR = `(?:${GAP}+(?:${QUOTE})?|=(?:${QUOTE})?|(?:${QUOTE})?${GAP}*,${GAP}*${QUOTE})`;
+const OPTION_SEPARATOR = `(?:${GAP}+(?:${QUOTE})?|${EQUALS}(?:${QUOTE})?|(?:${QUOTE})?${GAP}*,${GAP}*${QUOTE})`;
 
 /**
  * The command-line flags the option rules below read, short and long, as
@@ -383,9 +411,9 @@ const CREDENTIAL_LONG = `--(?:[A-Za-z0-9]+[_-])*(?:${NAMES})`;
  */
 const USER_OPTION =
   `${after('A-Za-z0-9_-')}(?:${USER_SHORT}${OPTION_SEPARATOR}?|${USER_LONG}${OPTION_SEPARATOR})` +
-  `[^${NOT_WS}:"'\\\\]{0,256}:`;
+  `${char(`${NOT_WS}:"'\\\\`)}{0,256}:`;
 /** ... and the same option up to the quote its value opens with. */
-const USER_OPTION_QUOTE_SEPARATOR = `(?:${GAP}+|=|(?:${QUOTE})?${GAP}*,${GAP}*)`;
+const USER_OPTION_QUOTE_SEPARATOR = `(?:${GAP}+|${EQUALS}|(?:${QUOTE})?${GAP}*,${GAP}*)`;
 const USER_OPTION_NAME =
   `${after('A-Za-z0-9_-')}(?:${USER_SHORT}${USER_OPTION_QUOTE_SEPARATOR}?|${USER_LONG}` +
   `${USER_OPTION_QUOTE_SEPARATOR})`;
@@ -401,7 +429,11 @@ const CREDENTIAL_OPTION_SEPARATOR = `(?:${GAP}+|(?:${QUOTE})?${GAP}*,${GAP}*)`;
 const CREDENTIAL_OPTION = `${CREDENTIAL_OPTION_NAME}(?:${GAP}+(?:${QUOTE})?|(?:${QUOTE})?${GAP}*,${GAP}*${QUOTE})(?!-)`;
 
 /** An assignment to a credential name, up to its value. */
-const ASSIGN = `(?:${NAMES})(?:${QUOTE})?${GAP}*${SEP}${GAP}*`;
+// The separator after a credential name: `:` or `=`, `=` as its JSON escape,
+// and `=>` (PHP, Ruby, Perl) and `:=` (Go, Pascal), `>` as its JSON escape
+// too (the maintainer's decision of 4 December 2026, security round 11 #13).
+const ASSIGN_SEP = `(?::(?:${EQUALS})?|${EQUALS}(?:>|\\\\+u003[eE])?)`;
+const ASSIGN = `(?:${NAMES})(?:${QUOTE})?${GAP}*${ASSIGN_SEP}${GAP}*`;
 
 /**
  * curl's cookie option (`-b`, `--cookie`), up to the quote its value opens
@@ -482,14 +514,14 @@ export const DEFAULT_PATTERNS: readonly RegExp[] = [
   // word was a scheme ...
   new RegExp(
     `${AUTHORIZATION}(?:${QUOTE})?(?!${SCHEMES}${GAP})` +
-      `(?<secret>${valueChar(',;')}+(?:[ \\t]+${valueChar(',;')}+)?)`,
+      `(?<secret>${valueChar(',;')}+(?:${LINE_GAP}+${valueChar(',;')}+)?)`,
     'dgi',
   ),
   // ... and, after a scheme that ends its line (`ApiKey` then a line break,
   // as written or as its JSON escape), the credential on the next line, as
   // the refusal rule reads it (AUTHORIZATION_SCHEME_VALUE) ...
   new RegExp(
-    `${AUTHORIZATION}(?:${QUOTE})?[A-Za-z][A-Za-z0-9._-]*[ \\t]*` +
+    `${AUTHORIZATION}(?:${QUOTE})?[A-Za-z][A-Za-z0-9._-]*${LINE_GAP}*` +
       `(?:[\\n\\r]|\\\\+[nr])${GAP}*(?<secret>[A-Za-z0-9._~+/=-]{8,})`,
     'dgi',
   ),
@@ -499,8 +531,16 @@ export const DEFAULT_PATTERNS: readonly RegExp[] = [
   // tuple in text: its value, of four characters or more, read to its
   // closing quote (`"Cookie", "theme=dark; sid=..."`) ...
   ...quotedForms(`(?:${TUPLE_HEAD}|${PAIR_HEAD})`, VALUE_SCHEME),
-  // ... or, with no closing quote on its line, to a blank, `,` or `;`.
-  new RegExp(`(?:${TUPLE_TEXT}|${PAIR_TEXT})(?<secret>${valueChar(',;')}{4,})`, 'dgi'),
+  // ... or, with no closing quote on its line, to a blank, `,` or `;`: a
+  // first word (a scheme other than the five, or the credential), and the
+  // word after it when that starts with 8 token characters, after blanks or
+  // a line break, as the refusal rule reads a value after any scheme
+  // (PAIR_SCHEME_VALUE_TEXT).
+  new RegExp(
+    `(?:${TUPLE_TEXT}|${PAIR_TEXT})` +
+      `(?<secret>${valueChar(',;')}+${GAP}+(?=[A-Za-z0-9._~+/=-]{8})${valueChar(',;')}+|${valueChar(',;')}{4,})`,
+    'dgi',
+  ),
   // Cookie and Set-Cookie header values: a quoted value (`"Cookie": "..."`,
   // `{'Cookie': '...'}`) read to its closing quote, whitespace and all ...
   ...quotedForms(COOKIE),
@@ -509,17 +549,19 @@ export const DEFAULT_PATTERNS: readonly RegExp[] = [
   ...quotedForms('(?<!\\\\)', `(?:set-)?cookie${GAP}*:${BLANKS}`),
   // ... a header line, from its first character that is not a blank to the
   // end of its line (a cookie string holds blanks: `a=1; sid=...`; a
-  // Set-Cookie line's attributes go with it) ...
-  new RegExp(`(?:set-)?cookie${GAP}*:${GAP}*(?<secret>${valueChar()}${LINE_CHAR}{3,})`, 'dgi'),
-  // ... or, after `=` or a quote that does not close on its line, to a
-  // blank, `,` or `;`.
-  new RegExp(`${COOKIE}(?:${QUOTE})?(?<secret>${valueChar(',;')}{4,})`, 'dgi'),
+  // Set-Cookie line's attributes go with it), and the lines that continue it
+  // (FOLD) ...
+  new RegExp(`(?:set-)?cookie${GAP}*:${GAP}*(?<secret>${valueChar()}(?:${LINE_CHAR}|${FOLD}){3,})`, 'dgi'),
+  // ... or, after `=` or a quote that does not close on its line, to the end
+  // of its line or a quote, as the refusal rule reads it (COOKIE_VALUE:
+  // `cookie=theme=dark; sid=...`), and the lines that continue it.
+  new RegExp(`${COOKIE}(?:${QUOTE})?(?<secret>${valueChar()}(?:${LINE_CHAR}|${FOLD}){3,})`, 'dgi'),
   // curl's cookie option given a cookie string (`-b 'sid=...'`, `--cookie
   // sid=...`, not a cookie file's name: a name and `=` within its first 64
   // characters), quoted ...
-  ...quotedForms(COOKIE_OPTION_NAME, `(?=[^\\n\\r"'\\\\=]{0,64}${EQUALS})`, 'dg'),
+  ...quotedForms(COOKIE_OPTION_NAME, `(?=${char(`\\n\\r"'\\\\=`)}{0,64}${EQUALS})`, 'dg'),
   // ... or not.
-  new RegExp(`${COOKIE_OPTION}(?=[^${NOT_WS}"'\\\\=]{0,64}${EQUALS})(?<secret>${valueChar()}{4,})`, 'dg'),
+  new RegExp(`${COOKIE_OPTION}(?=${char(`${NOT_WS}"'\\\\=`)}{0,64}${EQUALS})(?<secret>${valueChar()}{4,})`, 'dg'),
   // Bearer tokens.
   new RegExp(`${after('A-Za-z0-9')}bearer${BEARER_GAP}+(?<secret>[A-Za-z0-9._~+/=-]{8,})`, 'dgi'),
   // The password of a URL's userinfo, the user's name empty or not
@@ -534,8 +576,16 @@ export const DEFAULT_PATTERNS: readonly RegExp[] = [
   // read to its closing quote (`"passphrase": "correct horse ..."`) ...
   ...quotedForms(ASSIGN),
   // ... or an unquoted one (or one with no closing quote on its line) to a
-  // blank, a quote, `&`, `,` or `;`.
-  new RegExp(`${ASSIGN}(?:${QUOTE})?(?<secret>${valueChar('&,;')}{4,}|[&,;]${valueChar()}{3,})`, 'dgi'),
+  // blank or a quote, as the refusal rule reads it (UNQUOTED_VALUE), `&`,
+  // `,` and `;` within it too (`k9#Lm&2pQ;x7Rt`, `?token=<secret>&page=2`),
+  // of four or more characters; a `&`, `,` or `;` that ends it stays
+  // (`AccountKey=<secret>; ...`), unless it closes an HTML character
+  // reference (`&quot;`).
+  new RegExp(
+    `${ASSIGN}(?:${QUOTE})?` +
+      `(?<secret>${valueChar()}*${CHARACTER_REFERENCE}(?!${valueChar()})|${valueChar()}{3,}${valueChar('&,;')})`,
+    'dgi',
+  ),
   // A command's user option: the password (`curl -u user:<secret>`), read to
   // its closing quote when the option's value is quoted ...
   ...quotedForms(USER_OPTION_NAME, `[^${NOT_WS}:"'\\\\]*:`, 'dg'),
@@ -1008,20 +1058,20 @@ const CREDENTIAL_SHAPES: readonly RegExp[] = [
 // A quoted value with no whitespace, 8 or more characters (its quotes
 // escaped or not), after an assignment or a credential option.
 const QUOTED_CREDENTIAL = new RegExp(
-  `${ASSIGN}${QUOTE}[^${NOT_WS}"']{8,}["']` +
-    `|${CREDENTIAL_OPTION_NAME}${CREDENTIAL_OPTION_SEPARATOR}${QUOTE}[^${NOT_WS}"'-][^${NOT_WS}"']{7,}["']`,
+  `${ASSIGN}${QUOTE}${char(`${NOT_WS}"'`)}{8,}["']` +
+    `|${CREDENTIAL_OPTION_NAME}${CREDENTIAL_OPTION_SEPARATOR}${QUOTE}${char(`-${NOT_WS}"'`)}${char(`${NOT_WS}"'`)}{7,}["']`,
   'i',
 );
 // An unquoted value of 12 or more characters with letters and digits, after
 // an assignment or a credential option (not another option).
-const UNQUOTED_VALUE = new RegExp(`${ASSIGN}(?<value>[^${NOT_WS}"']{12,})`, 'gi');
+const UNQUOTED_VALUE = new RegExp(`${ASSIGN}(?<value>${char(`${NOT_WS}"'`)}{12,})`, 'gi');
 const OPTION_VALUE = new RegExp(
-  `${CREDENTIAL_OPTION_NAME}${GAP}+(?<value>[^${NOT_WS}"'-][^${NOT_WS}"']{11,})`,
+  `${CREDENTIAL_OPTION_NAME}${GAP}+(?<value>${char(`-${NOT_WS}"'`)}${char(`${NOT_WS}"'`)}{11,})`,
   'gi',
 );
 // A command's user option's password (`curl -u user:<value>`): 8 or more
 // characters with letters and digits.
-const USER_OPTION_VALUE = new RegExp(`${USER_OPTION}(?<value>[^${NOT_WS}"'\\\\]{8,})`, 'g');
+const USER_OPTION_VALUE = new RegExp(`${USER_OPTION}(?<value>${char(`${NOT_WS}"'\\\\`)}{8,})`, 'g');
 // The password of a URL's userinfo (`scheme://user:<value>@`, the user's
 // name empty or not), unless it is a placeholder (`password`, `<password>`,
 // `${DB_PASSWORD}`, `****`).
@@ -1063,12 +1113,14 @@ const TUPLE_SCHEME_VALUE_TEXT = new RegExp(
 );
 
 // A .netrc entry's password: 8 or more characters with letters and digits.
-const NETRC_VALUE = new RegExp(`${NETRC}(?<value>[^${NOT_WS}"']{8,})`, 'g');
+const NETRC_VALUE = new RegExp(`${NETRC}(?<value>${char(`${NOT_WS}"'`)}{8,})`, 'g');
 // A Cookie or Set-Cookie header's value, to the end of its line or its
-// closing quote (a control character, a quote or a backslash ends it) ...
+// closing quote (a control character, a quote or a backslash ends it), and
+// the lines that continue it with a space or a tab (COOKIE_FOLD), read in
+// the text decodedLines gives ...
 const COOKIE_VALUE = new RegExp(
   `(?:set-)?cookie(?:${QUOTE})?${GAP}*[:=]${GAP}*(?:${QUOTE})?` +
-    `(?<value>${char(`${NOT_WS}"'\\\\`)}${char('\\x00-\\x1f\\x7f"\'\\\\')}*)`,
+    `(?<value>${char(`${NOT_WS}"'\\\\`)}(?:${char('\\x00-\\x1f\\x7f"\'\\\\')}|${COOKIE_FOLD})*)`,
   'gi',
 );
 // ... and the value of curl's cookie option holding a cookie (a name and `=`
@@ -1083,8 +1135,9 @@ const COOKIE_OPTION_VALUE = new RegExp(
   `${COOKIE_OPTION}(?<value>${char(`${NOT_WS}"'\\\\=`)}{0,64}=${char(`${NOT_WS}"'\\\\`)}*)`,
   'g',
 );
-// The cookies of such a value: its pieces between `;`, `,` and blanks.
-const COOKIE_PIECE = /[^;, ]+/g;
+// The cookies of such a value: its pieces between `;`, `,`, blanks and line
+// breaks.
+const COOKIE_PIECE = /[^;, \r\n]+/g;
 // The attributes a Set-Cookie line gives after its cookie, which are not
 // cookies.
 const COOKIE_ATTRIBUTE = /^(?:path|domain|expires|max-age|samesite|secure|httponly|partitioned|priority)$/i;
@@ -1112,6 +1165,19 @@ const UNESCAPED: { readonly [code: string]: string } = {
  * (hooks/secret_scan.sh decodes the same ones): `\/` as `/`, and an escaped
  * line break or tab (`\n`, `\r`, `\t`) as a blank, as a line break is read.
  */
+/**
+ * `text` decoded as {@link decoded} decodes it, but for an escaped line break
+ * or tab, kept as one (`\\n` as a line break, `\\t` as a tab): the Cookie rule
+ * reads where a header's line ends.
+ */
+function decodedLines(text: string): string {
+  if (!text.includes('\\')) return text;
+  const kept: { readonly [escape: string]: string } = { '\\n': '\n', '\\r': '\r', '\\t': '\t' };
+  return text.replace(ESCAPED, (m) =>
+    m === '\\/' ? '/' : m.length === 2 ? (kept[m] ?? ' ') : (UNESCAPED[m.slice(4).toLowerCase()] ?? m),
+  );
+}
+
 function decoded(text: string): string {
   if (!text.includes('\\')) return text;
   return text.replace(ESCAPED, (m) =>
@@ -1142,6 +1208,7 @@ function cookieCredential(value: string): boolean {
 /** Whether `text` holds a credential-shaped value, read with the JSON escapes of {@link ESCAPED} decoded. */
 function credentialText(raw: string): boolean {
   const text = decoded(raw);
+  const lines = decodedLines(raw);
   if (CREDENTIAL_SHAPES.some((p) => p.test(text))) return true;
   if (QUOTED_CREDENTIAL.test(text)) return true;
   for (const m of text.matchAll(URL_PASSWORD)) {
@@ -1163,8 +1230,12 @@ function credentialText(raw: string): boolean {
       if (lettersAndDigits(m.groups?.['value'] ?? '')) return true;
     }
   }
-  for (const pattern of [COOKIE_VALUE, COOKIE_OPTION_QUOTED, COOKIE_OPTION_VALUE]) {
-    for (const m of text.matchAll(pattern)) {
+  for (const [pattern, read] of [
+    [COOKIE_VALUE, lines],
+    [COOKIE_OPTION_QUOTED, text],
+    [COOKIE_OPTION_VALUE, text],
+  ] as const) {
+    for (const m of read.matchAll(pattern)) {
       if (cookieCredential(m.groups?.['value'] ?? '')) return true;
     }
   }

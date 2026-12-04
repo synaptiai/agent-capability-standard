@@ -292,7 +292,9 @@ export async function listPendingApprovals(store: Store, now: number): Promise<A
  * `auth.caller` in a thread endpoint, and with the `round` the approver was
  * shown: a decision made on a list loaded before the round closed (rejected,
  * expired or used, then asked again) is refused instead of applying to the
- * next round. An approver counts once, and a request that is rejected,
+ * next round. An approver counts once and decides once, except that an
+ * approver who approved may reject until the request is used: the rejection
+ * replaces the approval and closes the round. A request that is rejected,
  * expired or used accepts no further decision.
  *
  * Two decisions can arrive together: nothing serialises endpoint requests,
@@ -341,7 +343,11 @@ export async function decideApproval(
   if (decision === 'approved' && deadline !== undefined && now > deadline) {
     throw new ApprovalError('closed', 'the request accepts no approval: more than expires_ms has passed since it was made');
   }
-  if (record.decisions.some((d) => d.approver === approver.id)) {
+  // An approver decides once, but may reject after approving until the
+  // request is used (the maintainer's decision of 4 December 2026, security
+  // round 11 #2): the rejection replaces the approval and closes the round.
+  const earlier = record.decisions.find((d) => d.approver === approver.id);
+  if (earlier && !(earlier.decision === 'approved' && decision === 'rejected')) {
     throw new ApprovalError('already_decided', `${approver.id} has already decided this request`);
   }
   const entry: ApprovalDecision = {
@@ -352,7 +358,10 @@ export async function decideApproval(
     at: now,
   };
   if (decision === 'rejected') {
+    // The rejection is written first, so the request is never left with
+    // neither: it closes the round, and the approval it replaces is gone.
     await store.setValue(KEYS.rejected(digest, current), entry);
+    if (earlier) await store.setValue(KEYS.approvedBy(digest, current, approver.id), null);
   } else {
     await store.setValue(KEYS.approvedBy(digest, current, approver.id), entry);
     const listed = (await store.getValue<string[]>(KEYS.approvers(digest, current))) ?? [];

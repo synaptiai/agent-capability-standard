@@ -4,6 +4,47 @@
 # bash -p, which reads no BASH_ENV or ENV file, imports no shell function and
 # ignores SHELLOPTS, BASHOPTS, CDPATH and GLOBIGNORE, and starts itself so
 # when started another way (as /bin/sh, bash reads none of them either).
+# BEGIN start-path (the same in the plugin's hooks and the skills' command hooks; tests/test_project_settings.py keeps them so)
+# Before any program runs, PATH keeps only the absolute directories outside
+# the project directory, each as the system resolves it (all of them where
+# the project is the user's home directory, or holds it, as the password
+# database gives it): a relative entry, or one in the project, would run the
+# repository's bash, jq, git or mkdir as this hook, outside the sandbox and
+# with no approval. POSIX sh, so a hook started by sh runs it too; each name
+# it sets starts with acs_. A directory's name is read with an x printed
+# after it and taken off with the line break, as a name may end in one.
+# A function the environment exports under the name of a command this block
+# runs would run in its place (bash, as /bin/sh, imports them); they are
+# removed first (unset is a special built-in, which no function replaces in
+# POSIX mode), and the block runs no test command: bash cannot remove a
+# function named [.
+unset -f cd pwd printf command 2> /dev/null
+# The PATH the hook was given is kept, unnarrowed, in acs_given_path (and
+# ACS_HOOK_GIVEN_PATH across the restart under bash -p): the agent's commands
+# run with it, and the pre-tool-use hook reads it to classify them.
+case $- in *p*) acs_given_path=${ACS_HOOK_GIVEN_PATH-${PATH-}} ;; *) acs_given_path=${PATH-} ;; esac
+ACS_HOOK_GIVEN_PATH=$acs_given_path
+export ACS_HOOK_GIVEN_PATH
+acs_project=${CLAUDE_PROJECT_DIR:-${CLAUDE_PLUGIN_ROOT:-$PWD}}
+case $acs_project in /*) ;; *) acs_project=./$acs_project ;; esac
+acs_project=$(cd -P -- "$acs_project" 2> /dev/null && pwd -P && printf x) && acs_project=${acs_project%??} || acs_project=
+acs_home=$(unset HOME; acs_tilde=~; case $acs_tilde in (/*) cd -P -- "$acs_tilde" 2> /dev/null && pwd -P && printf x ;; esac) && acs_home=${acs_home%??}
+case $acs_home in "") ;; *) case $acs_home/ in "$acs_project"/*) acs_project= ;; esac ;; esac
+acs_rest=${PATH:-}:
+acs_path=
+while :; do
+  case $acs_rest in "") break ;; esac
+  acs_entry=${acs_rest%%:*}
+  acs_rest=${acs_rest#*:}
+  case $acs_entry in /*) ;; *) continue ;; esac
+  acs_entry=$(cd -P -- "$acs_entry" 2> /dev/null && pwd -P && printf x) || continue
+  acs_entry=${acs_entry%??}
+  case $acs_entry/ in "${acs_project:-//}"/*) continue ;; esac
+  acs_path=${acs_path:+$acs_path:}$acs_entry
+done
+PATH=${acs_path:-/dev/null}
+export PATH
+# END start-path
 case $- in *p*) ;; *) exec bash -p "$0" "$@" ;; esac
 # Append one action record (STANDARD v1.2 §6.4) per tool call to
 # .claude/audit.log, with an HMAC integrity chain.
@@ -329,8 +370,9 @@ fi
 # its line breaks read as blanks, as the SDK's and the TypeScript rules read whitespace (password:<newline>value).
 # secret_lines TEXT: the same rules, each line read on its own; a caller that joins texts read apart joins them with line
 # breaks, each text given once as it is and once with its own line breaks read as blanks.
-# secret_values TEXT: what the rules whose match may hold whitespace find in TEXT, one per line, each line read on its own:
-# the match, or the value a rule reads out of it (a caller compares what two texts hold).
+# secret_values TEXT [bytes]: what the rules whose match may hold whitespace find in TEXT, one per line, each line read on
+# its own: the match, or the value a rule reads out of it; a caller that compares what two texts hold passes bytes, so that
+# a character past ASCII is read as written (each of its bytes counted) and two values compare as written.
 # Each reads TEXT with the JSON escapes some encoders write decoded (secret_decoded), and secret_lines first looks for a
 # value the layer holds itself (secret_held).
 # The shapes of keys and tokens (the first two may hold whitespace; a blank before a Bearer token may be percent-encoded,
@@ -358,14 +400,21 @@ SECRET_USER="(^|[^A-Za-z0-9_-])(-[uU]$SECRET_SEP?|--(proxy-)?user$SECRET_SEP)[^[
 SECRET_COOKIE_OPT="(^|[^A-Za-z0-9_-])(-b$SECRET_SEP?|--cookie$SECRET_SEP)"
 SECRET_COOKIE_OPTQ="(^|[^A-Za-z0-9_-])(-b([[:space:]]+|=|($SECRET_Q)?[[:space:]]*,[[:space:]]*)?|--cookie([[:space:]]+|=|($SECRET_Q)?[[:space:]]*,[[:space:]]*))$SECRET_Q"
 # A quoted value with no whitespace, 8 or more characters, assigned or given to a credential option
-SECRET_QUOTED="$SECRET_KEY($SECRET_Q)?[[:space:]]*[:=][[:space:]]*$SECRET_Q[^[:space:]\"']{8,}[\"']|$SECRET_OPT([[:space:]]+|($SECRET_Q)?[[:space:]]*,[[:space:]]*)$SECRET_Q[^-[:space:]\"'][^[:space:]\"']{7,}[\"']"
-# The rules are ASCII, read byte by byte (LC_ALL=C, in a subshell): a multibyte locale sends some of them to a matcher whose time grows with the square of the text
+SECRET_QUOTED="$SECRET_KEY($SECRET_Q)?[[:space:]]*(:=?|=>?)[[:space:]]*$SECRET_Q[^[:space:]\"']{8,}[\"']|$SECRET_OPT([[:space:]]+|($SECRET_Q)?[[:space:]]*,[[:space:]]*)$SECRET_Q[^-[:space:]\"'][^[:space:]\"']{7,}[\"']"
+# The rules are ASCII, read byte by byte (LC_ALL=C, in a subshell): a multibyte locale sends some of them to a matcher whose time grows with the square of the text.
+# A text holding a byte past ASCII is read with each UTF-8 continuation byte deleted (secret_decoded), so a character is one byte
+# and a value's length is counted in characters, as the SDK's and the TypeScript rules count it
+SECRET_HIGH="$(printf '[\200-\377]')"
 # secret_held TEXT: status 0 when TEXT holds, as written, the value of AUDIT_HMAC_KEY (the key the plugin's audit log is
 # signed with) or of SECRET_HELD (a value the calling hook holds itself), 4 characters or more: a host recognises the
 # credentials it holds itself (STANDARD 1.2.0 §6.7)
 secret_held() (
+  LC_ALL=C
+  export LC_ALL
   for SECRET_VALUE in "${AUDIT_HMAC_KEY:-}" "${SECRET_HELD:-}"; do
-    [ "${#SECRET_VALUE}" -ge 4 ] || continue
+    SECRET_CHARS="$SECRET_VALUE"
+    case "$SECRET_VALUE" in *$SECRET_HIGH*) SECRET_CHARS="$(printf '%s.' "$SECRET_VALUE" | tr -d '\200-\277')" && SECRET_CHARS="${SECRET_CHARS%.}" ;; esac
+    [ "${#SECRET_CHARS}" -ge 4 ] || continue
     case "$1" in *"$SECRET_VALUE"*) return 0 ;; esac
   done
   return 1
@@ -373,19 +422,36 @@ secret_held() (
 # secret_decoded TEXT: TEXT with the JSON escapes some encoders write for characters the rules read decoded, \u0022 and
 # \u0027 as an escaped quote (\" and \'), \u0026, \u002b, \u003c, \u003d and \u003e (Go's, Gson's and .NET's HTML-safe
 # escapes, in either case) as the character, \/ (PHP's) as /, and an escaped line break or tab (\n, \r, \t) as a blank,
-# as a line break is read; the SDK's and the TypeScript rules decode the same
+# as a line break is read; the SDK's and the TypeScript rules decode the same; and, unless the second argument is bytes,
+# each UTF-8 continuation byte deleted, so a character past ASCII is one byte (its first)
 secret_decoded() (
   LC_ALL=C
   export LC_ALL
   printf '%s' "$1" | sed -e 's/\\u0022/\\"/g' -e "s/\\\\u0027/\\\\'/g" -e 's/\\u0026/\&/g' -e 's/\\u002[bB]/+/g' \
-    -e 's/\\u003[cC]/</g' -e 's/\\u003[dD]/=/g' -e 's/\\u003[eE]/>/g' -e 's#\\/#/#g' -e 's/\\[nrt]/ /g'
+    -e 's/\\u003[cC]/</g' -e 's/\\u003[dD]/=/g' -e 's/\\u003[eE]/>/g' -e 's#\\/#/#g' -e 's/\\[nrt]/ /g' |
+    if [ "${2:-}" = bytes ]; then cat; else tr -d '\200-\277'; fi
+)
+# secret_cookie_lines TEXT [bytes]: TEXT decoded as secret_decoded decodes it, but for an escaped line break or tab, kept
+# as one, and with each line that starts with a space or a tab joined to the line before it (obs-fold, RFC 9112): the
+# Cookie rule reads a header's value to the end of its line and the lines that continue it, and no further (the
+# maintainer's decision of 4 December 2026), as the SDK's and the TypeScript rules read it
+secret_cookie_lines() (
+  LC_ALL=C
+  export LC_ALL
+  printf '%s' "$1" | sed -e 's/\\u0022/\\"/g' -e "s/\\\\u0027/\\\\'/g" -e 's/\\u0026/\&/g' -e 's/\\u002[bB]/+/g' \
+    -e 's/\\u003[cC]/</g' -e 's/\\u003[dD]/=/g' -e 's/\\u003[eE]/>/g' -e 's#\\/#/#g' \
+    -e "s/\\\\t/$(printf '\t')/g" -e "s/\\\\r\\\\n/$(printf '\001')/g" -e "s/\\\\[nr]/$(printf '\001')/g" |
+    tr '\001' '\n' |
+    awk 'BEGIN { ORS = "" } { sub(/\r$/, ""); if (NR > 1) { if ($0 ~ /^[ \t]/) { sub(/^[ \t]+/, ""); print " " } else print "\n" } print } END { print "\n" }' |
+    if [ "${2:-}" = bytes ]; then cat; else tr -d '\200-\277'; fi
 )
 secret_values() (
   LC_ALL=C
   export LC_ALL
+  SECRET_RAW="$1"
   case "$1" in
-    *'\u00'* | *'\/'* | *'\n'* | *'\r'* | *'\t'*)
-      SECRET_TEXT="$(secret_decoded "$1")" || { echo '(unread)'; return 0; }
+    *'\u00'* | *'\/'* | *'\n'* | *'\r'* | *'\t'* | *$SECRET_HIGH*)
+      SECRET_TEXT="$(secret_decoded "$1" "${2:-}")" || { echo '(unread)'; return 0; }
       set -- "$SECRET_TEXT"
       ;;
   esac
@@ -414,8 +480,8 @@ secret_values() (
   # An unquoted value of 12 or more characters with letters and digits, assigned or given to a credential option
   printf '%s' "$1" | grep -Eio -- "$SECRET_OPT[[:space:]]+[^-[:space:]\"'][^[:space:]\"']{11,}" |
     sed -E 's/^.*[[:space:]]//' | grep -E '[0-9]' | grep -E '[A-Za-z]'
-  printf '%s' "$1" | grep -Eio -- "$SECRET_KEY($SECRET_Q)?[[:space:]]*[:=][[:space:]]*[^[:space:]\"']{12,}" |
-    sed -E 's/^[^:=]*[:=][[:space:]]*//' | grep -E '[0-9]' | grep -E '[A-Za-z]'
+  printf '%s' "$1" | grep -Eio -- "$SECRET_KEY($SECRET_Q)?[[:space:]]*(:=?|=>?)[[:space:]]*[^[:space:]\"']{12,}" |
+    sed -E 's/^[^:=]*(:=?|=>?)[[:space:]]*//' | grep -E '[0-9]' | grep -E '[A-Za-z]'
   # A .netrc entry's password (machine <host> login <user> password <value>), 8 or more characters with letters and digits
   printf '%s' "$1" | grep -Eo -- "(^|[^A-Za-z0-9_-])(machine|login|account|default)[[:space:]]+([^[:space:]]+[[:space:]]+)?password[[:space:]]+[^[:space:]\"']{8,}" |
     sed -E 's/^.*[[:space:]]//' | grep -E '[0-9]' | grep -E '[A-Za-z]'
@@ -423,7 +489,8 @@ secret_values() (
   # curl's cookie option's value (holding a name and = in its first 64 characters; quoted, or to a blank): a value of 8 or
   # more token characters with letters and digits, a Set-Cookie attribute aside
   {
-    printf '%s' "$1" | grep -Eio -- "(set-)?cookie($SECRET_Q)?[[:space:]]*[:=][[:space:]]*($SECRET_Q)?[^[:space:]\"'\\\\][^[:cntrl:]\"'\\\\]*" |
+    [ -n "${SECRET_FOLDED_PASS:-}" ] || secret_cookie_lines "$SECRET_RAW" "${2:-}" |
+      grep -Eio -- "(set-)?cookie($SECRET_Q)?[[:space:]]*[:=][[:space:]]*($SECRET_Q)?[^[:space:]\"'\\\\][^[:cntrl:]\"'\\\\]*" |
       sed -E "s/^[^:=]*[:=][[:space:]]*(\\\\*[\"'])?//"
     printf '%s' "$1" | grep -Eo -- "$SECRET_COOKIE_OPTQ[^[:cntrl:]\"'\\\\=]{0,64}=[^[:cntrl:]\"'\\\\]*" |
       sed -E "s/^.?(-b|--cookie)([[:space:]]+|=|(\\\\*[\"'])?[[:space:]]*,[[:space:]]*)?\\\\*[\"']//"
@@ -439,7 +506,7 @@ secret_lines() (
   secret_held "$1" && return 0
   SECRET_TEXT="$1"
   case "$1" in
-    *'\u00'* | *'\/'* | *'\n'* | *'\r'* | *'\t'*) SECRET_TEXT="$(secret_decoded "$1")" || return 0 ;;
+    *'\u00'* | *'\/'* | *'\n'* | *'\r'* | *'\t'* | *$SECRET_HIGH*) SECRET_TEXT="$(secret_decoded "$1")" || return 0 ;;
   esac
   printf '%s' "$SECRET_TEXT" | grep -Eq -- "$SECRET_ERE" && return 0
   printf '%s' "$SECRET_TEXT" | grep -Eiq -- "$SECRET_SIGNED" && return 0
@@ -455,7 +522,7 @@ secret_lines() (
 secret_in() (
   secret_lines "$1" && return 0
   SECRET_FOLDED="$(printf '%s' "$1" | LC_ALL=C tr '\n\r' '  ')" || return 0
-  [ "$SECRET_FOLDED" != "$1" ] && secret_lines "$SECRET_FOLDED"
+  [ "$SECRET_FOLDED" != "$1" ] && SECRET_FOLDED_PASS=1 secret_lines "$SECRET_FOLDED"
 )
 # END secret-scan
 

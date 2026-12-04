@@ -789,8 +789,12 @@ describe('the approval endpoint', () => {
     expect(retry.status).toBe(200);
     expect(await retry.json()).toEqual({ digest: d, state: 'approved' });
     expect(t.queued).toHaveLength(1);
-    // A different decision by the same approver is still refused.
-    expect((await post(t, user('alice'), { ...approval, decision: 'rejected' })).status).toBe(409);
+    // A rejection by the same approver, before a call uses the approval,
+    // replaces the approval (the maintainer's decision of 4 December 2026,
+    // security round 11 #2); a second approval would still be refused.
+    const withdrawn = await post(t, user('alice'), { ...approval, decision: 'rejected' });
+    expect(withdrawn.status).toBe(200);
+    expect(await withdrawn.json()).toMatchObject({ digest: d, state: 'rejected' });
   });
 
   it('answers a rejection sent again as the first, and no other decision on the closed round', async () => {

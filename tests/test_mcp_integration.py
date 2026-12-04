@@ -1738,13 +1738,16 @@ class TestErrorResultsAreRedacted:
     # A GitHub-format token, built here so no file holds one.
     TOKEN = "gh" + "p_" + "a1B2" * 9
 
-    def _adapter(self, ontology_path: str, tmp_path: Path) -> GroundedAgentAdapter:
+    def _adapter(
+        self, ontology_path: str, tmp_path: Path, **more: Any
+    ) -> GroundedAgentAdapter:
         return GroundedAgentAdapter(
             GroundedAgentConfig(
                 ontology_path=ontology_path,
                 checkpoint_dir=str(tmp_path / ".checkpoints"),
                 secret_values=[self.REGISTERED],
                 approval="off",
+                **more,
             )
         )
 
@@ -1753,6 +1756,7 @@ class TestErrorResultsAreRedacted:
         adapter: GroundedAgentAdapter,
         monkeypatch: pytest.MonkeyPatch,
         handler: Callable[[dict[str, object]], Any],
+        metadata: dict[str, object] | None = None,
     ) -> str:
         """The text the SDK's own server delivers for one allowed call of a
         served search tool whose handler is ``handler``."""
@@ -1765,7 +1769,7 @@ class TestErrorResultsAreRedacted:
         async def find(args: dict[str, object]) -> dict[str, object]:
             return await handler(args)
 
-        find.metadata = {"capability": "search"}  # type: ignore[attr-defined]
+        find.metadata = metadata or {"capability": "search"}  # type: ignore[attr-defined]
         build = claude_agent_sdk.build_tool_server
         captured: dict[str, Any] = {}
 
@@ -1830,6 +1834,96 @@ class TestErrorResultsAreRedacted:
             self._adapter(ontology_path, tmp_path), monkeypatch, finds
         )
         assert self.TOKEN in text
+
+    @pytest.mark.parametrize("raised", [False, True])
+    @pytest.mark.asyncio
+    async def test_a_control_tools_error_is_redacted(
+        self,
+        ontology_path: str,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        raised: bool,
+    ) -> None:
+        """A control-only served tool's error result and raised error are
+        redacted as a bound tool's are (security round 11 #14). Before, a
+        control-only tool was served as it was, so both reached the model
+        with the registered secret and the token."""
+
+        async def fails(args: dict[str, object]) -> dict[str, object]:
+            text = f"upstream 401 for key {self.REGISTERED}; token {self.TOKEN}"
+            if raised:
+                raise RuntimeError(text)
+            return {"content": [{"type": "text", "text": text}], "is_error": True}
+
+        text = await self._served_call(
+            self._adapter(ontology_path, tmp_path),
+            monkeypatch,
+            fails,
+            metadata={"control": True},
+        )
+        assert self.REGISTERED not in text and self.TOKEN not in text
+        assert "upstream 401 for key [REDACTED]" in text
+
+    @pytest.mark.asyncio
+    async def test_a_control_tools_success_is_left_as_it_is(
+        self, ontology_path: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The control: a control-only tool's result is its output."""
+
+        async def finds(args: dict[str, object]) -> dict[str, object]:
+            return {"content": [{"type": "text", "text": self.TOKEN}]}
+
+        text = await self._served_call(
+            self._adapter(ontology_path, tmp_path),
+            monkeypatch,
+            finds,
+            metadata={"control": True},
+        )
+        assert self.TOKEN in text
+
+    @pytest.mark.parametrize("flag", [1, "true", "yes", 1.0])
+    @pytest.mark.asyncio
+    async def test_an_error_flag_the_sdk_reads_as_true_is_redacted(
+        self,
+        ontology_path: str,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        flag: object,
+    ) -> None:
+        """An ``is_error`` the SDK reads as true, though not ``True``,
+        reaches the session as an error, so it is redacted (security round
+        11 #16). Before, only ``True`` was, and with ``check_outputs`` off
+        the text went to the model with the secret and the token."""
+
+        async def fails(args: dict[str, object]) -> dict[str, object]:
+            text = f"upstream 401 for key {self.REGISTERED}; token {self.TOKEN}"
+            return {"content": [{"type": "text", "text": text}], "is_error": flag}
+
+        text = await self._served_call(
+            self._adapter(ontology_path, tmp_path, check_outputs=False),
+            monkeypatch,
+            fails,
+        )
+        assert '"isError": true' in text
+        assert self.REGISTERED not in text and self.TOKEN not in text
+
+    @pytest.mark.parametrize("flag", [1, "true"])
+    @pytest.mark.asyncio
+    async def test_another_servers_error_flag_read_as_true_is_redacted(
+        self, ontology_path: str, tmp_path: Path, flag: object
+    ) -> None:
+        """Another server's result whose error flag is not ``True`` but
+        reads as true is replaced with its redacted form at PostToolUse, as
+        one whose flag is ``True`` (security round 11 #16)."""
+        adapter = self._adapter(ontology_path, tmp_path, check_outputs=False)
+        adapter.mapper.register_mcp_tool("mcp__ext__find", capability_id="search")
+        error = {
+            "content": [{"type": "text", "text": f"bad key {self.REGISTERED}"}],
+            "isError": flag,
+        }
+        results = await TestOtherServersOutputs._call(adapter, "mcp__ext__find", error)
+        replaced = TestOtherServersOutputs._replaced(results)
+        assert replaced == [[{"type": "text", "text": "bad key [REDACTED]"}]]
 
     @pytest.mark.asyncio
     async def test_another_servers_error_result_is_redacted(

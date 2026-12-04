@@ -445,9 +445,10 @@ that works with v2.0.0, each linked to its entry under Upgrading.
     classified again. A binding's `approval.expires` is applied: the
     permission callback refuses (F502) an allow that arrives later than
     that after the PreToolUse hook asked.
-  - `wrap_options()` refuses options that name a
-    `permission_prompt_tool_name` (`ValueError`; the maintainer's decision
-    of 4 December 2026, security round 10): with one, the adapter sees
+  - `wrap_options()` refuses options that name a permission prompt tool,
+    in `permission_prompt_tool_name` or as `--permission-prompt-tool` in
+    `extra_args` (`ValueError`; the maintainer's decision of 4 December
+    2026, security rounds 10 and 11): with one, the adapter sees
     neither the prompt tool's answer nor the call before it runs, so it
     cannot check again arguments the answer changes, a binding registered
     again while it decides, or a checkpoint at the allow. A host that set a
@@ -1010,6 +1011,25 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   another binding, than its PreToolUse hook checked (another hook's
   `updatedInput` on a call Claude Code's own rules allow) has a record
   naming the digest of what ran and `ran_otherwise`.
+- Python SDK, permission prompt tool in `extra_args` (Fixed, security
+  round 11): `wrap_options()` also refuses options whose `extra_args` pass
+  `--permission-prompt-tool` (any spelling of the key, `=value` in it
+  included), and the PreToolUse hook refuses every call (R407) while
+  options it wrapped are changed to name a prompt tool. Decide approvals
+  with a `can_use_tool` callback.
+- Python SDK, served tools' errors (Fixed, security round 11): a
+  control-only tool that `create_grounded_mcp_server` serves returns its
+  error result, and an error its handler raises, redacted, as a bound
+  tool does. A result whose `is_error` or `isError` is anything but absent,
+  `None` or `False` is redacted as an error result, since the SDK reads
+  the member as a lax boolean and hands `1` or `"true"` to the session as
+  one (`0` or `"false"` is redacted too); its output is still checked as
+  before.
+- Python SDK, profiles (Fixed, security round 11): `AppliedProfiles`, and
+  so the adapter, copies each profile before it checks it, and
+  `AppliedProfiles.documents` returns a copy. A change made afterwards to
+  the profile objects passed in applies to no flag and no
+  `config_sha256`; to change a profile, build an adapter with it.
 
 **Python SDK: evidence, workflows and coordination.**
 
@@ -1118,6 +1138,11 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   directory's `schemas/capability_ontology.yaml` being read by default now
   gets the packaged one: pass `ontology_path` (and `schema_root`) to use
   another. See [package data](#added-package-data) under Added.
+- Python SDK, evidence records (Fixed, security round 11): a record's
+  `tool`, `call_id`, `run_id` and `frame` are redacted with the store's
+  redactor, in `EvidenceStore` and `JsonlEvidenceStore`, their
+  notifications and the JSONL lines, as the anchor is. A query by
+  `run_id` matches the redacted value.
 
 **Across components (validator, executor, Python SDK, binding).**
 
@@ -1265,6 +1290,31 @@ that works with v2.0.0, each linked to its entry under Upgrading.
 
 **Reference validator and executor.**
 
+- Redaction and the refusal rule (Fixed, security round 11): an unquoted
+  credential value is redacted to a blank or a quote, so the query or
+  connection-string parameters after a credential go with it
+  (`?user=7&access_token=<secret>&x=1` is recorded as
+  `?user=7&access_token=[REDACTED]`, and `?token=ab&page=2` as
+  `?token=[REDACTED]`). A Cookie value after `=` is redacted to the end of
+  its line. A Cookie or Set-Cookie header's lines that start with a space
+  or a tab are redacted with it, and the Python and TypeScript rules refuse
+  a credential-shaped cookie on a continuation line that starts with a
+  space. curl's user option whose `=` is `\u003d`, and a credential after
+  an `Authorization` scheme and an escaped tab, are redacted. A value with
+  a character past ASCII just under a length threshold is no longer
+  refused by the plugin's scan or, past the Basic Multilingual Plane, by
+  the TypeScript rules: all three count characters.
+- Redaction and the refusal rule (Changed, the maintainer's decisions of 4
+  December 2026, security round 11): a credential name's value after `=>`
+  or `:=` is refused and redacted as after `=` or `:` (`'password' =>
+  '<secret>'`, `password := "<secret>"`), in Python, TypeScript and the
+  plugin's scan. A Cookie header's value is read on the lines that continue
+  it, a line break (or its JSON escape) followed by a space or a tab, and
+  on no other line, in all three: the plugin's scan no longer refuses a
+  cookie or prose on a later line that starts otherwise, the Python and
+  TypeScript rules no longer read on past an escaped line break that no
+  blank follows, and all three refuse a cookie on a line that starts with
+  a tab.
 - Reference executor: the saved state of a run that deferred steps holds two
   more members (`ahead`, and `parked` for a nested run that ended deferred);
   a state with deferrals that an earlier version saved still restores, but
@@ -2063,6 +2113,21 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   project's and the project lies in it; in a tree a `.git` file or
   `core.worktree` gives the project's git directory, the restore is a gated
   `mutate` (F501 without a marker) and the skill refuses it (F503).
+- Plugin, the programs the hooks run (Fixed, security round 11): every
+  plugin hook and every skill's command hook keeps on `PATH` only the
+  absolute directories outside the project before it runs any program,
+  `bash` included. A `bash`, `jq`, `git` or other program found only under
+  a relative `PATH` entry or in the project (an activated virtual
+  environment) is no longer used by the hooks; install them in a system
+  directory. The Python SDK, likewise, looks `git` up only in absolute
+  `PATH` directories.
+- Plugin, names outside ASCII at the records (Fixed, security round 11):
+  the pre-tool-use hook refuses (F504) a path that leads to the records
+  through a letter outside ASCII the file system folds, and a name outside
+  ASCII written directly into the project's `.claude`, `.claude/
+  checkpoints`, the git directory, its `acs/` or `acs/checkpoints/`. The
+  audit skill's edit hook also reads a path with its bytes outside ASCII
+  removed.
 
 **Standard Agents binding and TypeScript package.**
 
@@ -2334,6 +2399,26 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   covers the tool's own grounding policies and the destination policies in
   force at the call, so records of calls decided under other policies
   carry another digest.
+- Binding (Fixed, security round 11): a nested call of a grounded tool,
+  and a queued call, get a copy of their arguments as JSON (members in
+  sorted order), the one the layer checked and recorded; a change the
+  called tool makes does not reach the composite's object, and
+  `queueTool` throws R407 for arguments with no canonical JSON. The state
+  a composite's code gets has `Object.prototype` as its prototype
+  (`instanceof` the runtime's class is false), and setting, deleting or
+  defining `invokeTool` or `queueTool` on it, `Object.defineProperty` and
+  `Object.freeze` throw; a tool's `secrets` and `seen` functions get a
+  state with no `invokeTool` or `queueTool`. `bindingProfiles(...)
+  .documents` is a deep-frozen copy taken at the check (a member JSON
+  drops is gone), and its `policy` and flags are frozen.
+  `lintAgentBindings` and `lintPromptTools` report F506 and V102 for a
+  copy of a grounded tool whose profiles raise them.
+- Binding, an approver who changes their mind (Changed, the maintainer's
+  decision of 4 December 2026, security round 11): an approver who
+  approved a request may reject it until a call uses the approval; the
+  rejection replaces their approval, closes the round, and the call is
+  refused (F502). The endpoint no longer answers such a rejection with 409.
+  A second approval by the same approver is still refused.
 
 **Interoperability data.**
 
@@ -3548,6 +3633,59 @@ that works with v2.0.0, each linked to its entry under Upgrading.
     trace named the checked digest.
   - The binding's configuration digest left out its destination and the
     tool's grounding policies.
+
+- Security round 11 (#142):
+  - A permission prompt tool passed to the CLI through `extra_args`
+    replaced the SDK adapter's permission callback, so the prompt tool
+    decided every asked call unchecked.
+  - A control-only tool that `create_grounded_mcp_server` serves returned
+    its own error result, and the error its handler raised, with secrets in
+    them; so did any served tool whose `is_error` was `1` or `"true"`.
+  - An evidence record's `tool` kept a secret in the tool's name in both
+    Python stores, their notifications and the JSONL file, while the
+    anchor's ref was redacted.
+  - The SDK adapter read a domain profile's rules from the caller's objects
+    after checking them, so a later change applied unchecked.
+  - Every plugin hook started `bash`, and the boundary hook `mkdir`, `mv`
+    and `rm`, from the `PATH` it was given, and the skills' command hooks
+    `jq` and `git`: a program the repository ships on a relative or
+    project `PATH` entry ran as the hook, outside the sandbox; the Python
+    SDK found `git` through a relative `PATH` entry too.
+  - In the binding, a nested call of a grounded tool, and a queued call,
+    ran with the composite's own arguments object, so a change after the
+    checks sent to a refused host while the trace named the checked digest.
+  - The binding's nesting state gave the runtime's own `invokeTool` and
+    `queueTool` through a property descriptor, the prototype, `valueOf()`
+    or `__proto__`; a tool's `secrets` and `seen` functions got the
+    runtime's state.
+  - `bindingProfiles` read a checked profile's nested objects again later,
+    so a caller's change reached uncached flags and `config_sha256`.
+  - The binding's lint missed F506 and V102 for a copy of a grounded tool
+    whose flags a domain profile raises.
+  - Redaction kept the password of curl's user option whose `=` is
+    written `\u003d`, which the refusal rule refused.
+  - Redaction kept the tail of an unquoted credential value holding `&`,
+    `,` or `;`, or the whole value when the part before it was short, and
+    kept a cookie after `;` in a Cookie value after `=`; all were refused.
+  - Redaction kept the credential after an `Authorization` scheme and an
+    escaped tab, and after a scheme in a name/value pair whose value has no
+    closing quote on its line.
+  - The three refusal rules counted a value's length in code points
+    (Python), UTF-16 units (TypeScript) and bytes (the plugin's scan); all
+    three now count characters.
+  - The Python and TypeScript rules let a Cookie header continued on the
+    next line pass where the plugin's scan refused it, and redaction kept
+    the continued cookie.
+  - An assignment written `=>` or `:=` to a credential name was neither
+    refused nor redacted by any of the three rules.
+  - The plugin's scan read a Cookie value on a later line that no blank
+    starts, which the Python and TypeScript rules passed; those two read
+    on past an escaped line break that no blank follows.
+  - In the binding, an approver who had approved could not reject before
+    the call ran.
+  - The records guard compared resolved paths in ASCII letters only, so a
+    link to the marker or the checkpoint key spelled with a letter the file
+    system folds (the Kelvin sign, a long s) was not refused.
 
 ## [v2.0.0] — 2026-10-29
 

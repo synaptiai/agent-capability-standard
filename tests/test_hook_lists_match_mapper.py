@@ -251,8 +251,10 @@ def test_both_checkpoint_hooks_read_where_a_call_ran_alike() -> None:
     """The take hook writes a marker only where the pre-tool-use hook
     classified `git stash create` a checkpoint: it holds the same functions
     for the directory a call ran in, its git directory and the program its
-    shell runs (security round 5, batch 3, #1), and saves the agent's PATH
-    before narrowing its own, as the pre-tool-use hook does."""
+    shell runs (security round 5, batch 3, #1), and saves the agent's PATH,
+    as the hook was given it, before narrowing its own, as the pre-tool-use
+    hook does (the start-path block keeps the given PATH, security round
+    11 #18)."""
     take = (HOOK.parent / "posttooluse_take_checkpoint.sh").read_text(encoding="utf-8")
     pattern = re.compile(r"^# BEGIN call-place.*?^# END call-place$", re.M | re.S)
     pre_block, take_block = pattern.search(TEXT), pattern.search(take)
@@ -260,8 +262,9 @@ def test_both_checkpoint_hooks_read_where_a_call_ran_alike() -> None:
     assert pre_block.group(0) == take_block.group(0)
     for name in ("command_may_be_content", "git_dir_is_content", "call_dir"):
         assert f"\n{name}() {{\n" in pre_block.group(0), name
-    saved = 'agent_path="${PATH-}"\n'
+    saved = 'agent_path="${acs_given_path-${PATH-}}"\n'
     for text in (TEXT, take):
+        assert text.index("acs_given_path=${PATH-}") < text.index(saved)
         assert text.index(saved) < text.index("# BEGIN hook-environment")
     checks = take.index("command_may_be_content git && exit 0")
     assert checks < take.index("git_dir_is_content && exit 0") < take.index("printed=")

@@ -629,7 +629,10 @@ flowchart TB
   same values opens the next round, and a decision sent for a closed round (one
   made on a list loaded before another approver rejected, or a client's retry
   after the approval was used) is refused with 409. The same decision sent
-  again for its own round is answered as the first was.
+  again for its own round is answered as the first was. An approver decides
+  once, except that one who approved may reject until the call uses the
+  approval: the rejection replaces the approval, closes the round, and the
+  call is refused (the maintainer's decision of 4 December 2026).
 - **The settings are part of the tool.** The role, the number of approvers
   and the expiry are fixed in the tool's definition. They are not read from
   `state.env()`, which code in the thread can set. `groundedTool` refuses,
@@ -684,7 +687,12 @@ export default groundedTool({
 - **The list is enforced twice.** The binding passes the names as the tool's
   `uses` (an empty list for a tool with no `invokes`), so a runtime that
   enforces `uses` refuses `invokeTool` and `queueTool` outside the list. The
-  wrapper refuses one itself (F504) and records it.
+  wrapper refuses one itself (F504) and records it. The state the
+  composite's code gets is a view of the runtime's in which no property
+  descriptor, prototype, `valueOf()` or `constructor` reaches the runtime's
+  own `invokeTool` or `queueTool`, whether the runtime's state is a plain,
+  frozen or class-instance object; a tool's `secrets` and `seen` functions
+  get a view with neither.
 - **Nesting tokens.** Each invocation the composite's own code makes while
   it runs issues a one-shot token for that tool, those arguments and that
   execution, carrying what the composite's call held. A grounded tool that
@@ -692,7 +700,10 @@ export default groundedTool({
   needs neither again, and its trace entry names the composite's
   (`covered_by`), when the decisions that approved the composite are valid
   for its own approval too (its role, approvers and expiry), and, if it
-  needs a checkpoint, when the composite's call used one. The runtime runs
+  needs a checkpoint, when the composite's call used one. The token's
+  digest, the tool's own checks and record, and its code all read one inert
+  copy of the arguments, the parse of their canonical JSON, which the
+  composite's code never holds. The runtime runs
   whatever tool it knows under the invoked name, which need not be the one
   listed (a copy, a wrapper, another definition), so the composite's flags
   prove nothing about the call. Every other check still applies, its
@@ -742,9 +753,12 @@ export default groundedTool({
 - **Queued calls.** A call queued with `state.queueTool` runs after the
   composite's call has ended, as a call of its own. The composite's state
   queues a listed grounded or control tool, which checks itself when it
-  runs; it refuses to queue a listed plain tool, which nothing would check
-  then, a tool it does not list, and any tool once the composite's call has
-  ended: `queueTool` throws the F504 refusal, which is recorded.
+  runs, with an inert copy of the arguments, so a later change to the
+  composite's own object does not reach it; it refuses to queue a listed
+  plain tool, which nothing would check then, a tool it does not list, and
+  any tool once the composite's call has ended: `queueTool` throws the F504
+  refusal, which is recorded. Arguments with no canonical JSON are refused
+  when they are queued (R407), as the call would be when it runs.
 - **The listing is read once.** `groundedTool` copies the enumerable
   entries of `invokes`, and its `flags` and `approval`, when it defines the
   tool. Its flags, approval policy and checks of nested calls all read the
@@ -752,7 +766,9 @@ export default groundedTool({
   enumerable afterwards is not listed (F504), and a later change to the
   options object changes nothing.
 - **What `invokes` cannot bound.** The composite's own code can still write
-  the store or reach the network directly, so the flags it takes from
+  the store or reach the network directly, call a tool's `execute` itself,
+  or invoke a tool through a state the runtime hands it another way
+  (`getParentThread`, `getChildThread`), so the flags it takes from
   `invokes` are a lower bound. Declare `flags` or `additional_capabilities`
   for what it does itself.
 - **Rules that reach a nested call without a token.** The destination
@@ -892,7 +908,10 @@ A grounded tool takes four more options:
   of `@synaptiai/acs-core/wasm`, once, passed to every tool, or to
   `configureLayer({ profiles })` before the tools are defined, which applies
   them to every grounded tool beside its own (a tool defined before the
-  layer's profiles changed refuses its calls, R407). They raise
+  layer's profiles changed refuses its calls, R407). `bindingProfiles`
+  copies the documents when it checks them and freezes the copy: the
+  flags, the rules and `config_sha256` all come from that copy, so a later
+  change to the caller's objects changes none of them. They raise
   each capability's flags at the call's effective risk, with the tools it
   `invokes`, and a composite's flags for what the tools it invokes perform,
   transitively, so profiles given to a composite alone reach its nested
@@ -933,7 +952,12 @@ offers:
 
 A tool defined with `groundedTool` is checked with the flags it computed,
 those its domain profiles and the layer's raise included (§5.21.3), which
-its record does not state; `checkBindings` takes them as `raised`.
+its record does not state; `checkBindings` takes them as `raised`. So is a
+copy of one (`{ ...tool }`, `Object.assign`) that keeps its `execute`, the
+wrapper that checks the copy's calls. A tool whose `execute` is another
+function, even one that calls the wrapper, is checked as a tool not defined
+here, with the flags its record states: the lint cannot tell what that
+function calls.
 
 `lintAgentBindings` checks an agent definition. `stopTool`, `sessionStop`,
 `sessionFail` and `sessionStatus` act when the named tool is called

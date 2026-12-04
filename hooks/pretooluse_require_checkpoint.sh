@@ -4,6 +4,50 @@
 # bash -p, which reads no BASH_ENV or ENV file, imports no shell function and
 # ignores SHELLOPTS, BASHOPTS, CDPATH and GLOBIGNORE, and starts itself so
 # when started another way (as /bin/sh, bash reads none of them either).
+# BEGIN start-path (the same in the plugin's hooks and the skills' command hooks; tests/test_project_settings.py keeps them so)
+# Before any program runs, PATH keeps only the absolute directories outside
+# the project directory, each as the system resolves it (all of them where
+# the project is the user's home directory, or holds it, as the password
+# database gives it): a relative entry, or one in the project, would run the
+# repository's bash, jq, git or mkdir as this hook, outside the sandbox and
+# with no approval. POSIX sh, so a hook started by sh runs it too; each name
+# it sets starts with acs_. A directory's name is read with an x printed
+# after it and taken off with the line break, as a name may end in one.
+# A function the environment exports under the name of a command this block
+# runs would run in its place (bash, as /bin/sh, imports them); they are
+# removed first (unset is a special built-in, which no function replaces in
+# POSIX mode), and the block runs no test command: bash cannot remove a
+# function named [.
+unset -f cd pwd printf command 2> /dev/null
+# The PATH the hook was given is kept, unnarrowed, in acs_given_path (and
+# ACS_HOOK_GIVEN_PATH across the restart under bash -p): the agent's commands
+# run with it, and the pre-tool-use hook reads it to classify them.
+case $- in *p*) acs_given_path=${ACS_HOOK_GIVEN_PATH-${PATH-}} ;; *) acs_given_path=${PATH-} ;; esac
+ACS_HOOK_GIVEN_PATH=$acs_given_path
+export ACS_HOOK_GIVEN_PATH
+acs_project=${CLAUDE_PROJECT_DIR:-${CLAUDE_PLUGIN_ROOT:-$PWD}}
+case $acs_project in /*) ;; *) acs_project=./$acs_project ;; esac
+acs_project=$(cd -P -- "$acs_project" 2> /dev/null && pwd -P && printf x) && acs_project=${acs_project%??} || acs_project=
+acs_home=$(unset HOME; acs_tilde=~; case $acs_tilde in (/*) cd -P -- "$acs_tilde" 2> /dev/null && pwd -P && printf x ;; esac) && acs_home=${acs_home%??}
+case $acs_home in "") ;; *) case $acs_home/ in "$acs_project"/*) acs_project= ;; esac ;; esac
+acs_rest=${PATH:-}:
+acs_path=
+while :; do
+  case $acs_rest in "") break ;; esac
+  acs_entry=${acs_rest%%:*}
+  acs_rest=${acs_rest#*:}
+  case $acs_entry in /*) ;; *) continue ;; esac
+  acs_entry=$(cd -P -- "$acs_entry" 2> /dev/null && pwd -P && printf x) || continue
+  acs_entry=${acs_entry%??}
+  case $acs_entry/ in "${acs_project:-//}"/*) continue ;; esac
+  acs_path=${acs_path:+$acs_path:}$acs_entry
+done
+PATH=${acs_path:-/dev/null}
+export PATH
+# END start-path
+# No bash outside the project: the call is blocked, not left to a Claude Code
+# that runs a call whose hook could not start.
+case $- in *p*) ;; *) command -v bash > /dev/null 2>&1 || { echo "R407 SAFETY_CHECK_FAILED: there is no bash in a directory of PATH outside the project, so the checkpoint hook cannot run and the call is blocked." >&2; exit 2; } ;; esac
 case $- in *p*) ;; *) exec bash -p "$0" "$@" ;; esac
 # Apply the checkpoint and approval rules of STANDARD 1.2.0 §5.18 to every
 # tool call, as a PreToolUse command hook (hooks.json routes every tool here,
@@ -306,10 +350,11 @@ else
   project_dir="$(pwd)"
 fi
 
-# The PATH the agent's commands run with, before the block below narrows it
-# for this hook's own programs: Claude Code gives each hook and each command
-# it runs the same environment (command_may_be_content reads it).
-agent_path="${PATH-}"
+# The PATH the agent's commands run with, as the hook was given it, before
+# the start-path block narrowed it for this hook's own programs: Claude Code
+# gives each hook and each command it runs the same environment
+# (command_may_be_content reads it).
+agent_path="${acs_given_path-${PATH-}}"
 
 # BEGIN hook-environment (the same in the three hooks that read a setting; tests/test_project_settings.py keeps them so)
 # The env of the project's settings files, repository content, reaches this
@@ -447,8 +492,9 @@ PERSIST_TOOLS=(TodoWrite TaskCreate TaskUpdate)
 # its line breaks read as blanks, as the SDK's and the TypeScript rules read whitespace (password:<newline>value).
 # secret_lines TEXT: the same rules, each line read on its own; a caller that joins texts read apart joins them with line
 # breaks, each text given once as it is and once with its own line breaks read as blanks.
-# secret_values TEXT: what the rules whose match may hold whitespace find in TEXT, one per line, each line read on its own:
-# the match, or the value a rule reads out of it (a caller compares what two texts hold).
+# secret_values TEXT [bytes]: what the rules whose match may hold whitespace find in TEXT, one per line, each line read on
+# its own: the match, or the value a rule reads out of it; a caller that compares what two texts hold passes bytes, so that
+# a character past ASCII is read as written (each of its bytes counted) and two values compare as written.
 # Each reads TEXT with the JSON escapes some encoders write decoded (secret_decoded), and secret_lines first looks for a
 # value the layer holds itself (secret_held).
 # The shapes of keys and tokens (the first two may hold whitespace; a blank before a Bearer token may be percent-encoded,
@@ -476,14 +522,21 @@ SECRET_USER="(^|[^A-Za-z0-9_-])(-[uU]$SECRET_SEP?|--(proxy-)?user$SECRET_SEP)[^[
 SECRET_COOKIE_OPT="(^|[^A-Za-z0-9_-])(-b$SECRET_SEP?|--cookie$SECRET_SEP)"
 SECRET_COOKIE_OPTQ="(^|[^A-Za-z0-9_-])(-b([[:space:]]+|=|($SECRET_Q)?[[:space:]]*,[[:space:]]*)?|--cookie([[:space:]]+|=|($SECRET_Q)?[[:space:]]*,[[:space:]]*))$SECRET_Q"
 # A quoted value with no whitespace, 8 or more characters, assigned or given to a credential option
-SECRET_QUOTED="$SECRET_KEY($SECRET_Q)?[[:space:]]*[:=][[:space:]]*$SECRET_Q[^[:space:]\"']{8,}[\"']|$SECRET_OPT([[:space:]]+|($SECRET_Q)?[[:space:]]*,[[:space:]]*)$SECRET_Q[^-[:space:]\"'][^[:space:]\"']{7,}[\"']"
-# The rules are ASCII, read byte by byte (LC_ALL=C, in a subshell): a multibyte locale sends some of them to a matcher whose time grows with the square of the text
+SECRET_QUOTED="$SECRET_KEY($SECRET_Q)?[[:space:]]*(:=?|=>?)[[:space:]]*$SECRET_Q[^[:space:]\"']{8,}[\"']|$SECRET_OPT([[:space:]]+|($SECRET_Q)?[[:space:]]*,[[:space:]]*)$SECRET_Q[^-[:space:]\"'][^[:space:]\"']{7,}[\"']"
+# The rules are ASCII, read byte by byte (LC_ALL=C, in a subshell): a multibyte locale sends some of them to a matcher whose time grows with the square of the text.
+# A text holding a byte past ASCII is read with each UTF-8 continuation byte deleted (secret_decoded), so a character is one byte
+# and a value's length is counted in characters, as the SDK's and the TypeScript rules count it
+SECRET_HIGH="$(printf '[\200-\377]')"
 # secret_held TEXT: status 0 when TEXT holds, as written, the value of AUDIT_HMAC_KEY (the key the plugin's audit log is
 # signed with) or of SECRET_HELD (a value the calling hook holds itself), 4 characters or more: a host recognises the
 # credentials it holds itself (STANDARD 1.2.0 §6.7)
 secret_held() (
+  LC_ALL=C
+  export LC_ALL
   for SECRET_VALUE in "${AUDIT_HMAC_KEY:-}" "${SECRET_HELD:-}"; do
-    [ "${#SECRET_VALUE}" -ge 4 ] || continue
+    SECRET_CHARS="$SECRET_VALUE"
+    case "$SECRET_VALUE" in *$SECRET_HIGH*) SECRET_CHARS="$(printf '%s.' "$SECRET_VALUE" | tr -d '\200-\277')" && SECRET_CHARS="${SECRET_CHARS%.}" ;; esac
+    [ "${#SECRET_CHARS}" -ge 4 ] || continue
     case "$1" in *"$SECRET_VALUE"*) return 0 ;; esac
   done
   return 1
@@ -491,19 +544,36 @@ secret_held() (
 # secret_decoded TEXT: TEXT with the JSON escapes some encoders write for characters the rules read decoded, \u0022 and
 # \u0027 as an escaped quote (\" and \'), \u0026, \u002b, \u003c, \u003d and \u003e (Go's, Gson's and .NET's HTML-safe
 # escapes, in either case) as the character, \/ (PHP's) as /, and an escaped line break or tab (\n, \r, \t) as a blank,
-# as a line break is read; the SDK's and the TypeScript rules decode the same
+# as a line break is read; the SDK's and the TypeScript rules decode the same; and, unless the second argument is bytes,
+# each UTF-8 continuation byte deleted, so a character past ASCII is one byte (its first)
 secret_decoded() (
   LC_ALL=C
   export LC_ALL
   printf '%s' "$1" | sed -e 's/\\u0022/\\"/g' -e "s/\\\\u0027/\\\\'/g" -e 's/\\u0026/\&/g' -e 's/\\u002[bB]/+/g' \
-    -e 's/\\u003[cC]/</g' -e 's/\\u003[dD]/=/g' -e 's/\\u003[eE]/>/g' -e 's#\\/#/#g' -e 's/\\[nrt]/ /g'
+    -e 's/\\u003[cC]/</g' -e 's/\\u003[dD]/=/g' -e 's/\\u003[eE]/>/g' -e 's#\\/#/#g' -e 's/\\[nrt]/ /g' |
+    if [ "${2:-}" = bytes ]; then cat; else tr -d '\200-\277'; fi
+)
+# secret_cookie_lines TEXT [bytes]: TEXT decoded as secret_decoded decodes it, but for an escaped line break or tab, kept
+# as one, and with each line that starts with a space or a tab joined to the line before it (obs-fold, RFC 9112): the
+# Cookie rule reads a header's value to the end of its line and the lines that continue it, and no further (the
+# maintainer's decision of 4 December 2026), as the SDK's and the TypeScript rules read it
+secret_cookie_lines() (
+  LC_ALL=C
+  export LC_ALL
+  printf '%s' "$1" | sed -e 's/\\u0022/\\"/g' -e "s/\\\\u0027/\\\\'/g" -e 's/\\u0026/\&/g' -e 's/\\u002[bB]/+/g' \
+    -e 's/\\u003[cC]/</g' -e 's/\\u003[dD]/=/g' -e 's/\\u003[eE]/>/g' -e 's#\\/#/#g' \
+    -e "s/\\\\t/$(printf '\t')/g" -e "s/\\\\r\\\\n/$(printf '\001')/g" -e "s/\\\\[nr]/$(printf '\001')/g" |
+    tr '\001' '\n' |
+    awk 'BEGIN { ORS = "" } { sub(/\r$/, ""); if (NR > 1) { if ($0 ~ /^[ \t]/) { sub(/^[ \t]+/, ""); print " " } else print "\n" } print } END { print "\n" }' |
+    if [ "${2:-}" = bytes ]; then cat; else tr -d '\200-\277'; fi
 )
 secret_values() (
   LC_ALL=C
   export LC_ALL
+  SECRET_RAW="$1"
   case "$1" in
-    *'\u00'* | *'\/'* | *'\n'* | *'\r'* | *'\t'*)
-      SECRET_TEXT="$(secret_decoded "$1")" || { echo '(unread)'; return 0; }
+    *'\u00'* | *'\/'* | *'\n'* | *'\r'* | *'\t'* | *$SECRET_HIGH*)
+      SECRET_TEXT="$(secret_decoded "$1" "${2:-}")" || { echo '(unread)'; return 0; }
       set -- "$SECRET_TEXT"
       ;;
   esac
@@ -532,8 +602,8 @@ secret_values() (
   # An unquoted value of 12 or more characters with letters and digits, assigned or given to a credential option
   printf '%s' "$1" | grep -Eio -- "$SECRET_OPT[[:space:]]+[^-[:space:]\"'][^[:space:]\"']{11,}" |
     sed -E 's/^.*[[:space:]]//' | grep -E '[0-9]' | grep -E '[A-Za-z]'
-  printf '%s' "$1" | grep -Eio -- "$SECRET_KEY($SECRET_Q)?[[:space:]]*[:=][[:space:]]*[^[:space:]\"']{12,}" |
-    sed -E 's/^[^:=]*[:=][[:space:]]*//' | grep -E '[0-9]' | grep -E '[A-Za-z]'
+  printf '%s' "$1" | grep -Eio -- "$SECRET_KEY($SECRET_Q)?[[:space:]]*(:=?|=>?)[[:space:]]*[^[:space:]\"']{12,}" |
+    sed -E 's/^[^:=]*(:=?|=>?)[[:space:]]*//' | grep -E '[0-9]' | grep -E '[A-Za-z]'
   # A .netrc entry's password (machine <host> login <user> password <value>), 8 or more characters with letters and digits
   printf '%s' "$1" | grep -Eo -- "(^|[^A-Za-z0-9_-])(machine|login|account|default)[[:space:]]+([^[:space:]]+[[:space:]]+)?password[[:space:]]+[^[:space:]\"']{8,}" |
     sed -E 's/^.*[[:space:]]//' | grep -E '[0-9]' | grep -E '[A-Za-z]'
@@ -541,7 +611,8 @@ secret_values() (
   # curl's cookie option's value (holding a name and = in its first 64 characters; quoted, or to a blank): a value of 8 or
   # more token characters with letters and digits, a Set-Cookie attribute aside
   {
-    printf '%s' "$1" | grep -Eio -- "(set-)?cookie($SECRET_Q)?[[:space:]]*[:=][[:space:]]*($SECRET_Q)?[^[:space:]\"'\\\\][^[:cntrl:]\"'\\\\]*" |
+    [ -n "${SECRET_FOLDED_PASS:-}" ] || secret_cookie_lines "$SECRET_RAW" "${2:-}" |
+      grep -Eio -- "(set-)?cookie($SECRET_Q)?[[:space:]]*[:=][[:space:]]*($SECRET_Q)?[^[:space:]\"'\\\\][^[:cntrl:]\"'\\\\]*" |
       sed -E "s/^[^:=]*[:=][[:space:]]*(\\\\*[\"'])?//"
     printf '%s' "$1" | grep -Eo -- "$SECRET_COOKIE_OPTQ[^[:cntrl:]\"'\\\\=]{0,64}=[^[:cntrl:]\"'\\\\]*" |
       sed -E "s/^.?(-b|--cookie)([[:space:]]+|=|(\\\\*[\"'])?[[:space:]]*,[[:space:]]*)?\\\\*[\"']//"
@@ -557,7 +628,7 @@ secret_lines() (
   secret_held "$1" && return 0
   SECRET_TEXT="$1"
   case "$1" in
-    *'\u00'* | *'\/'* | *'\n'* | *'\r'* | *'\t'*) SECRET_TEXT="$(secret_decoded "$1")" || return 0 ;;
+    *'\u00'* | *'\/'* | *'\n'* | *'\r'* | *'\t'* | *$SECRET_HIGH*) SECRET_TEXT="$(secret_decoded "$1")" || return 0 ;;
   esac
   printf '%s' "$SECRET_TEXT" | grep -Eq -- "$SECRET_ERE" && return 0
   printf '%s' "$SECRET_TEXT" | grep -Eiq -- "$SECRET_SIGNED" && return 0
@@ -573,7 +644,7 @@ secret_lines() (
 secret_in() (
   secret_lines "$1" && return 0
   SECRET_FOLDED="$(printf '%s' "$1" | LC_ALL=C tr '\n\r' '  ')" || return 0
-  [ "$SECRET_FOLDED" != "$1" ] && secret_lines "$SECRET_FOLDED"
+  [ "$SECRET_FOLDED" != "$1" ] && SECRET_FOLDED_PASS=1 secret_lines "$SECRET_FOLDED"
 )
 # END secret-scan
 
@@ -2065,14 +2136,24 @@ for entry in "${PERSIST_TOOLS[@]}"; do
       [[ "$SECRET_HELD" =~ ^[0-9a-f]{64}$ ]] || SECRET_HELD=""
     fi
     held=$(printf '%s' "$payload" | jq -r "$SECRET_MEMBER_JQ"' .tool_input | acs_held(false)' 2>/dev/null) || block "$unread"
+    # Each string as written (an empty line between two, so no string reads
+    # as the continuation of the one before), and apart from them each that
+    # holds a line break with its line breaks read as blanks (read as
+    # secret_in reads its folded pass: a Cookie header's value is read on its
+    # own lines only).
     stored=$(printf '%s' "$payload" | jq -r "$SECRET_MEMBER_JQ"'
       # join, in time linear in the text (the builtin join copies what it has built at each piece)
       def joined($s): (.[0:1] + (.[1:] | map($s + .))) | add // "";
+      .tool_input | [(.. | strings, (objects | keys_unsorted[])), acs_flag_pairs] + [.. | numbers | tojson]
+      | joined("\n\n") | split("\u0000") | joined(" ")' 2>/dev/null) || block "$unread"
+    folded=$(printf '%s' "$payload" | jq -r "$SECRET_MEMBER_JQ"'
+      def joined($s): (.[0:1] + (.[1:] | map($s + .))) | add // "";
       def blanked: split("\r") | joined(" ") | split("\n") | joined(" ");
-      .tool_input | [(.. | strings, (objects | keys_unsorted[])), acs_flag_pairs] as $s
-      | $s + [$s[] | select(index("\n") != null or index("\r") != null) | blanked] + [.. | numbers | tojson]
+      .tool_input | [(.. | strings, (objects | keys_unsorted[])), acs_flag_pairs]
+      | [.[] | select(index("\n") != null or index("\r") != null) | blanked]
       | joined("\n") | split("\u0000") | joined(" ")' 2>/dev/null) || block "$unread"
-    if [ "$held" = "true" ] || { [ "$held" = "false" ] && (set +o pipefail; secret_lines "$stored"); }; then
+    if [ "$held" = "true" ] || { [ "$held" = "false" ] && { (set +o pipefail; secret_lines "$stored") \
+      || { [ -n "$folded" ] && (set +o pipefail; SECRET_FOLDED_PASS=1 secret_lines "$folded"); }; }; }; then
       block "F504 CONSTRAINT_VIOLATED: $tool_name (persist): the data it would store holds what looks like a credential; persist where the secret is kept, or cite it by reference, not the secret (STANDARD 1.2.0 §5.18.10, §6.7)"
     fi
     [ "$held" = "false" ] || block "$unread"
@@ -3220,12 +3301,16 @@ fi
 # Where git cannot say which git directory is the project's, the call is
 # blocked: its acs/ cannot be told apart from the call's paths.
 holders=()
+records_git_dir=""
 if resolve_path / "${project_dir}/.claude"; then holders+=(-e "$RESOLVED"); fi
 if command -v git > /dev/null 2>&1; then
   found=0
   git_dir_at "$project_dir" || found=$?
   case "$found" in
-    0) if resolve_path / "${GIT_DIR_FOUND}/acs"; then holders+=(-e "$RESOLVED"); fi ;;
+    0)
+      records_git_dir="$GIT_DIR_FOUND"
+      if resolve_path / "${GIT_DIR_FOUND}/acs"; then holders+=(-e "$RESOLVED"); fi
+      ;;
     1) ;;
     *) block "R407 SAFETY_CHECK_FAILED: git did not say in time which git directory is the project's (one whose configuration includes a FIFO or a terminal holds git), so the call's paths cannot be compared with the layer's records and the call is blocked." ;;
   esac
@@ -3233,6 +3318,54 @@ fi
 if [ "${#holders[@]}" -gt 0 ] && [ "${#resolved[@]}" -gt 0 ] && resolved_match -Fxi "${holders[@]}"; then
   block "F504 CONSTRAINT_VIOLATED: ${shown_tool} names the directory that holds the layer's records (the project's .claude, its git directory's acs/), which only the plugin's hooks write: moving or removing it, or writing into it, removes or replaces the checkpoint marker and the audit log's head."
 fi
+
+# A file system that ignores letter case folds more letters than ASCII's
+# (APFS opens checkpoint.ok as checkpoint.o<U+212A KELVIN SIGN> and acs as
+# ac<U+017F LONG S>), and HFS+ also ignores some code points, so the
+# comparisons above, ASCII letters in any case, miss a path spelled so. A
+# resolved path that holds a byte outside ASCII is compared by what the file
+# system says instead, with no table of its folds: it leads to the records
+# where a part of it that exists is one of them or a directory that holds
+# them (test -ef: device and inode), where a part outside ASCII is written
+# directly in such a directory (the project's .claude and its checkpoints,
+# the git directory, its acs/ and acs/checkpoints: once made, it may be one
+# of them), and where a part at the top of the project spells .claude in
+# its ASCII letters, the others removed.
+record_places=()
+for place in "${project_dir}/.claude" "${project_dir}/.claude/checkpoints" \
+  "${project_dir}/.claude/checkpoint.ok" "${project_dir}/.claude/audit.head" \
+  ${records_git_dir:+"$records_git_dir" "${records_git_dir}/acs" "${records_git_dir}/acs/checkpoints"}; do
+  if [ -e "$place" ]; then record_places+=("$place"); fi
+done
+# Status 0 where the path $1 may lead to the records so, 1 where not.
+folded_record() {
+  local IFS=/ prefix="" parent part place letters
+  local -a parts
+  set -f
+  parts=($1)
+  set +f
+  for part in ${parts[@]+"${parts[@]}"}; do
+    [ -n "$part" ] || continue
+    parent="${prefix:-/}"
+    prefix="${prefix}/${part}"
+    case "$part" in *[$'\200'-$'\377']*) ;; *) continue ;; esac
+    for place in ${record_places[@]+"${record_places[@]}"}; do
+      if [ "$prefix" -ef "$place" ]; then return 0; fi
+      if [ -d "$place" ] && [ "$parent" -ef "$place" ]; then return 0; fi
+    done
+    if [ "$parent" -ef "$project_dir" ]; then
+      letters="${part//[$'\200'-$'\377']/}"
+      case "$letters" in .[Cc][Ll][Aa][Uu][Dd][Ee]) return 0 ;; esac
+    fi
+  done
+  return 1
+}
+for path in ${resolved[@]+"${resolved[@]}"}; do
+  case "$path" in *[$'\200'-$'\377']*) ;; *) continue ;; esac
+  if folded_record "$path"; then
+    block "${records_refusal}: one of its paths leads there, or may once a name in it is made, through a letter outside ASCII that the file system may read as another (a case-insensitive file system folds more than ASCII letters)."
+  fi
+done
 
 # mutate: a valid marker for this call alone.
 f501() {

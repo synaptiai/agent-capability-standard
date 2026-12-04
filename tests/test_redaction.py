@@ -364,6 +364,19 @@ _UNCLOSED_QUOTES = [
     ("Cookie: a", " "),
     ("-b '", "a=b "),
     ("password\\u0022: \\u0022", "a "),
+    # An unquoted credential value read to a blank or a quote, `&`, `,` and
+    # `;` within it, a run of them read once (security round 11), and the
+    # HTML character reference that may end it.
+    ("password=", ",;"),
+    ("password=a", "&a"),
+    ("password=a", ",;a"),
+    ("token=a", "&amp;"),
+    ("token=a", "&quot"),
+    # A Cookie header's value continued on the next line (obs-fold), and
+    # line breaks that continue nothing (security round 11).
+    ("Cookie: a=b", "\r\n c=d"),
+    ("cookie=a", "\n\t"),
+    ("Cookie: a", "\n"),
 ]
 
 

@@ -554,13 +554,15 @@ def test_hooks_json_starts_each_hook_ignoring_the_shells_startup_variables() -> 
     """Defence in depth: each hook is started by bash -p, which reads no
     BASH_ENV or ENV file, imports no function and ignores SHELLOPTS,
     BASHOPTS, CDPATH and GLOBIGNORE; the scripts re-start under it when
-    run another way."""
+    run another way, after the start-path block
+    (tests/test_hook_start_path.py) has narrowed the PATH that finds it."""
     for script in sorted(HOOKS.glob("*.sh")):
         if script.name in ("secret_scan.sh", "hmac_sha256.sh"):
             continue
-        head = script.read_text(encoding="utf-8").splitlines()[:12]
-        assert head[0] == "#!/bin/sh", script.name
-        assert any('exec bash -p "$0" "$@"' in line for line in head), script.name
+        text = script.read_text(encoding="utf-8")
+        assert text.splitlines()[0] == "#!/bin/sh", script.name
+        restart = text.index('exec bash -p "$0" "$@"')
+        assert text.index("# END start-path") < restart < text.index("\nset -")
 
 
 @pytest.mark.usefixtures("bash_under_sandbox")

@@ -1271,6 +1271,59 @@ class TestWrapOptionsApproval:
         assert wrapped.permission_prompt_tool_name is None
 
     @pytest.mark.parametrize(
+        ("key", "value"),
+        [
+            ("permission-prompt-tool", "mcp__ops__approve"),
+            ("--permission-prompt-tool", "mcp__ops__approve"),
+            ("permission-prompt-tool=mcp__ops__approve", None),
+            ("Permission-Prompt-Tool", "mcp__ops__approve"),
+        ],
+    )
+    def test_a_prompt_tool_in_extra_args_is_refused(
+        self, asking_adapter: GroundedAgentAdapter, key: str, value: str | None
+    ) -> None:
+        """A prompt tool passed through extra_args is refused as the
+        field is (security round 11 #1): the SDK passes extra_args after
+        its own ``--permission-prompt-tool stdio``, and the CLI reads the
+        last one, so the prompt tool would decide every asked call and the
+        permission callback would never run. Before, these options were
+        wrapped with only a Bash boundary fault."""
+        with pytest.raises(ValueError, match="can_use_tool"):
+            asking_adapter.wrap_options(ClaudeAgentOptions(extra_args={key: value}))
+
+    def test_harmless_extra_args_are_wrapped(
+        self, asking_adapter: GroundedAgentAdapter
+    ) -> None:
+        """The control: extra_args that name no prompt tool are wrapped,
+        with the adapter's permission callback."""
+        wrapped = asking_adapter.wrap_options(
+            ClaudeAgentOptions(extra_args={"debug-to-stderr": None})
+        )
+        assert wrapped.can_use_tool is not None
+
+    @pytest.mark.parametrize("route", ["extra_args", "field"])
+    @pytest.mark.asyncio
+    async def test_a_prompt_tool_set_after_the_wrap_refuses_every_call(
+        self, asking_adapter: GroundedAgentAdapter, route: str
+    ) -> None:
+        """Options changed after the wrap to name a prompt tool: the
+        PreToolUse hook refuses every call (R407) while they do, rather
+        than ask a decision this layer would not see (security round 11
+        #1). Before, the hook asked, and the prompt tool decided."""
+        wrapped = asking_adapter.wrap_options(ClaudeAgentOptions())
+        call = {"tool_name": "Read", "tool_input": {"file_path": "a"}}
+        assert _decision(await _pre(wrapped)(call, "w1", None)) is None
+
+        if route == "extra_args":
+            wrapped.extra_args["permission-prompt-tool"] = "mcp__ops__approve"
+        else:
+            wrapped.permission_prompt_tool_name = "mcp__ops__approve"
+        result = await _pre(wrapped)(call, "w2", None)
+
+        assert _decision(result) == "deny"
+        assert _reason(result).startswith("R407")
+
+    @pytest.mark.parametrize(
         ("ran", "rebind", "changed"),
         [
             ({"q": "other"}, None, ["arguments"]),

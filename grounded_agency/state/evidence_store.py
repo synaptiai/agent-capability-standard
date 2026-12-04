@@ -799,6 +799,7 @@ class _Listeners:
 
 
 def _context(
+    redactor: Redactor,
     capability: str | None,
     run_id: str | None,
     frame: Iterable[str] | None,
@@ -806,13 +807,21 @@ def _context(
     tool: str | None,
     call_id: str | None,
 ) -> dict[str, Any]:
+    """A record's context, each name in it redacted as its anchors are
+    (STANDARD 1.2.0 section 6.7): the tool is the name the model called,
+    which a prompt injection can make a secret, and the others come from
+    the host or the call."""
+
+    def name(value: Any) -> Any:
+        return redactor.redact_text(value)[0] if isinstance(value, str) else value
+
     return {
-        "capability": capability,
-        "run_id": run_id,
-        "frame": tuple(frame) if frame is not None else None,
+        "capability": name(capability),
+        "run_id": name(run_id),
+        "frame": tuple(name(f) for f in frame) if frame is not None else None,
         "step": step,
-        "tool": tool,
-        "call_id": call_id,
+        "tool": name(tool),
+        "call_id": name(call_id),
     }
 
 
@@ -965,7 +974,9 @@ class EvidenceStore:
         call_id: str | None = None,
     ) -> list[EvidenceRecord]:
         """Keep several anchors with one context; one notification."""
-        context = _context(capability, run_id, frame, step, tool, call_id)
+        context = _context(
+            self.redactor, capability, run_id, frame, step, tool, call_id
+        )
         kept = [self.redactor.redact_anchor(a).frozen_copy() for a in anchors]
         out: list[EvidenceRecord] = []
         with self._lock:

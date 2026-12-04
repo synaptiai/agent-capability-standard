@@ -196,6 +196,51 @@ def test_secrets_never_kept(kind: str, tmp_path: Path) -> None:
         assert b"abcdefghijklmnop" not in path.read_bytes()
 
 
+@pytest.mark.parametrize("kind", ["memory", "jsonl"])
+def test_a_records_context_is_redacted(kind: str, tmp_path: Path) -> None:
+    """A record's context names are redacted as its anchors are (STANDARD
+    v1.2 §6.7, security round 11 #15): the tool is the name the model
+    called, which a prompt injection can make a secret. Before, the anchor's
+    ref was redacted, but the record's ``tool``, the notification and the
+    JSONL line kept a registered value and a token in the name."""
+    # A GitHub-format token, built here so no file holds one.
+    token = "gh" + "p_" + "a1B2" * 9
+    redactor = Redactor(["s3cr3t-value"])
+    path = tmp_path / "evidence.jsonl"
+    store: Any = (
+        EvidenceStore(redactor=redactor)
+        if kind == "memory"
+        else JsonlEvidenceStore(path, redactor=redactor)
+    )
+    notes: list[Any] = []
+    store.subscribe(notes.append)
+    for name in ("mcp__srv__s3cr3t-value", f"mcp__srv__{token}"):
+        a = EvidenceAnchor.from_tool_output(name, "c1", {}, "ok")
+        store.append(
+            a, tool=name, call_id="c1", run_id="r s3cr3t-value", frame=["s3cr3t-value"]
+        )
+    kept = json.dumps([r.to_dict() for r in store.records()]) + json.dumps(notes)
+    assert "s3cr3t-value" not in kept and token not in kept
+    assert [r.tool for r in store.records()] == ["mcp__srv__[REDACTED]"] * 2
+    if kind == "jsonl":
+        store.close()
+        text = path.read_text()
+        assert "s3cr3t-value" not in text and token not in text
+
+
+@pytest.mark.parametrize("kind", ["memory", "jsonl"])
+def test_a_plain_records_context_is_kept(kind: str, tmp_path: Path) -> None:
+    """The control: a context that holds no secret is kept as given."""
+    path = tmp_path / "evidence.jsonl"
+    store: Any = EvidenceStore() if kind == "memory" else JsonlEvidenceStore(path)
+    a = EvidenceAnchor.from_tool_output("Read", "c1", {}, "ok")
+    record = store.append(a, tool="Read", call_id="c1", run_id="r1", frame=["f"])
+    assert (record.tool, record.call_id, record.run_id) == ("Read", "c1", "r1")
+    assert tuple(record.frame) == ("f",)
+    if kind == "jsonl":
+        store.close()
+
+
 # ---------------------------------------------------------------------------
 # The in-memory store
 # ---------------------------------------------------------------------------

@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import os
 
-__all__ = ["SAFE_GIT_OPTIONS", "git_dir_is_made", "safe_git_environment"]
+__all__ = ["SAFE_GIT_OPTIONS", "git_dir_is_made", "git_program", "safe_git_environment"]
 
 # Options for every git command the layer runs: no fsmonitor program and no
 # hook, whatever the repository's configuration says.
@@ -26,6 +26,22 @@ SAFE_GIT_OPTIONS: tuple[str, ...] = (
     "-c",
     "core.hooksPath=/dev/null",
 )
+
+
+def git_program() -> str | None:
+    """The ``git`` this layer runs on its own behalf: the first executable
+    file named ``git`` in an absolute directory of this process's ``PATH``,
+    or None. A relative entry (``node_modules/.bin``, an empty entry, which
+    stands for the working directory) is skipped: it would find a program
+    the repository the process runs in ships (security round 11 #18), where
+    ``shutil.which`` would take it."""
+    for entry in os.environ.get("PATH", os.defpath).split(os.pathsep):
+        if not os.path.isabs(entry):
+            continue
+        candidate = os.path.join(entry, "git")
+        if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+            return candidate
+    return None
 
 
 def safe_git_environment() -> dict[str, str]:

@@ -229,12 +229,14 @@ group (decision 23 (b)). Every defect, fix and test is recorded in
 | 8 | 6 | 6 | 4 | 0 | 3 | 1 |
 | 9 | 11 | 11 | 11 | 0 | 6 | 5 |
 | 10 | 15 | 15 | 14 | 0 | 7 | 7 |
-| **All** | 212 | 191 | 165 | 9 | 121 | 35 |
+| 11 | 18 | 18 | 17 | 0 | 5 | 12 |
+| **All** | 230 | 209 | 182 | 9 | 126 | 47 |
 
-All 165 are fixed, each with a test that fails on the code before the
+All 182 are fixed, each with a test that fails on the code before the
 fix (round 9's #3, #10 and #11 after the maintainer's decisions of 3
-December 2026, round 10's #1 after the decision of 4 December 2026).
-Rounds 1 to 5, 9 and 10 had an independent verifier per finding; rounds 6 to 8 had
+December 2026; round 10's #1 and round 11's #2, #12 and #13 after the
+decisions of 4 December 2026).
+Rounds 1 to 5 and 9 to 11 had an independent verifier per finding; rounds 6 to 8 had
 one reviewer, who reproduced each finding.
 
 *Not converged.* Rounds 1 to 5 stopped at the five-round cap, not because
@@ -256,7 +258,8 @@ convergence (the maintainer's rule of 30 November 2026). Round 9 ran the
 full method (six finders, one independent verifier per finding) on every
 layer outside shell reading at a09b5db0 and confirmed 6 medium defects
 and 5 low; round 10 ran it again at 6a4bd0ae and confirmed 7 medium
-defects and 7 low, so those layers have not converged. Full-method
+defects and 7 low, and round 11 at dc2372ce confirmed 5 medium and 12
+low, so those layers have not converged. Full-method
 rounds continue until two consecutive rounds confirm nothing of medium
 severity or higher, or until round 12, whichever comes first; if round 12
 still confirms medium defects, they are fixed and release 3.0.0 is tagged
@@ -424,7 +427,7 @@ findings file and the PVC review, checked against the tree.
 - [ ] The wheels pull request.
 - [ ] Security rounds, from round 9, until two rounds in a row confirm
       nothing of medium severity or higher, or until round 12 (rounds 9
-      and 10 have run; both confirmed medium defects).
+      to 11 have run; each confirmed medium defects).
 - [ ] Triage of all open issues.
 
 *Maintainer setup before the tag.*

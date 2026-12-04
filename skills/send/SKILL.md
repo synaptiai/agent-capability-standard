@@ -37,6 +37,47 @@ hooks:
           timeout: 30
           onFailure: block
           command: |
+            # BEGIN start-path (the same in the plugin's hooks and the skills' command hooks; tests/test_project_settings.py keeps them so)
+            # Before any program runs, PATH keeps only the absolute directories outside
+            # the project directory, each as the system resolves it (all of them where
+            # the project is the user's home directory, or holds it, as the password
+            # database gives it): a relative entry, or one in the project, would run the
+            # repository's bash, jq, git or mkdir as this hook, outside the sandbox and
+            # with no approval. POSIX sh, so a hook started by sh runs it too; each name
+            # it sets starts with acs_. A directory's name is read with an x printed
+            # after it and taken off with the line break, as a name may end in one.
+            # A function the environment exports under the name of a command this block
+            # runs would run in its place (bash, as /bin/sh, imports them); they are
+            # removed first (unset is a special built-in, which no function replaces in
+            # POSIX mode), and the block runs no test command: bash cannot remove a
+            # function named [.
+            unset -f cd pwd printf command 2> /dev/null
+            # The PATH the hook was given is kept, unnarrowed, in acs_given_path (and
+            # ACS_HOOK_GIVEN_PATH across the restart under bash -p): the agent's commands
+            # run with it, and the pre-tool-use hook reads it to classify them.
+            case $- in *p*) acs_given_path=${ACS_HOOK_GIVEN_PATH-${PATH-}} ;; *) acs_given_path=${PATH-} ;; esac
+            ACS_HOOK_GIVEN_PATH=$acs_given_path
+            export ACS_HOOK_GIVEN_PATH
+            acs_project=${CLAUDE_PROJECT_DIR:-${CLAUDE_PLUGIN_ROOT:-$PWD}}
+            case $acs_project in /*) ;; *) acs_project=./$acs_project ;; esac
+            acs_project=$(cd -P -- "$acs_project" 2> /dev/null && pwd -P && printf x) && acs_project=${acs_project%??} || acs_project=
+            acs_home=$(unset HOME; acs_tilde=~; case $acs_tilde in (/*) cd -P -- "$acs_tilde" 2> /dev/null && pwd -P && printf x ;; esac) && acs_home=${acs_home%??}
+            case $acs_home in "") ;; *) case $acs_home/ in "$acs_project"/*) acs_project= ;; esac ;; esac
+            acs_rest=${PATH:-}:
+            acs_path=
+            while :; do
+              case $acs_rest in "") break ;; esac
+              acs_entry=${acs_rest%%:*}
+              acs_rest=${acs_rest#*:}
+              case $acs_entry in /*) ;; *) continue ;; esac
+              acs_entry=$(cd -P -- "$acs_entry" 2> /dev/null && pwd -P && printf x) || continue
+              acs_entry=${acs_entry%??}
+              case $acs_entry/ in "${acs_project:-//}"/*) continue ;; esac
+              acs_path=${acs_path:+$acs_path:}$acs_entry
+            done
+            PATH=${acs_path:-/dev/null}
+            export PATH
+            # END start-path
             # Block a request to localhost or a loopback, private, link-local or
             # unspecified address written as its host (a host-specific destination
             # rule, STANDARD 1.2.0 §5.18.10, F504), and a request whose destination
@@ -755,6 +796,47 @@ hooks:
           timeout: 30
           onFailure: block
           command: |
+            # BEGIN start-path (the same in the plugin's hooks and the skills' command hooks; tests/test_project_settings.py keeps them so)
+            # Before any program runs, PATH keeps only the absolute directories outside
+            # the project directory, each as the system resolves it (all of them where
+            # the project is the user's home directory, or holds it, as the password
+            # database gives it): a relative entry, or one in the project, would run the
+            # repository's bash, jq, git or mkdir as this hook, outside the sandbox and
+            # with no approval. POSIX sh, so a hook started by sh runs it too; each name
+            # it sets starts with acs_. A directory's name is read with an x printed
+            # after it and taken off with the line break, as a name may end in one.
+            # A function the environment exports under the name of a command this block
+            # runs would run in its place (bash, as /bin/sh, imports them); they are
+            # removed first (unset is a special built-in, which no function replaces in
+            # POSIX mode), and the block runs no test command: bash cannot remove a
+            # function named [.
+            unset -f cd pwd printf command 2> /dev/null
+            # The PATH the hook was given is kept, unnarrowed, in acs_given_path (and
+            # ACS_HOOK_GIVEN_PATH across the restart under bash -p): the agent's commands
+            # run with it, and the pre-tool-use hook reads it to classify them.
+            case $- in *p*) acs_given_path=${ACS_HOOK_GIVEN_PATH-${PATH-}} ;; *) acs_given_path=${PATH-} ;; esac
+            ACS_HOOK_GIVEN_PATH=$acs_given_path
+            export ACS_HOOK_GIVEN_PATH
+            acs_project=${CLAUDE_PROJECT_DIR:-${CLAUDE_PLUGIN_ROOT:-$PWD}}
+            case $acs_project in /*) ;; *) acs_project=./$acs_project ;; esac
+            acs_project=$(cd -P -- "$acs_project" 2> /dev/null && pwd -P && printf x) && acs_project=${acs_project%??} || acs_project=
+            acs_home=$(unset HOME; acs_tilde=~; case $acs_tilde in (/*) cd -P -- "$acs_tilde" 2> /dev/null && pwd -P && printf x ;; esac) && acs_home=${acs_home%??}
+            case $acs_home in "") ;; *) case $acs_home/ in "$acs_project"/*) acs_project= ;; esac ;; esac
+            acs_rest=${PATH:-}:
+            acs_path=
+            while :; do
+              case $acs_rest in "") break ;; esac
+              acs_entry=${acs_rest%%:*}
+              acs_rest=${acs_rest#*:}
+              case $acs_entry in /*) ;; *) continue ;; esac
+              acs_entry=$(cd -P -- "$acs_entry" 2> /dev/null && pwd -P && printf x) || continue
+              acs_entry=${acs_entry%??}
+              case $acs_entry/ in "${acs_project:-//}"/*) continue ;; esac
+              acs_path=${acs_path:+$acs_path:}$acs_entry
+            done
+            PATH=${acs_path:-/dev/null}
+            export PATH
+            # END start-path
             # Host-specific addition (STANDARD 1.2.0 §5.18.10, F504): the Bash hook
             # refuses a command that names a file that sets where a request goes, so
             # an Edit, Write, MultiEdit or NotebookEdit of one is refused too: curl's

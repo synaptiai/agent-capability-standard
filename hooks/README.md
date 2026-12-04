@@ -135,13 +135,20 @@ hook writes no marker and runs no git command. Claude Code started in the
 home directory reads `~/.claude/settings.json` as the project's too: there,
 set them in the environment instead.
 
-Each hook starts under `bash -p`, which reads no `BASH_ENV` or `ENV` file,
-imports no shell function and ignores `SHELLOPTS`, `BASHOPTS`, `CDPATH` and
-`GLOBIGNORE` (the scripts open with `#!/bin/sh` and start themselves so,
-whoever starts them); the three that read a setting keep on `PATH` only the
+Each hook, and each skill's command hook, first removes any function the
+environment exports under the name of a command it runs before the restart
+(`cd`, `pwd`, `printf`, `command`), then keeps on `PATH` only the
 absolute directories outside the project directory (all of them where the
 project is the user's home directory, as the password database gives it,
-or holds it), run `jq` with no `HOME`
+or holds it), before it runs any program: a relative entry
+(`node_modules/.bin`, a leading colon) or one in the project (an activated
+virtual environment) would run the repository's `bash`, `jq`, `git` or
+`mkdir` as the hook, outside the sandbox. Each hook then starts under
+`bash -p`, found on that `PATH`, which reads no `BASH_ENV` or `ENV` file,
+imports no shell function and ignores `SHELLOPTS`, `BASHOPTS`, `CDPATH` and
+`GLOBIGNORE` (the scripts open with `#!/bin/sh` and start themselves so,
+whoever starts them); the three that read a setting narrow `PATH` again the
+same way, run `jq` with no `HOME`
 (jq loads `$HOME/.jq` as a library), and read the settings files before
 they run any other program. Each git command they run, and each read of a
 settings file, is stopped after 5 seconds: git reads the files a
@@ -501,7 +508,16 @@ Then:
   string whole and as words) is then followed, from the call's directory,
   through the symbolic links on it, so `touch notes/todo.md`, where the
   repository ships `notes/todo.md` as a link to
-  `.git/acs/checkpoints/key`, is blocked too. Each link target, the call's
+  `.git/acs/checkpoints/key`, is blocked too. A file system that ignores
+  case folds more than ASCII letters (APFS opens `checkpoint.ok` as
+  `checkpoint.o` with the Kelvin sign, U+212A, and `acs` as `ac` with a
+  long s, U+017F), and HFS+ ignores some code points, so a path that holds
+  a letter outside ASCII is also blocked where a part of it that exists is
+  one of the records or a directory that holds them (by device and inode),
+  where a part outside ASCII is written directly into such a directory
+  (the project's `.claude` and `.claude/checkpoints`, the git directory,
+  its `acs/` and `acs/checkpoints/`), and where a part at the top of the
+  project spells `.claude` in its ASCII letters. Each link target, the call's
   directory and git's answers are read exactly, line breaks that end a
   name included (a link to `evil<newline>` leads there, not to `evil`). So are the paths the shell
   reads differently from their text: a `~` it expands (`~`, `~+`, `~user`;
@@ -2041,17 +2057,27 @@ appended to `.claude/audit/records.jsonl`, that holds a credential-shaped
 value, with `F504 CONSTRAINT_VIOLATED:` (STANDARD v1.2 §6.7). `secret_in`
 reads a text line by line and again with its line breaks read as blanks, as
 the SDK's and the TypeScript rules read whitespace (a value on the line after
-its name); `secret_lines` reads each line on its own, for a hook that joins
+its name), but for a `Cookie` header's value, which it reads, as they do, on
+the lines that continue it, a line break or its JSON escape followed by a
+space or a tab, and on no other line (`secret_cookie_lines`; the
+maintainer's decision of 4 December 2026); a credential name's value
+follows `=`, `:`, `=>` or `:=`; `secret_lines` reads each line on its own, for a hook that joins
 texts read apart (each string of a persist tool's input or of an audit
 record, given once as it is and once with its own line breaks read as
 blanks); `secret_values` lists what the rules whose match may hold whitespace
-find, for the `persist` hook's comparison. Each reads a text with the JSON
+find, for the `persist` hook's comparison (with `bytes`, which that hook
+passes, a character past ASCII is read as written, so two values compare
+as written). Each reads a text with the JSON
 escapes other encoders write for the characters its rules read decoded
 (`secret_decoded`: `\u0022` and `\u0027` as an escaped quote, `\u0026`,
 `\u002b`, `\u003c`, `\u003d` and `\u003e` as the character, PHP's `\/` as
 `/`, and an escaped line break or tab, `\n`, `\r` and `\t`, as a blank, so
 `sk-`, `-u` or `--password` after one is read as after a blank), as the
-SDK's and the TypeScript refusal rules do. It reads `sk-` after the percent
+SDK's and the TypeScript refusal rules do, and with each UTF-8 continuation
+byte deleted, so a character past ASCII is one byte and a length (the 8 or
+12 characters of a value, the 256 of a user option's name) counts
+characters, as those rules count code points; `secret_held` counts a held
+value's 4 characters the same way. It reads `sk-` after the percent
 or JSON escape of a character that is not an ASCII letter or digit (`%3A`,
 `\u0020`) as after the character, a `Bearer` token after a percent-encoded
 blank (`%20`), and a signed URL's signature after `&` as HTML writes it

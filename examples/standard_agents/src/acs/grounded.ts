@@ -42,8 +42,11 @@
  * minimum confidence) apply to every call of the tool while the invocation
  * is pending, whether or not it takes the token: the runtime may change the
  * arguments it validates, and a composite outside an execution issues
- * tokens that cover nothing. Every result that is not a success is
- * returned redacted (§6.7), as its trace entry is written. An
+ * tokens that cover nothing. A nested or queued call gets one inert copy
+ * of the arguments the composite's code gave (`inertCopy`), which the
+ * layer checks and records and the tool runs with. Every result that is
+ * not a success is returned redacted (§6.7), as its trace entry is
+ * written. An
  * invocation of a listed tool defined with plain `defineTool` and a binding
  * record is checked and recorded by the composite's nesting state itself,
  * what it returns included, and runs only under a name `registerTools`
@@ -95,7 +98,7 @@ import {
 } from '@synaptiai/acs-core';
 import { notifyEvidence } from './evidence.js';
 import { destinationPolicies, layerProfiles, layerSecrets, registeredTool, registerSecrets } from './layer.js';
-import { confidenceFailure, type BindingProfiles } from './profiles.js';
+import { confidenceFailure, frozenJson, type BindingProfiles } from './profiles.js';
 import {
   CAPABILITIES,
   ONTOLOGY_VERSION,
@@ -313,7 +316,8 @@ export interface GroundedToolOptions<C extends CapabilityId, Args extends ToolAr
    * call received (`refsIn(args)`) and what the tool's own code read during
    * `execute` (the file it read and cites). Never a stored trace or history:
    * a ref there was seen by an earlier request, not by this one. Without it,
-   * the layer attests nothing.
+   * the layer attests nothing. Its `state` is a view of the thread's state
+   * with no `invokeTool` or `queueTool`.
    */
   seen?: (call: { state: ThreadState; args: z.infer<Args>; output: CapabilityOutput<C> }) =>
     | readonly string[]
@@ -326,7 +330,9 @@ export interface GroundedToolOptions<C extends CapabilityId, Args extends ToolAr
    * every entry the binding writes is redacted with them, those of other
    * tools and of the audit hook included. The default patterns and the
    * secrets registered layer-wide (`configureLayer({ secrets })`) apply
-   * whether or not this is given.
+   * whether or not this is given. The function gets a view of the thread's
+   * state with no `invokeTool` or `queueTool`: it runs before the call is
+   * checked.
    */
   secrets?: readonly string[] | ((state: ThreadState) => Promise<readonly string[]>);
   /**
@@ -400,14 +406,32 @@ const STATED_NAMES = new WeakMap<object, string>();
 const EFFECTIVE = new WeakMap<object, SafetyFlags>();
 
 /**
+ * The definition each `execute` wrapper defined here belongs to. A copy of
+ * a definition (`{ ...tool }`, `Object.assign`) keeps its wrapper, which
+ * checks the copy's calls as the definition's, so the lint reads the
+ * definition's flags and name for it too (security round 11).
+ */
+const BY_EXECUTE = new WeakMap<object, object>();
+
+/** The definition `tool` is, or is a copy of by its `execute` wrapper; undefined for any other tool. */
+function definitionOf(tool: object): object | undefined {
+  if (EFFECTIVE.has(tool)) return tool;
+  const execute = (tool as { execute?: unknown }).execute;
+  return typeof execute === 'function' ? BY_EXECUTE.get(execute) : undefined;
+}
+
+/**
  * The effective flags a tool defined with `groundedTool` or `controlTool`
  * computed for itself: its capabilities', the tools it invokes' and those
  * the applied domain profiles raise (§5.21.3), its own and the layer's,
  * which its record does not state. The lint checks with them (F506, V102),
- * as the tool's calls are checked. Undefined for any other tool.
+ * as the tool's calls are checked. A copy that keeps the definition's
+ * `execute` has the definition's; undefined for any other tool, one whose
+ * `execute` is another function (a wrapper of the wrapper included) too.
  */
 export function computedFlags(tool: object): SafetyFlags | undefined {
-  return EFFECTIVE.get(tool);
+  const definition = definitionOf(tool);
+  return definition === undefined ? undefined : EFFECTIVE.get(definition);
 }
 
 /**
@@ -463,7 +487,8 @@ function noteBound(name: string, as: CapabilityId | 'control'): void {
  * two.
  */
 export function statedName(tool: object): string | undefined {
-  return STATED_NAMES.get(tool);
+  const definition = definitionOf(tool);
+  return definition === undefined ? undefined : STATED_NAMES.get(definition);
 }
 
 /**
@@ -718,14 +743,82 @@ function pendingRules(thread: string, tool: string, definition: object): Enclosi
   };
 }
 
+/** The two members of a thread's state the layer gives a tool's code in place of the runtime's. */
+type Invocation = Pick<ThreadState, 'invokeTool' | 'queueTool'>;
+
+/**
+ * The runtime's `state` as a tool's own code sees it: every member read
+ * from it, functions bound to it, except `invokeTool` and `queueTool`,
+ * which are `invocation`'s (absent where it has none). No route through
+ * the view reaches the runtime's own two (security round 11): a property
+ * descriptor states the value a read gives, the view's prototype is
+ * `Object.prototype` (not the state's class), a name found only on
+ * `Object.prototype` (`valueOf`, `__proto__`, `__lookupGetter__`) and
+ * `constructor` are read with the view itself as the receiver, and the two
+ * members cannot be set, deleted or defined. The proxy's target is an
+ * empty object of its own, so a frozen or class-instance state is viewed
+ * the same way: the proxy invariants bind only what the target holds.
+ */
+function guardedState(state: ThreadState, invocation: Partial<Invocation>): ThreadState {
+  const shadowed = (key: PropertyKey): key is keyof Invocation => key === 'invokeTool' || key === 'queueTool';
+  // A name the state has below Object.prototype, other than `constructor`
+  // (whose `prototype` holds the class's own methods).
+  const forwarded = (key: PropertyKey): boolean => {
+    if (key === 'constructor') return false;
+    for (let o: object | null = state; o !== null && o !== Object.prototype; o = Reflect.getPrototypeOf(o)) {
+      if (Reflect.getOwnPropertyDescriptor(o, key) !== undefined) return true;
+    }
+    return false;
+  };
+  const read = (key: PropertyKey, receiver: unknown): unknown => {
+    if (shadowed(key)) return invocation[key];
+    if (!forwarded(key)) return Reflect.get(Object.prototype, key, receiver);
+    const value = Reflect.get(state, key, state) as unknown;
+    return typeof value === 'function' ? (value as (...a: unknown[]) => unknown).bind(state) : value;
+  };
+  const handler: ProxyHandler<object> = {
+    get: (_target, key, receiver) => read(key, receiver),
+    has: (_target, key) => (shadowed(key) ? invocation[key] !== undefined : Reflect.has(state, key)),
+    ownKeys: () => Reflect.ownKeys(state).filter((key) => !shadowed(key) || invocation[key] !== undefined),
+    getOwnPropertyDescriptor: (_target, key) => {
+      const own = shadowed(key) ? invocation[key] !== undefined : Reflect.getOwnPropertyDescriptor(state, key) !== undefined;
+      if (!own) return undefined;
+      const described = Reflect.getOwnPropertyDescriptor(state, key);
+      return { value: read(key, view), writable: false, enumerable: described?.enumerable ?? true, configurable: true };
+    },
+    getPrototypeOf: () => Object.prototype,
+    setPrototypeOf: () => false,
+    set: (_target, key, value) => !shadowed(key) && Reflect.set(state, key, value, state),
+    deleteProperty: (_target, key) => !shadowed(key) && Reflect.deleteProperty(state, key),
+    defineProperty: () => false,
+    preventExtensions: () => false,
+  };
+  const view = new Proxy({}, handler) as ThreadState;
+  return view;
+}
+
+/**
+ * The arguments a composite's code hands a nested or queued call, as the
+ * layer checks, records and runs them: one inert copy, the parse of their
+ * canonical JSON, taken once before any check (security rounds 10 and 11).
+ * The composite's code keeps its own object, so a change to it after the
+ * checks, or a getter that gives the checks one value and the tool another,
+ * does not reach the call. Throws when they have no canonical JSON (not
+ * I-JSON, a cycle, a getter that throws): such a call is refused.
+ */
+function inertCopy(given: Record<string, unknown>): Record<string, unknown> {
+  return JSON.parse(canonicalize(given)) as Record<string, unknown>;
+}
+
 /**
  * The state a composite's own code gets: the runtime's state, with an
  * `invokeTool` that refuses a tool the composite does not list (F504),
  * issues a nesting token for a grounded or control tool it lists, and checks
  * and records itself a call of a listed tool defined with plain
  * `defineTool` and a binding record (`invokePlain`); and a `queueTool` that
- * queues only a listed grounded or control tool. Once the composite's call
- * has ended, an invocation through it is not a nested call (§5.18.4): its
+ * queues only a listed grounded or control tool (`guardedState`: no other
+ * route through the state reaches the runtime's own two). Once the
+ * composite's call has ended, an invocation through it is not a nested call (§5.18.4): its
  * code kept the state and invoked later, or did not wait for the
  * invocation. It is refused with F504, not run uncovered: a plain tool it
  * reaches has no wrapper to check it as a call of its own.
@@ -989,9 +1082,9 @@ function nestingState(
     // fails below and the call is refused.
     let args = given;
     try {
-      args = JSON.parse(canonicalize(given)) as Record<string, unknown>;
+      args = inertCopy(given);
     } catch {
-      args = given;
+      // No canonical JSON: the digest below fails, and the call is refused.
     }
     let args_digest: string | undefined;
     let unreadable: unknown;
@@ -1207,19 +1300,23 @@ function nestingState(
   };
 
   /** An invocation, before its result is redacted (`invokeTool`). */
-  const invokeChecked = async (tool: string, args: Record<string, unknown>): Promise<ToolResult> => {
+  const invokeChecked = async (tool: string, given: Record<string, unknown>): Promise<ToolResult> => {
     const refused = refusalOf(tool);
     if (refused !== null) {
       await recordRefusal(tool, refused.result, refused.attributed);
       return refused.result;
     }
     const plain = composite.plain.get(tool);
-    if (plain !== undefined) return invokePlain(tool, plain, args);
+    if (plain !== undefined) return invokePlain(tool, plain, given);
     // A composite running outside an execution issues a token too: it covers
     // nothing (`findToken`), but carries the rules its profiles and those
-    // enclosing it put on the call (`pendingRules`).
+    // enclosing it put on the call (`pendingRules`). The token's digest, the
+    // tool's own checks and record, and its code all read one inert copy of
+    // the arguments (`inertCopy`), which the composite's code never holds.
     let digest: string;
+    let args: Record<string, unknown>;
     try {
+      args = inertCopy(given);
       digest = await digestOf(args as Json);
     } catch (cause) {
       // Arguments the layer cannot read (no canonical JSON, a cycle) bind no
@@ -1313,17 +1410,29 @@ function nestingState(
       void recordRefusal(tool, refused.result, refused.attributed);
       throw new Error(refused.result.error ?? 'F504');
     }
-    state.queueTool(tool, args);
+    // The queued call runs later, as a call of its own that checks itself;
+    // the composite's code keeps its own object, so the call gets an inert
+    // copy it cannot change between those checks and the tool's code.
+    // Arguments with no canonical JSON would be refused then: they are
+    // refused now (R407).
+    let copy: Record<string, unknown>;
+    try {
+      copy = inertCopy(args);
+    } catch {
+      const result = refuse(
+        'R407',
+        tool,
+        boundCapability(tool),
+        'The safety checks of this queued call could not be completed: its arguments have no canonical JSON.',
+        'The call was not queued.',
+      );
+      void recordRefusal(tool, result, true, 'R407');
+      throw new Error(result.error ?? 'R407');
+    }
+    state.queueTool(tool, copy);
   };
 
-  return new Proxy(state, {
-    get(target, property) {
-      if (property === 'invokeTool') return invokeTool;
-      if (property === 'queueTool') return queueTool;
-      const value = Reflect.get(target, property, target) as unknown;
-      return typeof value === 'function' ? (value as (...a: unknown[]) => unknown).bind(target) : value;
-    },
-  });
+  return guardedState(state, { invokeTool, queueTool });
 }
 
 /** What the checks before a call decided. */
@@ -1576,10 +1685,20 @@ export function groundedTool<C extends CapabilityId, Args extends ToolArgs>(
   // policies in force at the call. The digest is computed again when
   // configureLayer puts other destination policies in force, so calls
   // decided under other rules carry another digest (security round 10).
+  // The profiles' documents as they are now (`bindingProfiles` gives a
+  // frozen copy already; profiles built by hand are copied here), so a
+  // later change to them does not change the digest (security round 11).
+  const documentsOf = (profiles: BindingProfiles): readonly Json[] => {
+    try {
+      return frozenJson(profiles.documents);
+    } catch {
+      return profiles.documents;
+    }
+  };
   const settings = {
     checkpoint_max_age_ms: maxAge,
-    ...(options.profiles !== undefined ? { profiles: options.profiles.documents } : {}),
-    ...(fromLayer !== null && fromLayer !== options.profiles ? { layer_profiles: fromLayer.documents } : {}),
+    ...(options.profiles !== undefined ? { profiles: documentsOf(options.profiles) } : {}),
+    ...(fromLayer !== null && fromLayer !== options.profiles ? { layer_profiles: documentsOf(fromLayer) } : {}),
     ...(options.grounding !== undefined ? { grounding: groundingPolicies(options.grounding) } : {}),
   };
   let layer: { destinations: readonly (readonly string[])[]; record: Promise<RecordedBy> } | undefined;
@@ -2051,7 +2170,10 @@ export function groundedTool<C extends CapabilityId, Args extends ToolArgs>(
   const callOf = async (state: ThreadState, args: z.infer<Args>, read: { secrets: readonly string[] }): Promise<ToolResult> => {
     let secrets: readonly string[];
     try {
-      secrets = await secretsOf(state);
+      // The tool's own code, which may keep what it is given: a view of the
+      // state with no invokeTool or queueTool, since no invocation can be a
+      // nested call before the call is checked (guardedState).
+      secrets = await secretsOf(guardedState(state, {}));
       read.secrets = secrets;
     } catch (cause) {
       // The layer cannot tell what the call's data may hold, so it refuses
@@ -2180,7 +2302,9 @@ export function groundedTool<C extends CapabilityId, Args extends ToolArgs>(
       let problem: string | null = null;
       try {
         const bound = Object.keys(args as object).filter((k) => /^[A-Za-z_][A-Za-z0-9_-]*$/.test(k));
-        const seen = options.seen ? await options.seen({ state, args, output }) : null;
+        // The tool's own code, after its call has ended: a view of the state
+        // with no invokeTool or queueTool (guardedState).
+        const seen = options.seen ? await options.seen({ state: guardedState(state, {}), args, output }) : null;
         for (const policy of outputPolicies) {
           const result = checkGrounding(output, policy, { bound, seen });
           if (result.code !== null) {
@@ -2312,6 +2436,7 @@ export function groundedTool<C extends CapabilityId, Args extends ToolArgs>(
   });
   STATED_NAMES.set(definition, name);
   EFFECTIVE.set(definition, flags);
+  BY_EXECUTE.set(definition.execute, definition);
   POLICY.set(definition, policy);
   PERFORMS.set(definition, [...capabilities.map((capability) => ({ capability, risk })), ...nested]);
   if (person) PERSON.add(definition);
@@ -2400,6 +2525,7 @@ export function controlTool<Args extends ToolArgs>(options: ControlToolOptions<A
   });
   STATED_NAMES.set(definition, name);
   EFFECTIVE.set(definition, { risk: 'low', mutation: false, requires_checkpoint: false, requires_approval: false });
+  BY_EXECUTE.set(definition.execute, definition);
   PERFORMS.set(definition, []);
   noteBound(name, 'control');
   return definition;

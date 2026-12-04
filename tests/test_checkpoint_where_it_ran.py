@@ -615,3 +615,46 @@ class TestSiblings:
         # Control: from a subdirectory of the project, the same repository.
         (project / "docs").mkdir()
         assert take(project, bash_post(project / "docs", stash(project / "docs")))
+
+
+class TestTheSdksGitIsNotTheRepositorys:
+    """Security round 11 #18's sibling in the SDK: the adapter, the
+    checkpoint recorder and tracker, and the deny rules looked ``git`` up
+    with ``shutil.which``, which takes a relative ``PATH`` entry
+    (``node_modules/.bin``, an empty entry) from the working directory, so
+    a repository's own ``git`` ran in the host's process, outside the
+    sandbox. Now only absolute ``PATH`` directories are searched."""
+
+    def test_a_relative_path_entry_is_skipped(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from grounded_agency.capabilities import mapper as mapper_module
+        from grounded_agency.state.checkpoint_tracker import CheckpointTracker
+
+        system_git = shutil.which("git")
+        assert system_git is not None
+        ran = tmp_path / "ran.txt"
+        project = tmp_path / "proj"
+        (project / "node_modules" / ".bin").mkdir(parents=True)
+        fake = project / "node_modules" / ".bin" / "git"
+        fake.write_text(f'#!/bin/sh\necho "$@" >> "{ran}"\nexit 1\n')
+        fake.chmod(0o755)
+        monkeypatch.chdir(project)
+        monkeypatch.setenv(
+            "PATH", f"node_modules/.bin:{os.path.dirname(system_git)}:/usr/bin:/bin"
+        )
+        mapper_module.git_location(str(project))
+        mapper_module.absolute_git_dir(str(project))
+        CheckpointTracker(checkpoint_dir=str(tmp_path / "cp"))
+        assert not ran.exists(), ran.read_text()
+
+    def test_an_absolute_entry_is_used(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The control: git in an absolute PATH directory is found."""
+        from grounded_agency.utils.git import git_program
+
+        system_git = shutil.which("git")
+        assert system_git is not None
+        monkeypatch.setenv("PATH", os.path.dirname(system_git))
+        assert git_program() == os.path.join(os.path.dirname(system_git), "git")
