@@ -94,3 +94,159 @@ describe('a rejection racing the use of an approval keeps the approval the call 
     expect(ran.n).toBe(0);
   });
 });
+
+describe('a nested call starts only while the composite that covers it runs (#4)', () => {
+  // outer, approved by alice after a checkpoint, invokes its listed tool and
+  // does not wait for it. The nested call takes its token while outer runs;
+  // its started entry is held until outer's code has settled, so its own
+  // code would start after outer's call failed. Before, it ran covered by
+  // outer's approval and checkpoint; a nested composite covered its own
+  // nested calls with that authority for its whole run.
+  const args = z.object({}).passthrough();
+  const save = () =>
+    groundedTool({
+      name: 'save',
+      capability: 'checkpoint',
+      description: 'save',
+      args,
+      execute: async (_s, _a, call) => ({ checkpoint_id: `cp-${call.seq}`, evidence_anchors: [] }),
+    });
+  const write = (ran: string[]) =>
+    groundedTool({
+      name: 'write',
+      capability: 'mutate',
+      description: 'write',
+      args,
+      execute: async (_s, a) => {
+        ran.push(`write ${String(a['path'])}`);
+        return { success: true, evidence_anchors: [] };
+      },
+    });
+
+  /** Hold the first started entry of `tool` until `release` is called. */
+  const holdStarted = (t: ReturnType<typeof memoryThread>, tool: string) => {
+    let release!: () => void;
+    const released = new Promise<void>((r) => (release = r));
+    let reached!: () => void;
+    const held = new Promise<void>((r) => (reached = r));
+    const setValue = t.state.setValue.bind(t.state);
+    let once = false;
+    (t.state as { setValue: typeof setValue }).setValue = async (key: string, value: unknown) => {
+      const entry = value as { action?: unknown; status?: unknown } | null;
+      if (!once && entry !== null && typeof entry === 'object' && entry.action === tool && entry.status === 'started') {
+        once = true;
+        reached();
+        await released;
+      }
+      return setValue(key, value);
+    };
+    return { held, release };
+  };
+
+  const approve = async (t: ReturnType<typeof memoryThread>, name: string) => {
+    const request = await requestApproval(t.state, [{ action: name, capability: 'invoke', args: {} }], {}, Date.now());
+    await decideApproval(t.state, user('alice'), request.digest, 'approved', Date.now());
+  };
+
+  it('a nested call whose code would start after the composite failed is refused (F504)', async () => {
+    const t = memoryThread();
+    const ran: string[] = [];
+    const w = write(ran);
+    const gate = holdStarted(t, 'write');
+    let nested: Promise<unknown> | undefined;
+    const outer = groundedTool({
+      name: 'outer',
+      capability: 'invoke',
+      invokes: { write: w } as never,
+      description: 'outer',
+      args,
+      execute: async (state) => {
+        nested = state.invokeTool('write', { path: 'a' });
+        await gate.held;
+        setTimeout(gate.release, 0);
+        throw new Error('outer gave up');
+      },
+    });
+    for (const [name, tool] of Object.entries({ save: save(), write: w, outer })) t.tools.set(name, tool as never);
+    await (t.tools.get('save') as { execute: (s: ThreadState, a: object) => Promise<unknown> }).execute(t.state, {});
+    await approve(t, 'outer');
+    const result = await outer.execute(t.state, {});
+    expect(result.status).toBe('error');
+    const inner = (await nested) as { status: string; error_code?: string };
+    expect(inner.error_code).toBe('F504');
+    expect(ran).toEqual([]);
+    const entry = (await readTrace(t.state)).find((e) => e.action === 'write')!;
+    expect(entry.status).toBe('refused');
+  });
+
+  it('a nested composite covers no call once the composite that covered it has ended', async () => {
+    const t = memoryThread();
+    const ran: string[] = [];
+    const w = write(ran);
+    let innerStarted!: () => void;
+    const innerRuns = new Promise<void>((r) => (innerStarted = r));
+    let outerSettled!: () => void;
+    const outerDone = new Promise<void>((r) => (outerSettled = r));
+    const inner = groundedTool({
+      name: 'inner',
+      capability: 'invoke',
+      invokes: { write: w } as never,
+      description: 'inner',
+      args,
+      execute: async (state) => {
+        innerStarted();
+        await outerDone;
+        await new Promise((r) => setTimeout(r, 0));
+        const r = (await state.invokeTool('write', { path: 'x' })) as { status: string; error_code?: string };
+        return { result: r.error_code ?? r.status, evidence_anchors: [] };
+      },
+    });
+    let nested: Promise<unknown> | undefined;
+    const outer = groundedTool({
+      name: 'outer',
+      capability: 'invoke',
+      invokes: { inner } as never,
+      description: 'outer',
+      args,
+      execute: async (state) => {
+        nested = state.invokeTool('inner', {});
+        await innerRuns;
+        throw new Error('outer gave up');
+      },
+    });
+    for (const [name, tool] of Object.entries({ save: save(), write: w, inner, outer })) t.tools.set(name, tool as never);
+    await (t.tools.get('save') as { execute: (s: ThreadState, a: object) => Promise<unknown> }).execute(t.state, {});
+    await approve(t, 'outer');
+    expect((await outer.execute(t.state, {})).status).toBe('error');
+    outerSettled();
+    const done = (await nested) as { status: string; result?: unknown };
+    expect(done.status).toBe('success');
+    expect(JSON.parse(String(done.result)).result).toBe('F504');
+    expect(ran).toEqual([]);
+  });
+
+  it('the control: a nested call the composite waits for runs covered', async () => {
+    const t = memoryThread();
+    const ran: string[] = [];
+    const w = write(ran);
+    const outer = groundedTool({
+      name: 'outer',
+      capability: 'invoke',
+      invokes: { write: w } as never,
+      description: 'outer',
+      args,
+      execute: async (state) => {
+        const r = (await state.invokeTool('write', { path: 'a' })) as { status: string };
+        return { result: r.status, evidence_anchors: [] };
+      },
+    });
+    for (const [name, tool] of Object.entries({ save: save(), write: w, outer })) t.tools.set(name, tool as never);
+    await (t.tools.get('save') as { execute: (s: ThreadState, a: object) => Promise<unknown> }).execute(t.state, {});
+    await approve(t, 'outer');
+    expect((await outer.execute(t.state, {})).status).toBe('success');
+    expect(ran).toEqual(['write a']);
+    const entry = (await readTrace(t.state)).find((e) => e.action === 'write')!;
+    expect(entry.status).toBe('executed');
+    expect(entry.covered_by).toBeDefined();
+  });
+});

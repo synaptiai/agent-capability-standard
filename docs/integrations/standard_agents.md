@@ -721,7 +721,12 @@ export default groundedTool({
 - **Only while it runs.** Once the composite's own code has settled, an
   invocation through the state it was given is not a nested call: code that
   kept the state and invokes later is refused with F504, and the token of an
-  invocation the composite did not wait for is no longer honoured.
+  invocation the composite did not wait for is no longer honoured. A
+  nested call that took its token while the composite ran, but whose own
+  code would start after the composite settled, is refused with F504 too:
+  the check is made just before its code starts. A nested composite that a
+  token covered covers its own nested calls only while the composite that
+  covered it still runs.
 - **Tools defined with plain `defineTool`.** Their code runs without the
   wrapper, so the composite's nesting state checks an invocation of one
   itself, as a grounded tool checks its own call: that a `persist` or
