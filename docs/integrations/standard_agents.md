@@ -692,7 +692,10 @@ export default groundedTool({
   needs neither again, and its trace entry names the composite's
   (`covered_by`), when the decisions that approved the composite are valid
   for its own approval too (its role, approvers and expiry), and, if it
-  needs a checkpoint, when the composite's call used one. The runtime runs
+  needs a checkpoint, when the composite's call used one. The token's
+  digest, the tool's own checks and record, and its code all read one inert
+  copy of the arguments, the parse of their canonical JSON, which the
+  composite's code never holds. The runtime runs
   whatever tool it knows under the invoked name, which need not be the one
   listed (a copy, a wrapper, another definition), so the composite's flags
   prove nothing about the call. Every other check still applies, its
@@ -742,9 +745,12 @@ export default groundedTool({
 - **Queued calls.** A call queued with `state.queueTool` runs after the
   composite's call has ended, as a call of its own. The composite's state
   queues a listed grounded or control tool, which checks itself when it
-  runs; it refuses to queue a listed plain tool, which nothing would check
-  then, a tool it does not list, and any tool once the composite's call has
-  ended: `queueTool` throws the F504 refusal, which is recorded.
+  runs, with an inert copy of the arguments, so a later change to the
+  composite's own object does not reach it; it refuses to queue a listed
+  plain tool, which nothing would check then, a tool it does not list, and
+  any tool once the composite's call has ended: `queueTool` throws the F504
+  refusal, which is recorded. Arguments with no canonical JSON are refused
+  when they are queued (R407), as the call would be when it runs.
 - **The listing is read once.** `groundedTool` copies the enumerable
   entries of `invokes`, and its `flags` and `approval`, when it defines the
   tool. Its flags, approval policy and checks of nested calls all read the

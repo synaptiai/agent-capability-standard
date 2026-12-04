@@ -42,8 +42,11 @@
  * minimum confidence) apply to every call of the tool while the invocation
  * is pending, whether or not it takes the token: the runtime may change the
  * arguments it validates, and a composite outside an execution issues
- * tokens that cover nothing. Every result that is not a success is
- * returned redacted (§6.7), as its trace entry is written. An
+ * tokens that cover nothing. A nested or queued call gets one inert copy
+ * of the arguments the composite's code gave (`inertCopy`), which the
+ * layer checks and records and the tool runs with. Every result that is
+ * not a success is returned redacted (§6.7), as its trace entry is
+ * written. An
  * invocation of a listed tool defined with plain `defineTool` and a binding
  * record is checked and recorded by the composite's nesting state itself,
  * what it returns included, and runs only under a name `registerTools`
@@ -719,6 +722,19 @@ function pendingRules(thread: string, tool: string, definition: object): Enclosi
 }
 
 /**
+ * The arguments a composite's code hands a nested or queued call, as the
+ * layer checks, records and runs them: one inert copy, the parse of their
+ * canonical JSON, taken once before any check (security rounds 10 and 11).
+ * The composite's code keeps its own object, so a change to it after the
+ * checks, or a getter that gives the checks one value and the tool another,
+ * does not reach the call. Throws when they have no canonical JSON (not
+ * I-JSON, a cycle, a getter that throws): such a call is refused.
+ */
+function inertCopy(given: Record<string, unknown>): Record<string, unknown> {
+  return JSON.parse(canonicalize(given)) as Record<string, unknown>;
+}
+
+/**
  * The state a composite's own code gets: the runtime's state, with an
  * `invokeTool` that refuses a tool the composite does not list (F504),
  * issues a nesting token for a grounded or control tool it lists, and checks
@@ -989,9 +1005,9 @@ function nestingState(
     // fails below and the call is refused.
     let args = given;
     try {
-      args = JSON.parse(canonicalize(given)) as Record<string, unknown>;
+      args = inertCopy(given);
     } catch {
-      args = given;
+      // No canonical JSON: the digest below fails, and the call is refused.
     }
     let args_digest: string | undefined;
     let unreadable: unknown;
@@ -1207,19 +1223,23 @@ function nestingState(
   };
 
   /** An invocation, before its result is redacted (`invokeTool`). */
-  const invokeChecked = async (tool: string, args: Record<string, unknown>): Promise<ToolResult> => {
+  const invokeChecked = async (tool: string, given: Record<string, unknown>): Promise<ToolResult> => {
     const refused = refusalOf(tool);
     if (refused !== null) {
       await recordRefusal(tool, refused.result, refused.attributed);
       return refused.result;
     }
     const plain = composite.plain.get(tool);
-    if (plain !== undefined) return invokePlain(tool, plain, args);
+    if (plain !== undefined) return invokePlain(tool, plain, given);
     // A composite running outside an execution issues a token too: it covers
     // nothing (`findToken`), but carries the rules its profiles and those
-    // enclosing it put on the call (`pendingRules`).
+    // enclosing it put on the call (`pendingRules`). The token's digest, the
+    // tool's own checks and record, and its code all read one inert copy of
+    // the arguments (`inertCopy`), which the composite's code never holds.
     let digest: string;
+    let args: Record<string, unknown>;
     try {
+      args = inertCopy(given);
       digest = await digestOf(args as Json);
     } catch (cause) {
       // Arguments the layer cannot read (no canonical JSON, a cycle) bind no
@@ -1313,7 +1333,26 @@ function nestingState(
       void recordRefusal(tool, refused.result, refused.attributed);
       throw new Error(refused.result.error ?? 'F504');
     }
-    state.queueTool(tool, args);
+    // The queued call runs later, as a call of its own that checks itself;
+    // the composite's code keeps its own object, so the call gets an inert
+    // copy it cannot change between those checks and the tool's code.
+    // Arguments with no canonical JSON would be refused then: they are
+    // refused now (R407).
+    let copy: Record<string, unknown>;
+    try {
+      copy = inertCopy(args);
+    } catch {
+      const result = refuse(
+        'R407',
+        tool,
+        boundCapability(tool),
+        'The safety checks of this queued call could not be completed: its arguments have no canonical JSON.',
+        'The call was not queued.',
+      );
+      void recordRefusal(tool, result, true, 'R407');
+      throw new Error(result.error ?? 'R407');
+    }
+    state.queueTool(tool, copy);
   };
 
   return new Proxy(state, {
