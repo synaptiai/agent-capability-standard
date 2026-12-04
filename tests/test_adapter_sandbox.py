@@ -11,6 +11,7 @@ boundary. Otherwise every Bash call is its worst case.
 from __future__ import annotations
 
 import copy
+import dataclasses
 import json
 import os
 from pathlib import Path
@@ -1446,6 +1447,46 @@ def test_options_changed_after_the_wrap(
     assert _relaxed(adapter)
     change(wrapped)
     assert not _relaxed(adapter)
+
+
+@pytest.mark.parametrize(
+    "copy_of",
+    [
+        lambda o, **c: dataclasses.replace(o, **c),
+        lambda o, **c: _changed(copy.copy(o), **c),
+    ],
+    ids=["replace", "copy"],
+)
+def test_a_copy_of_the_wrapped_options_changed_is_not_verified(
+    tmp_path: Path, project: Path, copy_of: Any
+) -> None:
+    """Security round 12 #3: a copy the host makes of the wrapped options
+    carries this adapter's hooks and callback; changed, it is not what was
+    verified. Before, only the object wrap_options returned was read."""
+    adapter = _adapter(tmp_path)
+    wrapped = adapter.wrap_options(_options(project))
+    assert _relaxed(adapter)
+    kept = copy_of(wrapped, env={**wrapped.env, "HOME": "/"})
+    assert not _relaxed(adapter)
+    del kept
+
+
+def test_an_unchanged_copy_of_the_wrapped_options_keeps_the_boundary(
+    tmp_path: Path, project: Path
+) -> None:
+    """The control: the SDK's own copy for the permission callback
+    (``permission_prompt_tool_name="stdio"``) changes nothing verified."""
+    adapter = _adapter(tmp_path)
+    wrapped = adapter.wrap_options(_options(project))
+    kept = dataclasses.replace(wrapped, permission_prompt_tool_name="stdio")
+    assert _relaxed(adapter)
+    del kept
+
+
+def _changed(options: Any, **changes: Any) -> Any:
+    for name, value in changes.items():
+        setattr(options, name, value)
+    return options
 
 
 def test_a_large_snapshot_store_is_not_walked(tmp_path: Path, project: Path) -> None:

@@ -147,7 +147,7 @@ _HOOK_CHECK_LIMIT = 4096
 _HARMLESS_EXTRA_ARGS = frozenset({"debug-to-stderr"})
 
 
-def _prompt_tool_routes(options: Any) -> list[str]:
+def _prompt_tool_routes(options: Any, *, routed: bool = False) -> list[str]:
     """How ``options`` name a permission prompt tool for the CLI: the
     ``permission_prompt_tool_name`` field, or an ``extra_args`` key the
     SDK passes as ``--permission-prompt-tool`` (in any letter case, with
@@ -155,9 +155,15 @@ def _prompt_tool_routes(options: Any) -> list[str]:
     ``--permission-prompt-tool`` it is given, and the SDK passes
     ``extra_args`` after its own ``--permission-prompt-tool stdio``, so
     either replaces the permission callback (STANDARD 1.2.0 section
-    5.18.7). Empty where the options name none."""
+    5.18.7). Empty where the options name none. With ``routed``, the field
+    set to ``"stdio"`` beside a ``can_use_tool`` callback is the SDK's own
+    route to that callback (the copy ``query()`` and ``connect()`` make),
+    not a prompt tool."""
     routes: list[str] = []
-    if getattr(options, "permission_prompt_tool_name", None):
+    named = getattr(options, "permission_prompt_tool_name", None)
+    if named and not (
+        routed and named == "stdio" and getattr(options, "can_use_tool", None)
+    ):
         routes.append("permission_prompt_tool_name")
     extra = getattr(options, "extra_args", None) or {}
     if isinstance(extra, Mapping):
@@ -166,6 +172,53 @@ def _prompt_tool_routes(options: Any) -> list[str]:
             if flag.casefold() == "permission-prompt-tool":
                 routes.append(f"extra_args key {str(key)[:80]!r}")
     return routes
+
+
+def _tracked_class(
+    root: type, adapter: GroundedAgentAdapter, digest: str
+) -> type | None:
+    """A subclass of the options class ``root`` whose instances, and every
+    copy made of one (``dataclasses.replace``, ``copy.copy``, the SDK's
+    own copy for the permission callback),
+    ``adapter`` reads as options it wrapped, with ``digest`` as what it
+    verified: a copy carries its hooks and callback, so a change made on
+    the copy is a change to options it wrapped (security round 12 #3).
+    None where ``root`` is not a dataclass."""
+    try:
+        fields(root)
+    except TypeError:
+        return None
+    owner = weakref.ref(adapter)
+
+    def track(options: Any) -> None:
+        held = owner()
+        if held is not None:
+            held._track_options(options, digest)
+
+    made_with: Callable[..., None] = root.__init__  # type: ignore[misc]
+
+    def __init__(self: Any, *args: Any, **kwargs: Any) -> None:
+        made_with(self, *args, **kwargs)
+        track(self)
+
+    def __copy__(self: Any) -> Any:
+        made: Any = object.__new__(cls)
+        made.__dict__.update(self.__dict__)
+        track(made)
+        return made
+
+    cls = type(
+        root.__name__,
+        (root,),
+        {
+            "__init__": __init__,
+            "__copy__": __copy__,
+            "__qualname__": root.__qualname__,
+            "__module__": root.__module__,
+            "_acs_root": root,
+        },
+    )
+    return cls
 
 
 def _options_digest(options: Any) -> str:
@@ -2521,9 +2574,35 @@ class GroundedAgentAdapter:
                 if sdk_agents:
                     kwargs["agents"] = sdk_agents
 
-        wrapped = replace(base, **kwargs)
+        root = getattr(type(base), "_acs_root", type(base))
+        try:
+            # Built as the class the host's options are, so that the copy
+            # made here is tracked by this wrap alone (_tracked_class).
+            members = {f.name: getattr(base, f.name) for f in fields(base) if f.init}
+            wrapped = root(**{**members, **kwargs})
+        except TypeError:
+            wrapped = replace(base, **kwargs)
         self._note_boundary(wrapped, project_dir, paths, code_faults)
+        tracked = _tracked_class(root, self, _options_digest(wrapped))
+        if tracked is not None:
+            try:
+                wrapped.__class__ = tracked
+            except TypeError:
+                pass
         return wrapped
+
+    def _track_options(self, options: Any, digest: str) -> None:
+        """Read ``options``, a copy of options this adapter wrapped, as
+        options it wrapped, verified as ``digest`` (_tracked_class)."""
+        try:
+            ref: Callable[[], Any] = weakref.ref(options)
+        except TypeError:
+            return
+        with self._state_lock:
+            self._wrapped_options = [
+                (r, d) for r, d in self._wrapped_options if r() is not None
+            ]
+            self._wrapped_options.append((ref, digest))
 
     def _boundary_paths(
         self, project_dir: str, env: Any, base: Any
@@ -2809,16 +2888,18 @@ class GroundedAgentAdapter:
             )
 
     def _wrapped_prompt_tools(self) -> list[str]:
-        """The permission prompt tools options this adapter wrapped name
-        now (:func:`_prompt_tool_routes`): ``wrap_options`` refuses options
-        that name one, so any here was set on them after the wrap."""
+        """The permission prompt tools options this adapter wrapped, and
+        copies made of them (:func:`_tracked_class`), name now
+        (:func:`_prompt_tool_routes`): ``wrap_options`` refuses options
+        that name one, so any here was set on them, or on a copy, after the
+        wrap."""
         with self._state_lock:
             options = [ref() for ref, _ in self._wrapped_options]
         return [
             route
             for held in options
             if held is not None
-            for route in _prompt_tool_routes(held)
+            for route in _prompt_tool_routes(held, routed=True)
         ]
 
     def _boundary_holds(self) -> bool:

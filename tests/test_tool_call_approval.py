@@ -16,6 +16,8 @@ workflow:
 
 from __future__ import annotations
 
+import copy
+import dataclasses
 import json
 import logging
 import typing
@@ -1322,6 +1324,46 @@ class TestWrapOptionsApproval:
 
         assert _decision(result) == "deny"
         assert _reason(result).startswith("R407")
+
+    @pytest.mark.parametrize("how", ["replace", "copy"])
+    @pytest.mark.asyncio
+    async def test_a_copy_of_the_wrapped_options_naming_a_prompt_tool_refuses_every_call(
+        self, asking_adapter: GroundedAgentAdapter, how: str
+    ) -> None:
+        """Security round 12 #3: a copy the host makes of the wrapped
+        options carries the same hooks and callback; naming a prompt tool,
+        the prompt tool would decide its calls. Before, only the object
+        wrap_options returned was read, and the copy's calls were asked."""
+        wrapped = asking_adapter.wrap_options(ClaudeAgentOptions())
+        extra = {**wrapped.extra_args, "permission-prompt-tool": "mcp__ops__approve"}
+        if how == "replace":
+            held = dataclasses.replace(wrapped, extra_args=extra)
+        else:
+            held = copy.copy(wrapped)
+            held.extra_args = extra
+        call = {"tool_name": "Read", "tool_input": {"file_path": "a"}}
+        result = await _pre(held)(call, "w1", None)
+        assert _decision(result) == "deny"
+        assert _reason(result).startswith("R407")
+        del held
+
+    @pytest.mark.asyncio
+    async def test_the_sdks_own_copy_for_the_callback_still_asks(
+        self, asking_adapter: GroundedAgentAdapter
+    ) -> None:
+        """The control: the SDK copies the options with
+        ``permission_prompt_tool_name="stdio"`` to route asks to the
+        permission callback (claude_agent_sdk.types); that copy names no
+        prompt tool."""
+        from claude_agent_sdk.types import _configure_can_use_tool
+
+        wrapped = asking_adapter.wrap_options(ClaudeAgentOptions())
+        held = _configure_can_use_tool(wrapped)
+        assert held is not wrapped
+        assert held.permission_prompt_tool_name == "stdio"
+        call = {"tool_name": "Read", "tool_input": {"file_path": "a"}}
+        assert _decision(await _pre(held)(call, "w1", None)) is None
+        del held
 
     @pytest.mark.parametrize(
         ("ran", "rebind", "changed"),
