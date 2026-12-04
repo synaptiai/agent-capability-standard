@@ -157,8 +157,9 @@ def create_grounded_mcp_server(
     it is matched by tool name and arguments. With a permission prompt
     tool, whose allow the adapter never sees, a call of such a tool that
     requires approval is refused with R407. A control-only tool
-    (``control: true``) is served as it is: it is never refused (section
-    5.18.3).
+    (``control: true``) is never refused (section 5.18.3); its error
+    result, and an error its handler raises, reach the session redacted as
+    a bound tool's do.
     ``require_layer=False`` restores the earlier behaviour and is outside
     class SL.
 
@@ -176,7 +177,10 @@ def create_grounded_mcp_server(
     wrapped by :meth:`GroundedAgentAdapter.wrap_options` checks it, as it
     checks the result of a bound tool of any other MCP server. A result
     whose ``is_error`` is ``True`` is an error and is passed on; any other
-    value is checked.
+    value is checked. A result the session receives as an error (an
+    ``is_error`` other than ``False``, which the SDK reads as a boolean:
+    ``1`` and ``"true"`` are errors) is passed on with every secret in it
+    replaced.
 
     Args:
         name: MCP server name.
@@ -286,8 +290,14 @@ def create_grounded_mcp_server(
             full_name = f"mcp__{name}__{_get_tool_name(t)}"
             if adapter.mapper.map_tool(full_name, {}).control:
                 # A control-only tool is never refused (section 5.18.3): no
-                # check applies, so there is no decision to wait for.
-                served.append(t)
+                # check applies, so there is no decision to wait for. Its
+                # error result and raised error reach the session redacted
+                # all the same (section 6.7).
+                served.append(
+                    _redacting(t, full_name, adapter, SdkMcpTool)
+                    if callable(getattr(t, "handler", None))
+                    else t
+                )
             else:
                 # Any tool the SDK's server can run (an SdkMcpTool, or an
                 # object with its members) is served guarded.
@@ -327,22 +337,53 @@ def _guarded(tool: Any, full_name: str, adapter: GroundedAgentAdapter, cls: Any)
         try:
             result: dict[str, Any] = await handler(args)
         except Exception as e:
-            # Not chained, logged or raised with its text: the text may
-            # hold a secret (section 6.7).
-            text, _ = adapter.redactor.redact_text(
-                f"{full_name} failed: {type(e).__name__}: {e}"
-            )
-            return {"content": [{"type": "text", "text": text}], "is_error": True}
+            return _raised_error(full_name, e, adapter)
         refusal = adapter.check_call_result(full_name, args, result, call)
         if refusal is not None:
             return {"content": [{"type": "text", "text": refusal}], "is_error": True}
         return adapter._redacted_error_result(result) or result
 
+    return _served_as(tool, guarded, cls)
+
+
+def _raised_error(
+    full_name: str, error: Exception, adapter: GroundedAgentAdapter
+) -> dict[str, Any]:
+    """The error result a served tool returns for an error its handler
+    raised: not chained, logged or raised with its text, which may hold a
+    secret, and its text redacted (STANDARD 1.2.0 section 6.7)."""
+    text, _ = adapter.redactor.redact_text(
+        f"{full_name} failed: {type(error).__name__}: {error}"
+    )
+    return {"content": [{"type": "text", "text": text}], "is_error": True}
+
+
+def _redacting(
+    tool: Any, full_name: str, adapter: GroundedAgentAdapter, cls: Any
+) -> Any:
+    """A control-only ``tool`` with a handler that returns its error result,
+    and an error it raises, redacted as :func:`_guarded` does (STANDARD
+    1.2.0 section 6.7); no decision or output check applies to it (section
+    5.18.3), and a success is passed on as it is."""
+    handler = tool.handler
+
+    async def redacting(args: Any) -> dict[str, Any]:
+        try:
+            result: dict[str, Any] = await handler(args)
+        except Exception as e:
+            return _raised_error(full_name, e, adapter)
+        return adapter._redacted_error_result(result) or result
+
+    return _served_as(tool, redacting, cls)
+
+
+def _served_as(tool: Any, handler: Any, cls: Any) -> Any:
+    """``tool`` served with ``handler`` in place of its own."""
     wrapped = cls(
         name=tool.name,
         description=tool.description,
         input_schema=tool.input_schema,
-        handler=guarded,
+        handler=handler,
         annotations=getattr(tool, "annotations", None),
     )
     metadata = getattr(tool, "metadata", None)

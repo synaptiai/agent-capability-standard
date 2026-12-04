@@ -107,6 +107,17 @@ def _default_validator() -> _core.Validator:
     return _core.Validator(str(ontology), str(ontology.parent.parent))
 
 
+def _plain_copy(value: Any) -> Any:
+    """``value`` copied all the way down, its mappings as dicts and its
+    sequences (other than text) as lists: no object of the caller's is
+    shared with the copy."""
+    if isinstance(value, Mapping):
+        return {k: _plain_copy(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_plain_copy(v) for v in value]
+    return value
+
+
 class AppliedProfiles:
     """Profiles to apply, checked when constructed (§5.21.2).
 
@@ -135,10 +146,13 @@ class AppliedProfiles:
                 meant.
             OSError: a profile file cannot be read.
         """
+        # A copy of each profile, taken before the check: the rules applied
+        # are those checked, whatever the caller changes in its own objects
+        # afterwards (§5.21.2).
         documents: list[dict[str, Any]] = []
         for p in profiles:
             if isinstance(p, Mapping):
-                documents.append(dict(p))
+                documents.append(_plain_copy(p))
             else:
                 documents.append(load_profile(p))
         self._given = validator
@@ -157,8 +171,7 @@ class AppliedProfiles:
                 f"STANDARD v1.2 §5.21.2)",
                 diagnostics,
             )
-        self.documents: list[dict[str, Any]] = documents
-        """The profiles as given: what ``Run.start(profiles=...)`` takes."""
+        self._documents: list[dict[str, Any]] = documents
         self.warnings: list[dict[str, Any]] = diagnostics
         for w in diagnostics:
             where = w.get("location", {})
@@ -200,7 +213,7 @@ class AppliedProfiles:
         """
         for rule in rules:
             what, member, under = _RULES[rule]
-            setting = [str(d.get("domain")) for d in self.documents if _sets(d, rule)]
+            setting = [str(d.get("domain")) for d in self._documents if _sets(d, rule)]
             if setting:
                 path = f"{under}.{member}" if under else member
                 raise ProfileError(
@@ -211,6 +224,12 @@ class AppliedProfiles:
                     [],
                 )
 
+    @property
+    def documents(self) -> list[dict[str, Any]]:
+        """The profiles as checked: what ``Run.start(profiles=...)`` takes.
+        A copy each time, so a change made to it applies nowhere."""
+        return [_plain_copy(d) for d in self._documents]
+
     def _checker(self) -> _core.Validator:
         """The validator given, or the packaged ontology's, loaded only when
         a profile needs it."""
@@ -219,7 +238,7 @@ class AppliedProfiles:
         return self._given
 
     def __bool__(self) -> bool:
-        return bool(self.documents)
+        return bool(self._documents)
 
     def flags(
         self, capability: str, declared: Mapping[str, Any] | None = None
@@ -236,7 +255,7 @@ class AppliedProfiles:
         hit = self._flags.get(key)
         if hit is None:
             got = self._checker().profile_flags(
-                self.documents, capability, dict(declared or {})
+                self._documents, capability, dict(declared or {})
             )
             hit = EffectiveFlags(
                 risk=got["risk"],

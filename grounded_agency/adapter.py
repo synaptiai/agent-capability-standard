@@ -147,6 +147,27 @@ _HOOK_CHECK_LIMIT = 4096
 _HARMLESS_EXTRA_ARGS = frozenset({"debug-to-stderr"})
 
 
+def _prompt_tool_routes(options: Any) -> list[str]:
+    """How ``options`` name a permission prompt tool for the CLI: the
+    ``permission_prompt_tool_name`` field, or an ``extra_args`` key the
+    SDK passes as ``--permission-prompt-tool`` (in any letter case, with
+    dashes or a ``=value`` in the key). The CLI reads the last
+    ``--permission-prompt-tool`` it is given, and the SDK passes
+    ``extra_args`` after its own ``--permission-prompt-tool stdio``, so
+    either replaces the permission callback (STANDARD 1.2.0 section
+    5.18.7). Empty where the options name none."""
+    routes: list[str] = []
+    if getattr(options, "permission_prompt_tool_name", None):
+        routes.append("permission_prompt_tool_name")
+    extra = getattr(options, "extra_args", None) or {}
+    if isinstance(extra, Mapping):
+        for key in extra:
+            flag = str(key).strip().lstrip("-").split("=", 1)[0].strip()
+            if flag.casefold() == "permission-prompt-tool":
+                routes.append(f"extra_args key {str(key)[:80]!r}")
+    return routes
+
+
 def _options_digest(options: Any) -> str:
     """A digest of what the boundary's verification read from ``options``:
     a later change to them is not what was verified."""
@@ -1349,9 +1370,11 @@ class GroundedAgentAdapter:
            the profiles' minimum confidence (F504), on that output.
 
         An error result carries no output and is passed on: the call
-        failed, and the post-call hooks record it. A result is an error
-        only when its ``is_error`` is ``True``, as the session receives it;
-        any other value is checked. A tool with no capability (unbound) has
+        failed, and the post-call hooks record it. Only a result whose
+        ``is_error`` is ``True`` skips the checks; any other value is
+        checked, and a result the session receives as an error all the same
+        (``1``, ``"true"``) is passed on redacted
+        (:meth:`_redacted_error_result`). A tool with no capability (unbound) has
         no output contract. With ``check_outputs`` off (outside class SL)
         step 1 is skipped, and step 2 reads the output the one text item
         carries, the text the session reads (:meth:`_unchecked_output`).
@@ -1465,9 +1488,15 @@ class GroundedAgentAdapter:
         replaced (STANDARD 1.2.0 section 6.7: a returned error carries no
         secret, as the Standard Agents binding redacts a non-success
         result), or None when it is not an error result or holds nothing to
-        replace. A success is the tool's output and is left as it is."""
-        if not isinstance(result, dict) or not (
-            result.get("is_error") is True or result.get("isError") is True
+        replace. A success is the tool's output and is left as it is.
+
+        A result is redacted as an error unless its ``is_error`` and
+        ``isError`` are absent, ``None`` or ``False``: the SDK reads the
+        member as a lax boolean, so ``1``, ``"true"`` or ``"yes"`` reach the
+        session as an error."""
+        if not isinstance(result, dict) or all(
+            result.get(member) is None or result.get(member) is False
+            for member in ("is_error", "isError")
         ):
             return None
         redacted, pointers = self.redactor.redact(result)
@@ -2278,8 +2307,11 @@ class GroundedAgentAdapter:
         ``can_use_tool`` (and warns that the callback is shadowed). The
         checks run in the PreToolUse hook, so they apply to listed tools too.
 
-        Options that name a ``permission_prompt_tool_name`` are refused
-        (``ValueError``; the maintainer's decision of 4 December 2026): the
+        Options that name a permission prompt tool
+        (``permission_prompt_tool_name``, or ``--permission-prompt-tool`` in
+        ``extra_args``) are refused (``ValueError``; the maintainer's
+        decision of 4 December 2026), and while options this adapter wrapped
+        name one later, the PreToolUse hook refuses every call (R407): the
         SDK installs no ``can_use_tool`` beside one, and this layer then
         sees neither the prompt tool's answer nor the call before it runs,
         so it cannot check again arguments the answer changes, a binding
@@ -2302,14 +2334,15 @@ class GroundedAgentAdapter:
             The type is Any to avoid hard dependency on claude_agent_sdk.
             At runtime, expects a ClaudeAgentOptions dataclass.
         """
-        if getattr(base, "permission_prompt_tool_name", None):
+        routes = _prompt_tool_routes(base)
+        if routes:
             raise ValueError(
-                "R407 SAFETY_CHECK_FAILED: the options name a "
-                "permission_prompt_tool_name; this layer cannot check a call "
-                "that tool decides (its updatedInput, a binding registered "
-                "again meanwhile, a checkpoint at the allow; STANDARD 1.2.0 "
-                "sections 5.18.6, 5.18.7). Decide permissions with a "
-                "can_use_tool callback instead."
+                "R407 SAFETY_CHECK_FAILED: the options name a permission "
+                f"prompt tool ({', '.join(routes)}); this layer cannot check "
+                "a call that tool decides (its updatedInput, a binding "
+                "registered again meanwhile, a checkpoint at the allow; "
+                "STANDARD 1.2.0 sections 5.18.6, 5.18.7). Decide permissions "
+                "with a can_use_tool callback instead."
             )
         # Build hooks dict
         existing_hooks = getattr(base, "hooks", None) or {}
@@ -2774,6 +2807,19 @@ class GroundedAgentAdapter:
                 "; ".join(faults),
             )
 
+    def _wrapped_prompt_tools(self) -> list[str]:
+        """The permission prompt tools options this adapter wrapped name
+        now (:func:`_prompt_tool_routes`): ``wrap_options`` refuses options
+        that name one, so any here was set on them after the wrap."""
+        with self._state_lock:
+            options = [ref() for ref, _ in self._wrapped_options]
+        return [
+            route
+            for held in options
+            if held is not None
+            for route in _prompt_tool_routes(held)
+        ]
+
     def _boundary_holds(self) -> bool:
         """Whether every options this adapter wrapped hold the boundary
         (:meth:`_note_boundary`: in the options and in the other settings
@@ -3143,6 +3189,23 @@ class GroundedAgentAdapter:
                 tool_input = input_data.get("tool_input", {})
                 call = tool_use_id or input_data.get("tool_use_id")
                 cwd = _cwd_of(input_data)
+
+                prompt_tools = self._wrapped_prompt_tools()
+                if prompt_tools:
+                    return deny(
+                        self._refuse(
+                            ErrorCode.SAFETY_CHECK_FAILED,
+                            mapping,
+                            tool_name,
+                            call,
+                            f"options this layer wrapped name a permission "
+                            f"prompt tool since ({', '.join(prompt_tools)}); "
+                            f"it would decide {tool_name} where this layer "
+                            f"cannot check the call (STANDARD 1.2.0 sections "
+                            f"5.18.6, 5.18.7). Decide permissions with a "
+                            f"can_use_tool callback instead.",
+                        )
+                    )
 
                 if project_settings is not None:
                     named = refused_project_env(*project_settings)

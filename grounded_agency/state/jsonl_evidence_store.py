@@ -169,7 +169,9 @@ class JsonlEvidenceStore:
         ``TypeError`` and writes nothing), and a write that fails is cut
         back to the end of the last whole record before the error is
         raised, so no torn line is left for the next record to follow."""
-        context = _context(capability, run_id, frame, step, tool, call_id)
+        context = _context(
+            self.redactor, capability, run_id, frame, step, tool, call_id
+        )
         kept = [self.redactor.redact_anchor(a).frozen_copy() for a in anchors]
         out: list[EvidenceRecord] = []
         with self._lock:
