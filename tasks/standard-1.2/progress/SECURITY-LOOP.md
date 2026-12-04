@@ -9063,10 +9063,9 @@ defect.
 
 Each defect was reproduced again on the fix branch before any change
 (main was still dc2372ce), with copies of the verifiers' probes, under
-`timeout`, in scratch directories. Fifteen are fixed, each with a test
-that fails on dc2372ce's code; #2 and #13 ask for behaviour the Standard
-does not settle and await the maintainer's decision, and one reading of
-#12 (the shell scan's) is left for one too.
+`timeout`, in scratch directories. All seventeen are fixed, each with a
+test that fails on the code before its fix; #2, #13 and the shell scan's
+reading under #12 after the maintainer's decisions of 4 December 2026.
 
 ### 1. A permission prompt tool passed through `extra_args` decided calls unchecked (medium)
 
@@ -9101,23 +9100,32 @@ checkpoint checks, never ran: an `execute` asked on `{job: report}` ran
   `test_options_without_a_prompt_tool_get_the_callback` and round 10's
   refusal of the field pass there.
 
-### 2. An approver who had approved could not reject before the call ran (low, awaiting a decision)
+### 2. An approver who had approved could not reject before the call ran (low)
 
-In the binding, `decideApproval` refuses any second decision by the same
-approver (`already_decided`, HTTP 409 at the endpoint) before it reads the
-decision, so an approver who approved and then rejects is refused, and the
-call runs counting that approval. The Standard does not settle it: §5.18.7
-("once any approver rejects, the request is rejected") is about a
-rejection racing another approver's approval, and no rule gives an
-approver the right to withdraw. The guide's sentence on `expires` ("a
-rejection is accepted until the request is used or expires") reads as if
-it did. Another approver can still reject. The SDK adapter (one decision
-per prompt) and the reference executor (no per-approver store) have no
-such case.
+In the binding, `decideApproval` refused any second decision by the same
+approver (`already_decided`, HTTP 409 at the endpoint) before it read the
+decision, so an approver who approved and then rejected was refused, and
+the call ran counting that approval. The Standard does not settle it:
+§5.18.7 ("once any approver rejects, the request is rejected") is about a
+rejection racing another approver's approval.
 
-- Not changed: the maintainer decides whether an approver may withdraw an
-  approval before the request is used (a rejection that closes the round),
-  or whether the guide says that an approver decides once.
+- Decision (the maintainer, 4 December 2026): "an approver may reject
+  after approving, until the call is consumed; the rejection replaces
+  their approval and the call is refused."
+- Fix (`approval.ts`): a rejection by an approver whose approval is
+  recorded is taken: the fixed rejection key is written first, then the
+  approver's approval key is cleared, so the round closes and the record
+  lists the rejection alone; a second approval, or a decision after the
+  call used the request, is refused as before. Other approval paths: the
+  SDK adapter takes one host decision per `can_use_tool` prompt, and the
+  reference executor one decision per host answer, counting distinct
+  approvers from that decision's own list; neither keeps a per-approver
+  store, so neither has the case.
+- Tests: `round11.test.ts`, "an approver who approved may reject until the
+  call is consumed": the rejection replaces the approval and the call is
+  refused (`min_approvers` 1 and 2) fail on the code before the decision;
+  the control (a second approval refused, a rejection after the call
+  closed) passes there.
 
 ### 3. A nested grounded or queued call ran with arguments changed after its check (low)
 
@@ -9320,33 +9328,59 @@ the continued cookie.
   line breaks followed by a space, as the shell scan does; redaction reads
   the lines that continue it, a line break followed by a space or a tab
   (obs-fold).
-- Left for a decision: the shell scan still refuses a cookie, or prose, on
-  a later line that no blank starts (`Cookie: theme=dark` then
-  `sid=<token>`), which the other two pass. It errs toward refusal, in the
-  plugin only.
+- Decision (the maintainer, 4 December 2026): "narrow the shell scan to
+  the HTTP continuation rule (only a following line that starts with a
+  space or tab continues the header), as Python and TypeScript do, with
+  shared vectors so all three agree."
+- Fix: the shell scan reads a Cookie header's value in a text of its own
+  (`secret_cookie_lines`: the escapes decoded but for an escaped line
+  break or tab, kept as one, and each line that starts with a space or a
+  tab joined to the one before it), and not in the pass that reads line
+  breaks as blanks. The Python and TypeScript refusal rules, which read on
+  after a line break followed by a space only, and after any escaped line
+  break, read the same continuation (`_COOKIE_FOLD`: a line break followed
+  by spaces or tabs, in the text `_decoded_lines`/`decodedLines` gives,
+  whose escaped line breaks and tabs are kept). All three give the same
+  verdict on 16 forms (a real or escaped LF or CRLF, then nothing, a space,
+  a tab or an escaped tab) and on prose after a Cookie line, under bash 5
+  and `/bin/bash` 3.2.
 - Tests: `cookie_header_continued_on_the_next_line`,
   `cookie_header_continued_without_a_credential`: 2 cases fail on
-  dc2372ce's rules in each language; 16 controls pass there.
+  dc2372ce's rules in each language; 16 controls pass there. After the
+  decision: `cookie_header_next_line_without_a_blank_ends_it` (the shell
+  scan refused it), `cookie_header_continued_with_a_tab` and
+  `cookie_header_continued_with_an_escaped_tab` (Python and TypeScript
+  passed them), and `prose_after_a_cookie_header` (the shell scan refused
+  it).
 
 A three-way run over 4050 generated cases (the finder's bases and
 transforms, and this round's): on dc2372ce, redaction kept what the
 refusal rule recognises in 630 Python and 630 TypeScript cases, Python and
 TypeScript disagreed on 38 and the shell and Python on 262; after the
-fixes, 0, 0, 0 and 51, all 51 the shell's reading left for a decision
-under #12. Redaction time at 1 MB stays within the suite's 20 s bound.
+fixes, 0, 0, 0 and 51, all 51 the shell's Cookie reading, which the
+maintainer's decision under #12 then aligned. Redaction time at 1 MB stays within the suite's 20 s bound.
 
-### 13. Assignments written `=>` or `:=` were neither refused nor redacted (low, awaiting a decision)
+### 13. Assignments written `=>` or `:=` were neither refused nor redacted (low)
 
 `['password' => '<value>']` (PHP), `password := "<value>"` (Go) and
-`password => <value>` pass all three implementations unredacted and
-unrefused: each reads only `:` or `=` before a value. The rule as
-documented lists those two separators, so no stated rule breaks; values
-the host holds or registered are still matched in any syntax.
+`password => <value>` passed all three implementations unredacted and
+unrefused: each read only `:` or `=` before a value. Values the host holds
+or registered were still matched in any syntax.
 
-- Not changed: the maintainer decides whether `=>` and `:=` count as
-  assignments in all three refusal rules and both redactors (more text
-  refused and redacted), or whether the rule's description names them as
-  not read.
+- Decision (the maintainer, 4 December 2026): "`=>` and `:=` count as
+  assignments after a credential name in all three implementations
+  (Python, TypeScript, every shell copy), refused and redacted, with
+  shared vectors."
+- Fix: the separator after a credential name (`_ASSIGN_SEP`/`ASSIGN_SEP`;
+  the shell's `(:=?|=>?)` in the quoted and the unquoted rule, and the
+  value the persist hook compares) reads `:`, `=`, `=>` and `:=`, `=` and
+  `>` also as their JSON escapes (Gson writes `=>` as `\u003d\u003e`).
+  Other names (`count => 3`) are not read.
+- Tests: `assignment_with_arrow_php`, `assignment_with_arrow_unquoted`,
+  `assignment_with_colon_equals`, `assignment_with_arrow_as_json_escapes`
+  (both files) fail on the code before the decision in Python, TypeScript
+  and the shell scan; the control
+  `arrow_and_colon_equals_without_a_credential_name` passes there.
 
 ### 14. A control-only served tool returned its error unredacted (medium)
 

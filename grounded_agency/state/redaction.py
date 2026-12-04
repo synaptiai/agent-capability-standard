@@ -56,8 +56,9 @@ and ``packages/acs-core/src/redact.ts`` holds the same ones) recognise:
   ``account_key``, ``signing_key``, ``encryption_key``, ``hmac_key``,
   ``master_key``, ``credential``, alone or at the end of a longer name such
   as ``DB_PASSWORD``, ``PGPASSWORD``, ``DJANGO_SECRET_KEY``,
-  ``access_token``, ``AccountKey`` or ``AUDIT_HMAC_KEY``) with ``=`` or
-  ``:`` (or ``=`` as its JSON escape, ``\\u003d``), of 4 or
+  ``access_token``, ``AccountKey`` or ``AUDIT_HMAC_KEY``) with ``=``,
+  ``:``, ``=>`` or ``:=`` (``=`` and ``>`` also as their JSON escapes,
+  ``\\u003d`` and ``\\u003e``), of 4 or
   more characters, in assignments, query strings and JSON text, its quotes
   escaped or not (``{\\"password\\": \\"...\\"}``, JSON text inside a
   JSON string or a shell's double quotes); a quoted value is read to its
@@ -394,11 +395,13 @@ _COOKIE = rf"(?:set-)?cookie(?:{_QUOTE})?{_GAP}*{_SEP}{_GAP}*"
 _LINE_CHAR = r"(?:[^\n\r\"'\\]|\\+(?![\\\"']|u00(?:22|27)))"
 # Line breaks that continue a header's value on the next line, which starts
 # with a space or a tab (obs-fold, RFC 9112 §5.2): redaction reads the next
-# line with the value. The refusal rule reads a continuation that starts
-# with a space (_COOKIE_FOLD), as hooks/secret_scan.sh reads a text with its
-# line breaks read as blanks (a tab ends the value there).
+# line with the value. The refusal rule reads the same continuation
+# (_COOKIE_FOLD), and only it, in a text whose escaped line breaks and tabs
+# are kept as such (_decoded_lines): a line that starts otherwise ends the
+# header, as hooks/secret_scan.sh reads it (the maintainer's decision of 4
+# December 2026, security round 11 #12).
 _FOLD = r"[\r\n]+(?=[ \t])"
-_COOKIE_FOLD = r"[\r\n]+(?= )"
+_COOKIE_FOLD = r"(?:\r\n|\r|\n)[ \t]+"
 # A header or credential given as a `[name, value]` tuple in JSON or code
 # text, up to its value: `["Authorization", "Basic ...`, `('Cookie', '...`.
 # Each attempt starts at a bracket and reads to the next quote or
@@ -458,7 +461,11 @@ _CREDENTIAL_OPTION = (
     rf"{_QUOTE})(?!-)"
 )
 # An assignment to a credential name, up to its value.
-_ASSIGN = rf"(?:{_NAMES})(?:{_QUOTE})?{_GAP}*{_SEP}{_GAP}*"
+# The separator after a credential name: `:` or `=`, `=` as its JSON escape,
+# and `=>` (PHP, Ruby, Perl) and `:=` (Go, Pascal), `>` as its JSON escape
+# too (the maintainer's decision of 4 December 2026, security round 11 #13).
+_ASSIGN_SEP = rf"(?::(?:{_EQUALS})?|{_EQUALS}(?:>|\\+u003[eE])?)"
+_ASSIGN = rf"(?:{_NAMES})(?:{_QUOTE})?{_GAP}*{_ASSIGN_SEP}{_GAP}*"
 # curl's cookie option (`-b`, `--cookie`), up to the quote its value opens
 # with, and up to its value, quoted or not, as the user option's.
 _COOKIE_OPTION_NAME = (
@@ -833,7 +840,8 @@ _TUPLE_SCHEME_VALUE_TEXT = re.compile(
 _NETRC_VALUE = re.compile(rf"{_NETRC}(?P<value>[^{_NOT_WS}\"']{{8,}})", re.ASCII)
 # A Cookie or Set-Cookie header's value, to the end of its line or its
 # closing quote (a control character, a quote or a backslash ends it), and
-# the lines that continue it with a space (_COOKIE_FOLD) ...
+# the lines that continue it with a space or a tab (_COOKIE_FOLD), read in
+# the text _decoded_lines gives ...
 _COOKIE_VALUE = re.compile(
     rf"(?:set-)?cookie(?:{_QUOTE})?{_GAP}*[:=]{_GAP}*(?:{_QUOTE})?"
     rf"(?P<value>[^ \t\n\r\f\v\"'\\](?:[^\x00-\x1f\x7f\"'\\]|{_COOKIE_FOLD})*)",
@@ -878,6 +886,25 @@ _UNESCAPED = {
     "3d": "=",
     "3e": ">",
 }
+
+
+def _decoded_lines(text: str) -> str:
+    """``text`` decoded as :func:`_decoded` decodes it, but for an escaped
+    line break or tab, kept as one (``\\n`` as a line break, ``\\t`` as a
+    tab): the Cookie rule reads where a header's line ends."""
+    if "\\" not in text:
+        return text
+    kept = {"\\n": "\n", "\\r": "\r", "\\t": "\t"}
+    return _ESCAPED.sub(
+        lambda m: (
+            "/"
+            if m.group(0) == "\\/"
+            else kept[m.group(0)]
+            if len(m.group(0)) == 2
+            else _UNESCAPED[m.group(0)[4:].lower()]
+        ),
+        text,
+    )
 
 
 def _decoded(text: str) -> str:
@@ -966,7 +993,9 @@ def _flag_texts(value: Any, out: list[str]) -> None:
 
 def _credential_text(text: str) -> bool:
     """Whether ``text`` holds a credential-shaped value, read with the JSON
-    escapes of :data:`_ESCAPED` decoded."""
+    escapes of :data:`_ESCAPED` decoded (a Cookie header's value with its
+    escaped line breaks kept, :func:`_decoded_lines`)."""
+    lines = _decoded_lines(text)
     text = _decoded(text)
     if any(p.search(text) for p in _CREDENTIAL_SHAPES):
         return True
@@ -994,8 +1023,12 @@ def _credential_text(text: str) -> bool:
         for m in pattern.finditer(text)
     ) or any(
         _cookie_credential(m.group("value"))
-        for pattern in (_COOKIE_VALUE, _COOKIE_OPTION_QUOTED, _COOKIE_OPTION_VALUE)
-        for m in pattern.finditer(text)
+        for pattern, read in (
+            (_COOKIE_VALUE, lines),
+            (_COOKIE_OPTION_QUOTED, text),
+            (_COOKIE_OPTION_VALUE, text),
+        )
+        for m in pattern.finditer(read)
     )
 
 

@@ -564,3 +564,60 @@ describe('the lint checks a copy of a grounded tool as its calls are checked', (
     expect(codes(lintAgentBindings(agent, { finish: rewrapped }))).toEqual([]);
   });
 });
+
+describe('an approver who approved may reject until the call is consumed (#2)', () => {
+  // The maintainer's decision of 4 December 2026: "an approver may reject
+  // after approving, until the call is consumed; the rejection replaces
+  // their approval and the call is refused." Before, the rejection was
+  // refused (already_decided) and the call ran counting the approval.
+  const deploy = (ran: { n: number }, min: number) =>
+    groundedTool({
+      name: 'deploy',
+      capability: 'execute',
+      description: 'Deploy.',
+      approval: { min_approvers: min, expires_ms: 600_000 },
+      args: z.object({ v: z.string() }),
+      execute: async () => {
+        ran.n++;
+        return { result: 'ok', success: true, evidence_anchors: [] };
+      },
+    });
+
+  for (const min of [1, 2]) {
+    it(`the rejection replaces the approval and the call is refused (min_approvers ${min})`, async () => {
+      const ran = { n: 0 };
+      const tool = deploy(ran, min);
+      const t = memoryThread();
+      const asked = await tool.execute(t.state, { v: '1' });
+      expect(asked.error_code).toBe('F502');
+      const digest = asked.error_data?.['digest'] as string;
+      await decideApproval(t.state, user('alice'), digest, 'approved', Date.now());
+      const after = await decideApproval(t.state, user('alice'), digest, 'rejected', Date.now());
+      expect(after.decisions.map((d) => [d.approver, d.decision])).toEqual([['alice', 'rejected']]);
+      if (min === 2) {
+        await expect(decideApproval(t.state, user('bob'), digest, 'approved', Date.now())).rejects.toThrow(
+          /rejected/,
+        );
+      }
+      const again = await tool.execute(t.state, { v: '1' });
+      expect(again.status).toBe('error');
+      expect(ran.n).toBe(0);
+    });
+  }
+
+  it('controls: a second approval is refused, and a rejection after the call is closed', async () => {
+    const ran = { n: 0 };
+    const tool = deploy(ran, 1);
+    const t = memoryThread();
+    const digest = (await tool.execute(t.state, { v: '1' })).error_data?.['digest'] as string;
+    await decideApproval(t.state, user('alice'), digest, 'approved', Date.now());
+    await expect(decideApproval(t.state, user('alice'), digest, 'approved', Date.now())).rejects.toThrow(
+      /already decided/,
+    );
+    expect((await tool.execute(t.state, { v: '1' })).status).toBe('success');
+    expect(ran.n).toBe(1);
+    await expect(decideApproval(t.state, user('alice'), digest, 'rejected', Date.now())).rejects.toThrow(
+      /used/,
+    );
+  });
+});

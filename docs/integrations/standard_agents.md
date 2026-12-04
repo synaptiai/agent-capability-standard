@@ -629,7 +629,10 @@ flowchart TB
   same values opens the next round, and a decision sent for a closed round (one
   made on a list loaded before another approver rejected, or a client's retry
   after the approval was used) is refused with 409. The same decision sent
-  again for its own round is answered as the first was.
+  again for its own round is answered as the first was. An approver decides
+  once, except that one who approved may reject until the call uses the
+  approval: the rejection replaces the approval, closes the round, and the
+  call is refused (the maintainer's decision of 4 December 2026).
 - **The settings are part of the tool.** The role, the number of approvers
   and the expiry are fixed in the tool's definition. They are not read from
   `state.env()`, which code in the thread can set. `groundedTool` refuses,

@@ -2057,8 +2057,11 @@ appended to `.claude/audit/records.jsonl`, that holds a credential-shaped
 value, with `F504 CONSTRAINT_VIOLATED:` (STANDARD v1.2 §6.7). `secret_in`
 reads a text line by line and again with its line breaks read as blanks, as
 the SDK's and the TypeScript rules read whitespace (a value on the line after
-its name; for a `Cookie` header's value it reads further than they do, which
-read on only across a line break followed by a space); `secret_lines` reads each line on its own, for a hook that joins
+its name), but for a `Cookie` header's value, which it reads, as they do, on
+the lines that continue it, a line break or its JSON escape followed by a
+space or a tab, and on no other line (`secret_cookie_lines`; the
+maintainer's decision of 4 December 2026); a credential name's value
+follows `=`, `:`, `=>` or `:=`; `secret_lines` reads each line on its own, for a hook that joins
 texts read apart (each string of a persist tool's input or of an audit
 record, given once as it is and once with its own line breaks read as
 blanks); `secret_values` lists what the rules whose match may hold whitespace

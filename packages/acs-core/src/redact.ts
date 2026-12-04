@@ -45,7 +45,7 @@
  * entry's password, an assignment to a credential name (`password`,
  * `passphrase`, `token`, `secret_key`, `api_key`, `account_key`,
  * `hmac_key`, `credential`, ..., alone or ending a longer name, with `=` or
- * `:`, or `=` as its JSON escape `\u003d`) of four
+ * `:`, `=` as its JSON escape `\u003d`, `=>` or `:=`) of four
  * characters or more, a command's user option (`curl -u user:<secret>`,
  * `--user`, `-U`, `--proxy-user`, its value after blanks, `=` or `=` as its
  * JSON escape `\u003d`) and an option named for a credential
@@ -354,12 +354,14 @@ const LINE_CHAR = `(?:${char(`\\n\\r"'\\\\`)}|\\\\+(?![\\\\"']|u00(?:22|27)))`;
 /**
  * Line breaks that continue a header's value on the next line, which starts
  * with a space or a tab (obs-fold, RFC 9112 §5.2): redaction reads the next
- * line with the value. The refusal rule reads a continuation that starts with
- * a space ({@link COOKIE_FOLD}), as hooks/secret_scan.sh reads a text with its
- * line breaks read as blanks (a tab ends the value there).
+ * line with the value. The refusal rule reads the same continuation
+ * ({@link COOKIE_FOLD}), and only it, in a text whose escaped line breaks and
+ * tabs are kept as such ({@link decodedLines}): a line that starts otherwise
+ * ends the header, as hooks/secret_scan.sh reads it (the maintainer's decision
+ * of 4 December 2026, security round 11 #12).
  */
 const FOLD = '[\\r\\n]+(?=[ \\t])';
-const COOKIE_FOLD = '[\\r\\n]+(?= )';
+const COOKIE_FOLD = '(?:\\r\\n|\\r|\\n)[ \\t]+';
 
 /**
  * A header or credential given as a `[name, value]` tuple in JSON or code
@@ -427,7 +429,11 @@ const CREDENTIAL_OPTION_SEPARATOR = `(?:${GAP}+|(?:${QUOTE})?${GAP}*,${GAP}*)`;
 const CREDENTIAL_OPTION = `${CREDENTIAL_OPTION_NAME}(?:${GAP}+(?:${QUOTE})?|(?:${QUOTE})?${GAP}*,${GAP}*${QUOTE})(?!-)`;
 
 /** An assignment to a credential name, up to its value. */
-const ASSIGN = `(?:${NAMES})(?:${QUOTE})?${GAP}*${SEP}${GAP}*`;
+// The separator after a credential name: `:` or `=`, `=` as its JSON escape,
+// and `=>` (PHP, Ruby, Perl) and `:=` (Go, Pascal), `>` as its JSON escape
+// too (the maintainer's decision of 4 December 2026, security round 11 #13).
+const ASSIGN_SEP = `(?::(?:${EQUALS})?|${EQUALS}(?:>|\\\\+u003[eE])?)`;
+const ASSIGN = `(?:${NAMES})(?:${QUOTE})?${GAP}*${ASSIGN_SEP}${GAP}*`;
 
 /**
  * curl's cookie option (`-b`, `--cookie`), up to the quote its value opens
@@ -1110,7 +1116,8 @@ const TUPLE_SCHEME_VALUE_TEXT = new RegExp(
 const NETRC_VALUE = new RegExp(`${NETRC}(?<value>${char(`${NOT_WS}"'`)}{8,})`, 'g');
 // A Cookie or Set-Cookie header's value, to the end of its line or its
 // closing quote (a control character, a quote or a backslash ends it), and
-// the lines that continue it with a space (COOKIE_FOLD) ...
+// the lines that continue it with a space or a tab (COOKIE_FOLD), read in
+// the text decodedLines gives ...
 const COOKIE_VALUE = new RegExp(
   `(?:set-)?cookie(?:${QUOTE})?${GAP}*[:=]${GAP}*(?:${QUOTE})?` +
     `(?<value>${char(`${NOT_WS}"'\\\\`)}(?:${char('\\x00-\\x1f\\x7f"\'\\\\')}|${COOKIE_FOLD})*)`,
@@ -1158,6 +1165,19 @@ const UNESCAPED: { readonly [code: string]: string } = {
  * (hooks/secret_scan.sh decodes the same ones): `\/` as `/`, and an escaped
  * line break or tab (`\n`, `\r`, `\t`) as a blank, as a line break is read.
  */
+/**
+ * `text` decoded as {@link decoded} decodes it, but for an escaped line break
+ * or tab, kept as one (`\\n` as a line break, `\\t` as a tab): the Cookie rule
+ * reads where a header's line ends.
+ */
+function decodedLines(text: string): string {
+  if (!text.includes('\\')) return text;
+  const kept: { readonly [escape: string]: string } = { '\\n': '\n', '\\r': '\r', '\\t': '\t' };
+  return text.replace(ESCAPED, (m) =>
+    m === '\\/' ? '/' : m.length === 2 ? (kept[m] ?? ' ') : (UNESCAPED[m.slice(4).toLowerCase()] ?? m),
+  );
+}
+
 function decoded(text: string): string {
   if (!text.includes('\\')) return text;
   return text.replace(ESCAPED, (m) =>
@@ -1188,6 +1208,7 @@ function cookieCredential(value: string): boolean {
 /** Whether `text` holds a credential-shaped value, read with the JSON escapes of {@link ESCAPED} decoded. */
 function credentialText(raw: string): boolean {
   const text = decoded(raw);
+  const lines = decodedLines(raw);
   if (CREDENTIAL_SHAPES.some((p) => p.test(text))) return true;
   if (QUOTED_CREDENTIAL.test(text)) return true;
   for (const m of text.matchAll(URL_PASSWORD)) {
@@ -1209,8 +1230,12 @@ function credentialText(raw: string): boolean {
       if (lettersAndDigits(m.groups?.['value'] ?? '')) return true;
     }
   }
-  for (const pattern of [COOKIE_VALUE, COOKIE_OPTION_QUOTED, COOKIE_OPTION_VALUE]) {
-    for (const m of text.matchAll(pattern)) {
+  for (const [pattern, read] of [
+    [COOKIE_VALUE, lines],
+    [COOKIE_OPTION_QUOTED, text],
+    [COOKIE_OPTION_VALUE, text],
+  ] as const) {
+    for (const m of read.matchAll(pattern)) {
       if (cookieCredential(m.groups?.['value'] ?? '')) return true;
     }
   }

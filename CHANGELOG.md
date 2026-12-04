@@ -1304,6 +1304,17 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   a character past ASCII just under a length threshold is no longer
   refused by the plugin's scan or, past the Basic Multilingual Plane, by
   the TypeScript rules: all three count characters.
+- Redaction and the refusal rule (Changed, the maintainer's decisions of 4
+  December 2026, security round 11): a credential name's value after `=>`
+  or `:=` is refused and redacted as after `=` or `:` (`'password' =>
+  '<secret>'`, `password := "<secret>"`), in Python, TypeScript and the
+  plugin's scan. A Cookie header's value is read on the lines that continue
+  it, a line break (or its JSON escape) followed by a space or a tab, and
+  on no other line, in all three: the plugin's scan no longer refuses a
+  cookie or prose on a later line that starts otherwise, the Python and
+  TypeScript rules no longer read on past an escaped line break that no
+  blank follows, and all three refuse a cookie on a line that starts with
+  a tab.
 - Reference executor: the saved state of a run that deferred steps holds two
   more members (`ahead`, and `parked` for a nested run that ended deferred);
   a state with deferrals that an earlier version saved still restores, but
@@ -2402,6 +2413,12 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   drops is gone), and its `policy` and flags are frozen.
   `lintAgentBindings` and `lintPromptTools` report F506 and V102 for a
   copy of a grounded tool whose profiles raise them.
+- Binding, an approver who changes their mind (Changed, the maintainer's
+  decision of 4 December 2026, security round 11): an approver who
+  approved a request may reject it until a call uses the approval; the
+  rejection replaces their approval, closes the round, and the call is
+  refused (F502). The endpoint no longer answers such a rejection with 409.
+  A second approval by the same approver is still refused.
 
 **Interoperability data.**
 
@@ -3659,6 +3676,13 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   - The Python and TypeScript rules let a Cookie header continued on the
     next line pass where the plugin's scan refused it, and redaction kept
     the continued cookie.
+  - An assignment written `=>` or `:=` to a credential name was neither
+    refused nor redacted by any of the three rules.
+  - The plugin's scan read a Cookie value on a later line that no blank
+    starts, which the Python and TypeScript rules passed; those two read
+    on past an escaped line break that no blank follows.
+  - In the binding, an approver who had approved could not reject before
+    the call ran.
   - The records guard compared resolved paths in ASCII letters only, so a
     link to the marker or the checkpoint key spelled with a letter the file
     system folds (the Kelvin sign, a long s) was not refused.

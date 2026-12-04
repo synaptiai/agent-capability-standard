@@ -300,13 +300,12 @@ The reference implementations enforce this by code:
   characters, so a cookie file's name and another program's `-b` stay).
   The refusal rule and the shell scan refuse such a value's cookie
   (`name=value`, a Set-Cookie attribute aside) whose value is 8 or more
-  token characters mixing letters and digits, the Python and TypeScript
-  rules reading a value continued on a line that starts with a space. The
-  shell scan, which reads a text with its line breaks read as blanks,
-  reads on past a line break that no space follows too, so it also refuses
-  such a cookie on any later line before a quote (`Cookie: theme=dark`,
-  then `sid=<secret>` on the next line), which the other two pass. Prose
-  after `Cookie:` on its line passes. JSON text other encoders write is read in place by redaction: a
+  token characters mixing letters and digits, all three reading the value
+  on the lines that continue it, a line break (or its JSON escape) followed
+  by a space or a tab (or its JSON escape), and on no other line (the
+  maintainer's decision of 4 December 2026): `Cookie: theme=dark`, then
+  `sid=<secret>` on the next line, passes all three. Prose after `Cookie:`
+  passes. JSON text other encoders write is read in place by redaction: a
   quote as its JSON escape (`\u0022`, `\u0027`, as .NET writes JSON text
   inside a JSON string), `=` as `\u003d` (Gson), a URL's slashes as `\/`
   (PHP), a header, token or option right after the JSON escape of a
@@ -328,7 +327,10 @@ The reference implementations enforce this by code:
   `hvs.`, SendGrid's `SG.`, a Slack webhook's path), and so is a `.netrc`
   entry's password (`machine <host> login <user> password <secret>`); an
   account, signing, encryption, HMAC or master key and `credential` join
-  the credential names (`AccountKey=`, `AUDIT_HMAC_KEY=`). The plugin's
+  the credential names (`AccountKey=`, `AUDIT_HMAC_KEY=`). A credential
+  name's value follows `=`, `:`, `=>` or `:=` (`'password' => '<secret>'`
+  in PHP, `password := "<secret>"` in Go; the maintainer's decision of 4
+  December 2026), in all three implementations, refused and redacted. The plugin's
   scan also refuses the values the plugin holds itself, as §6.7 asks of a
   host: `AUDIT_HMAC_KEY`'s value wherever the scan runs (a persist tool's
   data, the persist and audit skills' checks, a logged tool's name), and,

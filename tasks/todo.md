@@ -232,12 +232,10 @@ group (decision 23 (b)). Every defect, fix and test is recorded in
 | 11 | 18 | 18 | 17 | 0 | 5 | 12 |
 | **All** | 230 | 209 | 182 | 9 | 126 | 47 |
 
-Of the 182, 180 are fixed, each with a test that fails on the code before
-the fix (round 9's #3, #10 and #11 after the maintainer's decisions of 3
-December 2026, round 10's #1 after the decision of 4 December 2026); round
-11's #2 (an approver withdrawing an approval) and #13 (`=>` and `:=` as
-assignments) await the maintainer's decision, as does the shell scan's
-reading of a Cookie value on a later line (round 11's #12).
+All 182 are fixed, each with a test that fails on the code before the
+fix (round 9's #3, #10 and #11 after the maintainer's decisions of 3
+December 2026; round 10's #1 and round 11's #2, #12 and #13 after the
+decisions of 4 December 2026).
 Rounds 1 to 5 and 9 to 11 had an independent verifier per finding; rounds 6 to 8 had
 one reviewer, who reproduced each finding.
 
