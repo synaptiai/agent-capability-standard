@@ -329,7 +329,9 @@ export interface GroundedToolOptions<C extends CapabilityId, Args extends ToolAr
    * every entry the binding writes is redacted with them, those of other
    * tools and of the audit hook included. The default patterns and the
    * secrets registered layer-wide (`configureLayer({ secrets })`) apply
-   * whether or not this is given.
+   * whether or not this is given. The function gets a view of the thread's
+   * state with no `invokeTool` or `queueTool`: it runs before the call is
+   * checked.
    */
   secrets?: readonly string[] | ((state: ThreadState) => Promise<readonly string[]>);
   /**
