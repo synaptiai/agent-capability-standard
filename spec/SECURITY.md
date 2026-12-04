@@ -300,9 +300,12 @@ The reference implementations enforce this by code:
   The refusal rule and the shell scan refuse such a value's cookie
   (`name=value`, a Set-Cookie attribute aside) whose value is 8 or more
   token characters mixing letters and digits, the Python and TypeScript
-  rules reading a value continued on a line that starts with a space, as
-  the shell scan reads a text with its line breaks read as blanks; prose
-  after `Cookie:` passes. JSON text other encoders write is read in place by redaction: a
+  rules reading a value continued on a line that starts with a space. The
+  shell scan, which reads a text with its line breaks read as blanks,
+  reads on past a line break that no space follows too, so it also refuses
+  such a cookie on any later line before a quote (`Cookie: theme=dark`,
+  then `sid=<secret>` on the next line), which the other two pass. Prose
+  after `Cookie:` on its line passes. JSON text other encoders write is read in place by redaction: a
   quote as its JSON escape (`\u0022`, `\u0027`, as .NET writes JSON text
   inside a JSON string), `=` as `\u003d` (Gson), a URL's slashes as `\/`
   (PHP), a header, token or option right after the JSON escape of a

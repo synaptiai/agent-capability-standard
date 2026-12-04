@@ -161,10 +161,11 @@ def test_the_output_in_the_file_is_redacted(tmp_path: Path) -> None:
     assert effect.calls == 0
     anchors = again["value"]["evidence_anchors"]
     # The whole credential is replaced: `credential` is a credential name
-    # (security round 5, batch 6), not the access key id alone.
+    # (security round 5, batch 6), not the access key id alone; its value is
+    # read to a blank or a quote, as the refusal rule reads it, so the
+    # parameters after it go with it (security round 11).
     assert [a["ref"] for a in anchors] == [
-        "https://bucket.s3.amazonaws.com/r.json?X-Amz-Credential=[REDACTED]"
-        "&X-Amz-Signature=[REDACTED]",
+        "https://bucket.s3.amazonaws.com/r.json?X-Amz-Credential=[REDACTED]",
         "https://bot:[REDACTED]@status.example.com/msg/1",
         "file:report.txt",
     ]
