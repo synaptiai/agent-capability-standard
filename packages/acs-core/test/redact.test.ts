@@ -295,6 +295,11 @@ describe('reading a long text (security round 1, batch 5)', () => {
     ['password=a', ',;a'],
     ['token=a', '&amp;'],
     ['token=a', '&quot'],
+    // A Cookie header's value continued on the next line (obs-fold), and
+    // line breaks that continue nothing (security round 11).
+    ['Cookie: a=b', '\r\n c=d'],
+    ['cookie=a', '\n\t'],
+    ['Cookie: a', '\n'],
   ];
   it.each(unclosed)('reads 1 MB of %j then %j with no closing quote in linear time', (prefix, tail) => {
     const text = (prefix + tail.repeat(Math.ceil(1_000_000 / tail.length))).slice(0, 1_000_000);

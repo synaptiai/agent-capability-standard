@@ -31,8 +31,10 @@
  * the credential on the next; a quoted value, or a header line
  * quoted whole, `-H "Authorization: ..."`, read to its closing quote),
  * `Cookie` and `Set-Cookie` header values whole (a header line to the end
- * of its line, a header line quoted whole or a quoted member to its closing
- * quote, an unquoted member to the end of its line or a quote, as the
+ * of its line and the lines that continue it, a line break followed by a
+ * space or a tab, RFC 9112's obs-fold; a header line quoted whole or a
+ * quoted member to its closing quote; an unquoted member to the end of its
+ * line or a quote, as the
  * refusal rule reads it: `cookie=theme=dark; sid=...`), curl's cookie option
  * given a cookie (`-b 'sid=...'`, `--cookie sid=...`: a name and `=`, or
  * its JSON escape `\u003d`, within its first 64 characters), `Bearer`
@@ -350,6 +352,16 @@ const COOKIE = `(?:set-)?cookie(?:${QUOTE})?${GAP}*${SEP}${GAP}*`;
 const LINE_CHAR = `(?:${char(`\\n\\r"'\\\\`)}|\\\\+(?![\\\\"']|u00(?:22|27)))`;
 
 /**
+ * Line breaks that continue a header's value on the next line, which starts
+ * with a space or a tab (obs-fold, RFC 9112 §5.2): redaction reads the next
+ * line with the value. The refusal rule reads a continuation that starts with
+ * a space ({@link COOKIE_FOLD}), as hooks/secret_scan.sh reads a text with its
+ * line breaks read as blanks (a tab ends the value there).
+ */
+const FOLD = '[\\r\\n]+(?=[ \\t])';
+const COOKIE_FOLD = '[\\r\\n]+(?= )';
+
+/**
  * A header or credential given as a `[name, value]` tuple in JSON or code
  * text, up to its value: `["Authorization", "Basic ...`, `('Cookie', '...`.
  * Each attempt starts at a bracket and reads to the next quote or
@@ -531,12 +543,13 @@ export const DEFAULT_PATTERNS: readonly RegExp[] = [
   ...quotedForms('(?<!\\\\)', `(?:set-)?cookie${GAP}*:${BLANKS}`),
   // ... a header line, from its first character that is not a blank to the
   // end of its line (a cookie string holds blanks: `a=1; sid=...`; a
-  // Set-Cookie line's attributes go with it) ...
-  new RegExp(`(?:set-)?cookie${GAP}*:${GAP}*(?<secret>${valueChar()}${LINE_CHAR}{3,})`, 'dgi'),
+  // Set-Cookie line's attributes go with it), and the lines that continue it
+  // (FOLD) ...
+  new RegExp(`(?:set-)?cookie${GAP}*:${GAP}*(?<secret>${valueChar()}(?:${LINE_CHAR}|${FOLD}){3,})`, 'dgi'),
   // ... or, after `=` or a quote that does not close on its line, to the end
   // of its line or a quote, as the refusal rule reads it (COOKIE_VALUE:
-  // `cookie=theme=dark; sid=...`).
-  new RegExp(`${COOKIE}(?:${QUOTE})?(?<secret>${valueChar()}${LINE_CHAR}{3,})`, 'dgi'),
+  // `cookie=theme=dark; sid=...`), and the lines that continue it.
+  new RegExp(`${COOKIE}(?:${QUOTE})?(?<secret>${valueChar()}(?:${LINE_CHAR}|${FOLD}){3,})`, 'dgi'),
   // curl's cookie option given a cookie string (`-b 'sid=...'`, `--cookie
   // sid=...`, not a cookie file's name: a name and `=` within its first 64
   // characters), quoted ...
@@ -1096,10 +1109,11 @@ const TUPLE_SCHEME_VALUE_TEXT = new RegExp(
 // A .netrc entry's password: 8 or more characters with letters and digits.
 const NETRC_VALUE = new RegExp(`${NETRC}(?<value>${char(`${NOT_WS}"'`)}{8,})`, 'g');
 // A Cookie or Set-Cookie header's value, to the end of its line or its
-// closing quote (a control character, a quote or a backslash ends it) ...
+// closing quote (a control character, a quote or a backslash ends it), and
+// the lines that continue it with a space (COOKIE_FOLD) ...
 const COOKIE_VALUE = new RegExp(
   `(?:set-)?cookie(?:${QUOTE})?${GAP}*[:=]${GAP}*(?:${QUOTE})?` +
-    `(?<value>${char(`${NOT_WS}"'\\\\`)}${char('\\x00-\\x1f\\x7f"\'\\\\')}*)`,
+    `(?<value>${char(`${NOT_WS}"'\\\\`)}(?:${char('\\x00-\\x1f\\x7f"\'\\\\')}|${COOKIE_FOLD})*)`,
   'gi',
 );
 // ... and the value of curl's cookie option holding a cookie (a name and `=`
@@ -1114,8 +1128,9 @@ const COOKIE_OPTION_VALUE = new RegExp(
   `${COOKIE_OPTION}(?<value>${char(`${NOT_WS}"'\\\\=`)}{0,64}=${char(`${NOT_WS}"'\\\\`)}*)`,
   'g',
 );
-// The cookies of such a value: its pieces between `;`, `,` and blanks.
-const COOKIE_PIECE = /[^;, ]+/g;
+// The cookies of such a value: its pieces between `;`, `,`, blanks and line
+// breaks.
+const COOKIE_PIECE = /[^;, \r\n]+/g;
 // The attributes a Set-Cookie line gives after its cookie, which are not
 // cookies.
 const COOKIE_ATTRIBUTE = /^(?:path|domain|expires|max-age|samesite|secure|httponly|partitioned|priority)$/i;

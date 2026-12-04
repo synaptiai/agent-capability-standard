@@ -372,6 +372,11 @@ _UNCLOSED_QUOTES = [
     ("password=a", ",;a"),
     ("token=a", "&amp;"),
     ("token=a", "&quot"),
+    # A Cookie header's value continued on the next line (obs-fold), and
+    # line breaks that continue nothing (security round 11).
+    ("Cookie: a=b", "\r\n c=d"),
+    ("cookie=a", "\n\t"),
+    ("Cookie: a", "\n"),
 ]
 
 

@@ -32,7 +32,9 @@ and ``packages/acs-core/src/redact.ts`` holds the same ones) recognise:
   "Authorization: ..."``) read to its closing quote, whitespace and all,
   after a scheme of the five;
 - ``Cookie`` and ``Set-Cookie`` header values, whole: a header line to the
-  end of its line (``Cookie: a=1; sid=...``), a header line quoted whole
+  end of its line (``Cookie: a=1; sid=...``) and the lines that continue it
+  (a line break followed by a space or a tab, RFC 9112's obs-fold), a
+  header line quoted whole
   (``-H 'Cookie: ...'``) or a quoted member (``{"Cookie": "..."}``) to its
   closing quote, an unquoted member or one whose quote does not close on
   its line to the end of its line or a quote, as the refusal rule reads it
@@ -390,6 +392,13 @@ _COOKIE = rf"(?:set-)?cookie(?:{_QUOTE})?{_GAP}*{_SEP}{_GAP}*"
 # sid=...`): not a line break, a quote or a backslash, or a run of
 # backslashes that no quote follows.
 _LINE_CHAR = r"(?:[^\n\r\"'\\]|\\+(?![\\\"']|u00(?:22|27)))"
+# Line breaks that continue a header's value on the next line, which starts
+# with a space or a tab (obs-fold, RFC 9112 §5.2): redaction reads the next
+# line with the value. The refusal rule reads a continuation that starts
+# with a space (_COOKIE_FOLD), as hooks/secret_scan.sh reads a text with its
+# line breaks read as blanks (a tab ends the value there).
+_FOLD = r"[\r\n]+(?=[ \t])"
+_COOKIE_FOLD = r"[\r\n]+(?= )"
 # A header or credential given as a `[name, value]` tuple in JSON or code
 # text, up to its value: `["Authorization", "Basic ...`, `('Cookie', '...`.
 # Each attempt starts at a bracket and reads to the next quote or
@@ -577,16 +586,19 @@ DEFAULT_PATTERNS: tuple[re.Pattern[str], ...] = (
     *_quoted_forms(r"(?<!\\)", rf"(?:set-)?cookie{_GAP}*:{_BLANKS}"),
     # ... a header line, from its first character that is not a blank to the
     # end of its line (a cookie string holds blanks: `a=1; sid=...`; a
-    # Set-Cookie line's attributes go with it) ...
+    # Set-Cookie line's attributes go with it), and the lines that continue
+    # it (_FOLD) ...
     re.compile(
-        rf"(?:set-)?cookie{_GAP}*:{_GAP}*(?P<secret>{_value_char()}{_LINE_CHAR}{{3,}})",
+        rf"(?:set-)?cookie{_GAP}*:{_GAP}*"
+        rf"(?P<secret>{_value_char()}(?:{_LINE_CHAR}|{_FOLD}){{3,}})",
         re.ASCII | re.IGNORECASE,
     ),
     # ... or, after `=` or a quote that does not close on its line, to the
     # end of its line or a quote, as the refusal rule reads it
-    # (_COOKIE_VALUE: `cookie=theme=dark; sid=...`).
+    # (_COOKIE_VALUE: `cookie=theme=dark; sid=...`), and the lines that
+    # continue it.
     re.compile(
-        rf"{_COOKIE}(?:{_QUOTE})?(?P<secret>{_value_char()}{_LINE_CHAR}{{3,}})",
+        rf"{_COOKIE}(?:{_QUOTE})?(?P<secret>{_value_char()}(?:{_LINE_CHAR}|{_FOLD}){{3,}})",
         re.ASCII | re.IGNORECASE,
     ),
     # curl's cookie option given a cookie string (`-b 'sid=...'`, `--cookie
@@ -820,10 +832,11 @@ _TUPLE_SCHEME_VALUE_TEXT = re.compile(
 # A .netrc entry's password: 8 or more characters with letters and digits.
 _NETRC_VALUE = re.compile(rf"{_NETRC}(?P<value>[^{_NOT_WS}\"']{{8,}})", re.ASCII)
 # A Cookie or Set-Cookie header's value, to the end of its line or its
-# closing quote (a control character, a quote or a backslash ends it) ...
+# closing quote (a control character, a quote or a backslash ends it), and
+# the lines that continue it with a space (_COOKIE_FOLD) ...
 _COOKIE_VALUE = re.compile(
     rf"(?:set-)?cookie(?:{_QUOTE})?{_GAP}*[:=]{_GAP}*(?:{_QUOTE})?"
-    r"(?P<value>[^ \t\n\r\f\v\"'\\][^\x00-\x1f\x7f\"'\\]*)",
+    rf"(?P<value>[^ \t\n\r\f\v\"'\\](?:[^\x00-\x1f\x7f\"'\\]|{_COOKIE_FOLD})*)",
     re.ASCII | re.IGNORECASE,
 )
 # ... and the value of curl's cookie option holding a cookie (a name and `=`
@@ -838,8 +851,9 @@ _COOKIE_OPTION_VALUE = re.compile(
     rf"{_COOKIE_OPTION}(?P<value>[^{_NOT_WS}\"'\\=]{{0,64}}=[^{_NOT_WS}\"'\\]*)",
     re.ASCII,
 )
-# The cookies of such a value: its pieces between `;`, `,` and blanks.
-_COOKIE_PIECE = re.compile(r"[^;, ]+", re.ASCII)
+# The cookies of such a value: its pieces between `;`, `,`, blanks and line
+# breaks.
+_COOKIE_PIECE = re.compile(r"[^;, \r\n]+", re.ASCII)
 # The attributes a Set-Cookie line gives after its cookie, which are not
 # cookies.
 _COOKIE_ATTRIBUTE = re.compile(

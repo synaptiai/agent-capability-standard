@@ -289,7 +289,9 @@ The reference implementations enforce this by code:
 - Session cookies, other encoders' escapes, service tokens and the layer's
   own keys (security round 5). A `Cookie` or `Set-Cookie` header's value
   in text is redacted whole: a header line to the end of its line (`Cookie:
-  a=1; sid=...`; a Set-Cookie line's attributes go with it), a header line
+  a=1; sid=...`; a Set-Cookie line's attributes go with it) and the lines
+  that continue it (a line break followed by a space or a tab, RFC 9112's
+  obs-fold), a header line
   quoted whole (`-H 'Cookie: ...'`, a command's list of arguments) or a
   quoted member (`{"Cookie": "..."}`, a headers dictionary's repr) to its
   closing quote; so is curl's cookie option's value when it holds a cookie
@@ -297,8 +299,10 @@ The reference implementations enforce this by code:
   characters, so a cookie file's name and another program's `-b` stay).
   The refusal rule and the shell scan refuse such a value's cookie
   (`name=value`, a Set-Cookie attribute aside) whose value is 8 or more
-  token characters mixing letters and digits; prose after `Cookie:`
-  passes. JSON text other encoders write is read in place by redaction: a
+  token characters mixing letters and digits, the Python and TypeScript
+  rules reading a value continued on a line that starts with a space, as
+  the shell scan reads a text with its line breaks read as blanks; prose
+  after `Cookie:` passes. JSON text other encoders write is read in place by redaction: a
   quote as its JSON escape (`\u0022`, `\u0027`, as .NET writes JSON text
   inside a JSON string), `=` as `\u003d` (Gson), a URL's slashes as `\/`
   (PHP), a header, token or option right after the JSON escape of a
