@@ -505,7 +505,7 @@ A hook's reason and a permission result's message are text, and they are the onl
 | Rate limit | `deny` | `F504 CONSTRAINT_VIOLATED:` | Yes |
 | A failure of the layer itself, a gated call with no `tool_use_id`, an MCP tool reached without a decision | `deny` or the tool's error | `R407 SAFETY_CHECK_FAILED:` | Partial: a failed rate check and an MCP tool with `require_layer` still refuse |
 
-`strict_mode=False` is outside class SL. The configuration refuses it with `ValueError` unless `acknowledge_unenforced_checks=True` is passed too, and the adapter logs a warning when it starts in that mode. Set on a built adapter's `config` without the acknowledgement, it is not in force: every check stays enforced.
+`strict_mode=False` is outside class SL. The configuration refuses it with `ValueError` unless `acknowledge_unenforced_checks=True` is passed too, and the adapter logs a warning when it starts in that mode. Set on a built adapter's `config` without the acknowledgement, it is not in force: every check stays enforced. It is not in force either on an adapter whose profiles raise `requires_checkpoint`, which the adapter refuses beside `strict_mode=False` when it is built.
 
 ## Approval
 
@@ -1002,7 +1002,9 @@ allowlist, say) puts such a call to a person instead. The core computes the
 raised flags (`AppliedProfiles`, `adapter.profiles`), as it does for the
 executor. A profile with an error raises `ProfileError` when the adapter is
 built, and profiles need `approval="ask"` (with approvals off, the approvals
-they require would be skipped). With `strict_mode=False`, which only logs a
+they require would be skipped); `approval="off"` set later on a built
+adapter's `config` beside profiles is not in force, and the adapter refuses
+profiles set on a configuration with approvals off when it is built. With `strict_mode=False`, which only logs a
 missing checkpoint, a profile whose `checkpoint_policy` raises
 `requires_checkpoint` (any value but `never`) raises `ProfileError` as well.
 The applied profiles are part of every record's `config_sha256`. The
@@ -1242,8 +1244,11 @@ file. A subagent's calls share the adapter's scope, so one checkpoint
 authorises one change by either (§5.15.4).
 
 **Destination policies.** `GroundedAgentConfig(allowed_destinations=[...])`
-and the profiles' `allowed_destinations` are destination policies (§4.4.2):
-a `send` call whose destination, read at its binding's `destination`
+and the profiles' `allowed_destinations` are destination policies (§4.4.2).
+The adapter reads the configuration's `allowed_destinations` and `grounding`
+when it is built, and every record's `config_sha256` names those: one set or
+cleared later on its `config` is not in force; to change one, build an
+adapter with it. A `send` call whose destination, read at its binding's `destination`
 pointer, one does not allow, or whose binding names none, is refused with
 F504 before approval (the pointer read as RFC 6901 writes it: `/to/01`
 and `/to/١` locate nothing). So is a call of an unbound tool, which the adapter

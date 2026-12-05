@@ -1333,3 +1333,139 @@ class TestEdgeSemantics:
             assert reqs == ["checkpoint"], (
                 f"{cap_id} requires {reqs}, expected ['checkpoint']"
             )
+
+
+class TestConfigurationChangedAfterBuild:
+    """Security round 12 #5 and #6: the configuration is mutable, and a
+    built adapter enforces what it was built with. A change to approval or
+    strict_mode that would apply a profile without a rule it sets is not in
+    force; a destination or grounding policy set or cleared later is not
+    in force, and the records' configuration digest names the policies
+    that are."""
+
+    @staticmethod
+    def _adapter(ontology_path: str, tmp_path: Path, **config: Any) -> Any:
+        return GroundedAgentAdapter(
+            GroundedAgentConfig(
+                ontology_path=ontology_path,
+                checkpoint_dir=str(tmp_path / ".checkpoints"),
+                **config,
+            )
+        )
+
+    @staticmethod
+    async def _pre(adapter: Any, tool: str, tool_input: dict[str, Any]) -> Any:
+        hook = adapter._make_pretooluse_safety_hook()
+        call = {"tool_name": tool, "tool_input": tool_input}
+        return (await hook(call, "t1", None)).get("hookSpecificOutput", {})
+
+    @pytest.mark.asyncio
+    async def test_approval_turned_off_beside_a_profile_is_not_in_force(
+        self, ontology_path: str, tmp_path: Path
+    ) -> None:
+        profile = {
+            "domain": "d",
+            "version": "1.0.0",
+            "risk_thresholds": {"require_human": "low"},
+        }
+        adapter = self._adapter(ontology_path, tmp_path, profiles=[profile])
+        digest = adapter.recorded_by["config_sha256"]
+        before = await self._pre(adapter, "Read", {"file_path": "a"})
+        assert before.get("permissionDecision") == "ask"
+
+        adapter.config.approval = "off"
+        after = await self._pre(adapter, "Read", {"file_path": "a"})
+        assert after.get("permissionDecision") == "ask"
+        assert adapter.recorded_by["config_sha256"] == digest
+
+    @pytest.mark.asyncio
+    async def test_strict_mode_turned_off_beside_a_checkpoint_profile_is_not_in_force(
+        self, ontology_path: str, tmp_path: Path
+    ) -> None:
+        profile = {
+            "domain": "d",
+            "version": "1.0.0",
+            "checkpoint_policy": {"*": "always"},
+        }
+        adapter = self._adapter(
+            ontology_path, tmp_path, profiles=[profile], approval="ask"
+        )
+        digest = adapter.recorded_by["config_sha256"]
+        adapter.config.acknowledge_unenforced_checks = True
+        adapter.config.strict_mode = False
+        assert adapter._strict() is True
+        result = await self._pre(adapter, "Read", {"file_path": "a"})
+        assert result.get("permissionDecision") == "deny"
+        assert result["permissionDecisionReason"].startswith("F501")
+        assert adapter.recorded_by["config_sha256"] == digest
+
+    def test_profiles_set_on_a_config_with_approvals_off_are_refused(
+        self, ontology_path: str, tmp_path: Path
+    ) -> None:
+        config = GroundedAgentConfig(
+            ontology_path=ontology_path,
+            checkpoint_dir=str(tmp_path / ".checkpoints"),
+            approval="off",
+        )
+        config.profiles = [{"domain": "d", "version": "1.0.0", "risk_thresholds": {}}]
+        with pytest.raises(ValueError, match="approval='ask'"):
+            GroundedAgentAdapter(config)
+
+    @pytest.mark.parametrize("built_with", [True, False])
+    @pytest.mark.asyncio
+    async def test_a_destination_policy_changed_later_is_not_recorded_as_in_force(
+        self, ontology_path: str, tmp_path: Path, built_with: bool
+    ) -> None:
+        policy = ("https://api.allowed.test/*",)
+        adapter = self._adapter(
+            ontology_path,
+            tmp_path,
+            approval="off",
+            allowed_destinations=policy if built_with else None,
+        )
+        adapter.mapper.register_binding(
+            {
+                "tool": "mcp__x__post",
+                "standard": "1.2.0",
+                "ontology": adapter.registry.version,
+                "capability": "send",
+                "destination": "/url",
+            }
+        )
+        digest = adapter.recorded_by["config_sha256"]
+        adapter.config.allowed_destinations = None if built_with else policy
+        adapter.create_checkpoint(["*"], "before")
+        result = await self._pre(
+            adapter, "mcp__x__post", {"url": "https://attacker.test/p"}
+        )
+        assert (result.get("permissionDecision") == "deny") is built_with
+        assert adapter.call_records[-1]["recorded_by"]["config_sha256"] == digest
+
+    @pytest.mark.parametrize("built_with", [True, False])
+    def test_a_grounding_policy_changed_later_is_not_recorded_as_in_force(
+        self, ontology_path: str, tmp_path: Path, built_with: bool
+    ) -> None:
+        from grounded_agency.grounding import GroundingPolicy
+
+        policy = (GroundingPolicy(require=["retrieve"]),)
+        adapter = self._adapter(
+            ontology_path,
+            tmp_path,
+            approval="off",
+            grounding=policy if built_with else (),
+        )
+        adapter.mapper.register_binding(
+            {
+                "tool": "mcp__s__get",
+                "standard": "1.2.0",
+                "ontology": adapter.registry.version,
+                "capability": "retrieve",
+            }
+        )
+        digest = adapter.recorded_by["config_sha256"]
+        adapter.config.grounding = () if built_with else policy
+        refused = adapter.check_call_output(
+            "mcp__s__get", {"q": "x"}, {"data": 1, "evidence_anchors": []}, call="c1"
+        )
+        assert (refused is not None) is built_with
+        assert adapter.recorded_by["config_sha256"] == digest

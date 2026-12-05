@@ -68,7 +68,7 @@ from .errors import ErrorCode, ValidationError, text_form
 from .grounding import GroundingPolicy, as_policies, check_output
 from .hooks.evidence_collector import create_evidence_collector
 from .hooks.skill_tracker import create_checkpoint_recorder
-from .profiles import AppliedProfiles
+from .profiles import AppliedProfiles, ProfileError
 from .state.checkpoint_tracker import MAX_AGE_MINUTES, CheckpointTracker
 from .state.evidence_store import (
     EvidenceAnchor,
@@ -626,12 +626,7 @@ class GroundedAgentConfig:
             setattr(self, name, tuple(value))
         if self.approval not in ("ask", "off"):
             raise ValueError(f"approval must be 'ask' or 'off', got {self.approval!r}")
-        if self.profiles and self.approval == "off":
-            raise ValueError(
-                "domain profiles need approval='ask': with approvals off, the "
-                "approvals a profile requires would be skipped (STANDARD 1.2.0 "
-                "section 5.21)"
-            )
+        _check_profiles_asked(self)
         minutes = self.expiry_minutes
         if (
             isinstance(minutes, bool)
@@ -673,6 +668,16 @@ class GroundedAgentConfig:
                 except ValueError as e:
                     raise ValueError(f"allowed_destinations: {e}") from None
             self.allowed_destinations = tuple(self.allowed_destinations)
+
+
+def _check_profiles_asked(config: GroundedAgentConfig) -> None:
+    """Refuse domain profiles beside ``approval="off"``."""
+    if config.profiles and config.approval == "off":
+        raise ValueError(
+            "domain profiles need approval='ask': with approvals off, the "
+            "approvals a profile requires would be skipped (STANDARD 1.2.0 "
+            "section 5.21)"
+        )
 
 
 def _check_unenforced_acknowledged(config: GroundedAgentConfig) -> None:
@@ -958,8 +963,9 @@ class GroundedAgentAdapter:
     def __post_init__(self) -> None:
         """Initialize components after dataclass creation."""
         # The configuration is mutable: check the acknowledgement again for
-        # one changed since it was made.
+        # one changed since it was made, and profiles beside approvals off.
         _check_unenforced_acknowledged(self.config)
+        _check_profiles_asked(self.config)
         if not self.config.strict_mode:
             logger.warning(
                 "strict_mode=False (acknowledged): calls run without the "
@@ -999,10 +1005,18 @@ class GroundedAgentAdapter:
         self.profiles = AppliedProfiles(self.config.profiles, validator=core)
         # The destination policies in force for send calls (section 4.4.2):
         # the configuration's, then each applied profile's (5.21.3).
+        # The configuration is mutable: the policies set on it are read
+        # here, once, and a change made later is not in force (security
+        # round 12 #6); the records' digest names these copies.
+        self._allowed_destinations: list[str] | None = (
+            list(self.config.allowed_destinations)
+            if self.config.allowed_destinations is not None
+            else None
+        )
         self._destinations: list[list[str]] = [
             *(
-                [list(self.config.allowed_destinations)]
-                if self.config.allowed_destinations is not None
+                [self._allowed_destinations]
+                if self._allowed_destinations is not None
                 else []
             ),
             *(list(p) for p in self.profiles.destinations),
@@ -1011,6 +1025,14 @@ class GroundedAgentAdapter:
             self.profiles.refuse_unapplied(
                 ("checkpoints",), "this adapter with strict_mode=False"
             )
+        # Whether a profile raises a checkpoint requirement: then
+        # strict_mode=False set later is not in force (_strict; security
+        # round 12 #5).
+        try:
+            self.profiles.refuse_unapplied(("checkpoints",), "")
+            self._profiles_need_strict = False
+        except ProfileError:
+            self._profiles_need_strict = True
         self.mapper = ToolCapabilityMapper(self.registry, profiles=self.profiles)
         # The grounding policies the layer applies to call outputs (section
         # 5.20): the configuration's, then one per applied profile with
@@ -1019,8 +1041,11 @@ class GroundedAgentAdapter:
         from_profiles = (
             GroundingPolicy.from_profile(g) for g in self.profiles.grounding
         )
+        self._config_grounding: tuple[GroundingPolicy, ...] = tuple(
+            self.config.grounding
+        )
         self._grounding: tuple[GroundingPolicy, ...] = (
-            *self.config.grounding,
+            *self._config_grounding,
             *(p for p in from_profiles if p is not None),
         )
         now: Callable[[], datetime] = self.clock or (lambda: datetime.now(UTC))
@@ -1634,11 +1659,21 @@ class GroundedAgentAdapter:
         The configuration is mutable, so ``strict_mode`` is read when a
         call is decided. ``strict_mode=False`` without
         ``acknowledge_unenforced_checks=True``, set after the configuration
-        was made, keeps the checks enforced."""
+        was made, keeps the checks enforced, and so does one set beside an
+        applied profile that raises a checkpoint requirement, which the
+        adapter refuses with strict_mode=False when it is built (security
+        round 12 #5)."""
         return (
             bool(self.config.strict_mode)
             or self.config.acknowledge_unenforced_checks is not True
+            or self._profiles_need_strict
         )
+
+    def _approval(self) -> str:
+        """The approval setting in force: read when a call is decided, but
+        ``"ask"`` while profiles are applied, which the adapter refuses
+        beside ``approval="off"`` when it is built (security round 12 #5)."""
+        return "ask" if self.profiles else self.config.approval
 
     # ------------------------------------------------------------------
     # Records (STANDARD 1.2.0 section 5.18.8)
@@ -1656,7 +1691,7 @@ class GroundedAgentAdapter:
 
         settings: dict[str, Any] = {
             "strict_mode": self._strict(),
-            "approval": self.config.approval,
+            "approval": self._approval(),
             "expiry_minutes": self.config.expiry_minutes,
             "checkpoint_reservation_seconds": self.config.checkpoint_reservation_seconds,
             # The host policy behind F504 refusals (section 5.18.8).
@@ -1672,13 +1707,15 @@ class GroundedAgentAdapter:
         if self.profiles:
             # The applied profiles decide calls too (section 5.21).
             settings["profiles"] = self.profiles.documents
-        if self.config.grounding:
-            # The policies behind F505 refusals (section 5.20); no secret
-            # value is ever part of the configuration's digest.
-            settings["grounding"] = [p.to_dict() for p in self.config.grounding]
-        if self.config.allowed_destinations is not None:
-            # The host policy behind F504 refusals of sends (section 4.4.2).
-            settings["allowed_destinations"] = list(self.config.allowed_destinations)
+        if self._config_grounding:
+            # The policies behind F505 refusals (section 5.20), as the
+            # adapter was built with them; no secret value is ever part of
+            # the configuration's digest.
+            settings["grounding"] = [p.to_dict() for p in self._config_grounding]
+        if self._allowed_destinations is not None:
+            # The host policy behind F504 refusals of sends (section 4.4.2),
+            # as the adapter was built with it.
+            settings["allowed_destinations"] = list(self._allowed_destinations)
         if not self.config.check_outputs:
             # Results pass on unchecked (no R402, section 5.18.10); the
             # default, checked, leaves the digest as it was.
@@ -1939,7 +1976,7 @@ class GroundedAgentAdapter:
             if self._strict():
                 return refusal
             logger.warning("Permission warning (non-strict): %s", refusal)
-        if self.config.approval != "off" and mapping.requires_approval:
+        if self._approval() != "off" and mapping.requires_approval:
             return self._refuse(
                 ErrorCode.APPROVAL_REQUIRED,
                 mapping,
@@ -3219,7 +3256,7 @@ class GroundedAgentAdapter:
         strict = self._strict()
         limiter = self.rate_limiter
         # Anything but an explicit "off" asks.
-        asks = self.config.approval != "off"
+        asks = self._approval() != "off"
 
         def decide(decision: str, message: str) -> dict[str, Any]:
             # The reason is a diagnostic (§9.8) the host's permission flow
@@ -3818,7 +3855,7 @@ class GroundedAgentAdapter:
         mapper = self.mapper
         strict = self._strict()
         # Anything but an explicit "off" asks.
-        asks = self.config.approval != "off"
+        asks = self._approval() != "off"
 
         # Try to import SDK permission types
         try:
