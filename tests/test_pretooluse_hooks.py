@@ -14,6 +14,7 @@ import os
 import shutil
 import subprocess
 import time
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -22,6 +23,7 @@ from claude_agent_sdk import ClaudeAgentOptions, HookMatcher
 
 from grounded_agency import GroundedAgentAdapter
 from grounded_agency.adapter import SAFETY_HOOK_TIMEOUT_S
+from grounded_agency.state.rate_limiter import RateLimitConfig
 from tests.conftest import (
     GNU_GREP,
     assert_linear,
@@ -1212,7 +1214,18 @@ class TestShellHookPersistSecrets:
             if not v["secret_values"]
         ]
         assert len(vectors) > 40
-        hook = strict_adapter._make_pretooluse_safety_hook()
+        # Every vector is one call: under the default rate limit (low risk,
+        # 120 a minute with a burst of 1.5 times) a fast run refuses the
+        # 181st call within a minute (rate limit), whatever it holds.
+        adapter = GroundedAgentAdapter(
+            replace(
+                strict_adapter.config,
+                rate_limit=RateLimitConfig(
+                    high_rpm=100_000, medium_rpm=100_000, low_rpm=100_000
+                ),
+            )
+        )
+        hook = adapter._make_pretooluse_safety_hook()
         for v in vectors:
             tool_call = {
                 "tool_name": "TodoWrite",
