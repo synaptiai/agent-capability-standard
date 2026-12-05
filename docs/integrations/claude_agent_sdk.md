@@ -537,7 +537,7 @@ flowchart TB
 
 The adapter relies on a prompt only in the Claude Code permission modes that put it to a person: `default`, `acceptEdits` and `plan` (`grounded_agency.adapter.PROMPTING_PERMISSION_MODES`, not configurable). The mode is read from the hook input, else from the wrapped options' `permission_mode`. In `bypassPermissions` the documentation does not say that a hook's `"ask"` reaches the callback, in `auto` a classifier can answer the prompt, and `dontAsk` denies the call anyway, so in those modes, and in any mode the adapter does not know, a call that requires approval is refused with F502: it could otherwise run on a decision no person made. To run such a session, set `approval="off"`, which is outside class SL.
 
-`wrap_options()` refuses options that name a permission prompt tool (`ValueError`), in `permission_prompt_tool_name` or as `--permission-prompt-tool` in `extra_args` (in any spelling: the SDK passes `extra_args` after its own flags, and the CLI reads the last one); and while options it wrapped, or a copy made of them (`dataclasses.replace`, `copy.copy`, `copy.deepcopy`, the SDK's own copy for the callback), are changed to name one, the PreToolUse hook refuses every call with R407: the SDK installs no `can_use_tool` beside one, and the adapter would then see neither the prompt tool's answer nor the call before it runs, so it could not check again arguments the answer changes (`updatedInput`), a binding registered again while it decided, or the checkpoint and the time of the decision at the allow. Decide approvals with a `can_use_tool` callback. Without one, a call that requires approval is refused: no one can decide it.
+`wrap_options()` refuses options that name a permission prompt tool (`ValueError`), in `permission_prompt_tool_name` or as `--permission-prompt-tool` in `extra_args` (in any spelling: the SDK passes `extra_args` after its own flags, and the CLI reads the last one); and while options it wrapped, or a copy made of them (`dataclasses.replace`, `copy.copy`, `copy.deepcopy`, the SDK's own copy for the callback), are changed to name one, or to hold a `can_use_tool` other than the adapter's own callback, the PreToolUse hook refuses every call with R407: the SDK installs no `can_use_tool` beside one, and the adapter would then see neither the prompt tool's answer nor the call before it runs, so it could not check again arguments the answer changes (`updatedInput`), a binding registered again while it decided, or the checkpoint and the time of the decision at the allow. Decide approvals with a `can_use_tool` callback. Without one, a call that requires approval is refused: no one can decide it.
 
 A call Claude Code's own rules allow without the callback can still run with another hook's `updatedInput` (a host gap), and a binding can be registered again before a call reports back: the call's record then names the digest of what ran (`digest`, under the binding that ran) and what changed (`ran_otherwise`: `arguments`, `binding` or both), and the adapter logs a warning.
 
@@ -988,9 +988,11 @@ adapter reads `expiry_minutes`, `checkpoint_reservation_seconds`,
 `rate_limit`, `allowed_destinations`, `grounding` and `profiles` when it is
 built, and every record's `config_sha256` names those values: one set later
 on `adapter.config` is not in force; to change one, build an adapter with
-it. `strict_mode`, `approval` and `check_outputs` are read at each call; the
-`strict_mode` section above and the domain profiles below give the cases
-where a change to the first two is not in force.
+it. `strict_mode`, `approval` and `check_outputs` are read when each call is
+decided, by the PreToolUse hook and the permission callback of options
+already wrapped as by the records, so a change applies from the next call;
+the `strict_mode` section above and the domain profiles below give the
+cases where a change to the first two is not in force.
 
 **Domain profiles.** `GroundedAgentConfig(profiles=[...])` applies domain
 profiles to every tool call the adapter covers (STANDARD 1.2.0 §5.21): they

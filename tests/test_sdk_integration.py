@@ -1500,3 +1500,54 @@ class TestConfigurationChangedAfterBuild:
         )
         assert held is not None and held.expires_at is not None
         assert held.expires_at - held.created_at == timedelta(minutes=built)
+
+    @staticmethod
+    def _wrapped_pre(adapter: Any) -> Any:
+        return (
+            adapter.wrap_options(ClaudeAgentOptions()).hooks["PreToolUse"][-1].hooks[0]
+        )
+
+    @pytest.mark.parametrize(("built", "changed"), [("ask", "off"), ("off", "ask")])
+    @pytest.mark.asyncio
+    async def test_approval_changed_after_the_wrap_decides_the_wrapped_calls(
+        self, ontology_path: str, tmp_path: Path, built: str, changed: str
+    ) -> None:
+        """Review of #255: the wrapped options' hook read the approval
+        setting when it was built, while the records named the setting at
+        the call. It is read when a call is decided, by the hook, the
+        permission callback and the records alike."""
+        adapter = self._adapter(ontology_path, tmp_path, approval=built)
+        adapter.mapper.register_mcp_tool("mcp__ops__run_job", "execute")
+        pre = self._wrapped_pre(adapter)
+        adapter.config.approval = changed
+        twin = self._adapter(ontology_path, tmp_path / "twin", approval=changed)
+        twin.mapper.register_mcp_tool("mcp__ops__run_job", "execute")
+        call = {"tool_name": "mcp__ops__run_job", "tool_input": {"job": "report"}}
+        out = (await pre(call, "t1", None)).get("hookSpecificOutput", {})
+        assert (out.get("permissionDecision") == "ask") is (changed == "ask")
+        record = adapter.call_records[-1]
+        assert (
+            record["recorded_by"]["config_sha256"] == twin.recorded_by["config_sha256"]
+        )
+
+    @pytest.mark.asyncio
+    async def test_strict_mode_turned_on_after_the_wrap_refuses_the_wrapped_calls(
+        self, ontology_path: str, tmp_path: Path
+    ) -> None:
+        adapter = self._adapter(
+            ontology_path,
+            tmp_path,
+            approval="off",
+            strict_mode=False,
+            acknowledge_unenforced_checks=True,
+        )
+        wrapped = adapter.wrap_options(ClaudeAgentOptions())
+        pre = wrapped.hooks["PreToolUse"][-1].hooks[0]
+        adapter.config.strict_mode = True
+        out = (await pre({"tool_name": "Write", "tool_input": {}}, "t1", None))[
+            "hookSpecificOutput"
+        ]
+        assert out["permissionDecision"] == "deny"
+        assert out["permissionDecisionReason"].startswith("F501")
+        refused = await wrapped.can_use_tool("Write", {}, None)
+        assert refused.message.startswith("F501")

@@ -156,15 +156,13 @@ def _prompt_tool_routes(options: Any, *, routed: bool = False) -> list[str]:
     ``--permission-prompt-tool`` it is given, and the SDK passes
     ``extra_args`` after its own ``--permission-prompt-tool stdio``, so
     either replaces the permission callback (STANDARD 1.2.0 section
-    5.18.7). Empty where the options name none. With ``routed``, the field
-    set to ``"stdio"`` beside a ``can_use_tool`` callback is the SDK's own
-    route to that callback (the copy ``query()`` and ``connect()`` make),
-    not a prompt tool."""
+    5.18.7). Empty where the options name none. With ``routed``, the
+    caller has seen that ``can_use_tool`` is its own callback: the field set
+    to ``"stdio"`` beside it is the SDK's own route to that callback (the
+    copy ``query()`` and ``connect()`` make), not a prompt tool."""
     routes: list[str] = []
     named = getattr(options, "permission_prompt_tool_name", None)
-    if named and not (
-        routed and named == "stdio" and getattr(options, "can_use_tool", None)
-    ):
+    if named and not (routed and named == "stdio"):
         routes.append("permission_prompt_tool_name")
     extra = getattr(options, "extra_args", None) or {}
     if isinstance(extra, Mapping):
@@ -2943,19 +2941,25 @@ class GroundedAgentAdapter:
             )
 
     def _wrapped_prompt_tools(self) -> list[str]:
-        """The permission prompt tools options this adapter wrapped, and
-        copies made of them (:func:`_tracked_class`), name now
-        (:func:`_prompt_tool_routes`): ``wrap_options`` refuses options
-        that name one, so any here was set on them, or on a copy, after the
+        """The routes past this adapter's permission callback that options
+        it wrapped, and copies made of them (:func:`_tracked_class`), hold
+        now: a permission prompt tool they name
+        (:func:`_prompt_tool_routes`), or a ``can_use_tool`` that is not
+        this adapter's callback (a host's replaced it). ``wrap_options``
+        refuses options that name a prompt tool and installs its own
+        callback, so any here was set on them, or on a copy, after the
         wrap."""
         with self._state_lock:
             options = [ref() for ref, _ in self._wrapped_options]
-        return [
-            route
-            for held in options
-            if held is not None
-            for route in _prompt_tool_routes(held, routed=True)
-        ]
+        routes: list[str] = []
+        for held in options:
+            if held is None:
+                continue
+            own = self._is_safety_hook(getattr(held, "can_use_tool", None))
+            if not own:
+                routes.append("can_use_tool (not this layer's callback)")
+            routes.extend(_prompt_tool_routes(held, routed=own))
+        return routes
 
     def _boundary_holds(self) -> bool:
         """Whether every options this adapter wrapped hold the boundary
@@ -3271,10 +3275,7 @@ class GroundedAgentAdapter:
         """
         tracker = self.checkpoint_tracker
         mapper = self.mapper
-        strict = self._strict()
         limiter = self.rate_limiter
-        # Anything but an explicit "off" asks.
-        asks = self._approval() != "off"
 
         def decide(decision: str, message: str) -> dict[str, Any]:
             # The reason is a diagnostic (§9.8) the host's permission flow
@@ -3304,6 +3305,12 @@ class GroundedAgentAdapter:
             context: HookContext | None,
         ) -> dict[str, Any]:
             """Every check of section 5.18, in order."""
+            # The mode and the approval setting in force when the call is
+            # decided: the configuration is mutable, and the records name
+            # these (recorded_by reads them the same way).
+            strict = self._strict()
+            # Anything but an explicit "off" asks.
+            asks = self._approval() != "off"
             tool_name = ""
             # Until the call is classified, assume the strictest case.
             mapping = UNCLASSIFIED_TOOL
@@ -3335,8 +3342,8 @@ class GroundedAgentAdapter:
                             mapping,
                             tool_name,
                             call,
-                            f"options this layer wrapped name a permission "
-                            f"prompt tool since ({', '.join(prompt_tools)}); "
+                            f"options this layer wrapped route permissions "
+                            f"past its callback since ({', '.join(prompt_tools)}); "
                             f"it would decide {tool_name} where this layer "
                             f"cannot check the call (STANDARD 1.2.0 sections "
                             f"5.18.6, 5.18.7). Decide permissions with a "
@@ -3871,9 +3878,6 @@ class GroundedAgentAdapter:
         """
         tracker = self.checkpoint_tracker
         mapper = self.mapper
-        strict = self._strict()
-        # Anything but an explicit "off" asks.
-        asks = self._approval() != "off"
 
         # Try to import SDK permission types
         try:
@@ -3927,7 +3931,7 @@ class GroundedAgentAdapter:
                     f"boundary passed, while the call waited; take a new "
                     f"checkpoint",
                 )
-                if strict:
+                if self._strict():
                     return None, refusal
                 logger.warning("Permission warning (non-strict): %s", refusal)
             return checkpoint_id, None
@@ -3940,6 +3944,10 @@ class GroundedAgentAdapter:
         ) -> tuple[Any, dict[str, Any] | None]:
             """The decision on a call, and, on an allow, the arguments it
             runs with (None on a refusal)."""
+            # Read when the call is decided, as in the PreToolUse hook.
+            strict = self._strict()
+            # Anything but an explicit "off" asks.
+            asks = self._approval() != "off"
             # The request: this layer's ask, else the host's prompt, which
             # this callback starts.
             requested = self._now()

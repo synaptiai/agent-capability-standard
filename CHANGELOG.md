@@ -1033,11 +1033,18 @@ that works with v2.0.0, each linked to its entry under Upgrading.
 - Python SDK, copies of wrapped options (Fixed, security round 12): a
   copy of the options `wrap_options()` returned, made with
   `dataclasses.replace`, `copy.copy` or `copy.deepcopy`, is read as
-  options the adapter
-  wrapped: while one names a permission prompt tool, the PreToolUse hook
-  refuses every call (R407), and a change to one that the boundary does
-  not allow gives Bash its worst case. `wrap_options()` returns an
-  instance of a subclass of the options class, with the same name.
+  options the adapter wrapped: while one names a permission prompt tool,
+  or holds a `can_use_tool` other than the adapter's callback (one set
+  after the wrap), the PreToolUse hook refuses every call (R407), and a
+  change to one that the boundary does not allow gives Bash its worst
+  case. `wrap_options()` returns an instance of a subclass of the options
+  class, with the same name.
+- Python SDK, approval and strict mode (Changed, security round 12):
+  `approval` and `strict_mode` set on a built adapter's `config` apply from
+  the next call to the PreToolUse hook and the permission callback of
+  options already wrapped, as they do to the records; before, the hook
+  and the callback kept the values they had when the options were
+  wrapped.
 - Python SDK, configuration changed on a built adapter (Fixed, security
   round 12): `approval="off"` set on the `config` of an adapter with
   profiles, and `strict_mode=False` set on one whose profiles raise

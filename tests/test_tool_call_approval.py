@@ -1351,6 +1351,52 @@ class TestWrapOptionsApproval:
         assert _reason(result).startswith("R407")
         del held
 
+    @pytest.mark.parametrize("how", ["in_place", "replace"])
+    @pytest.mark.asyncio
+    async def test_a_callback_replaced_after_the_wrap_refuses_every_call(
+        self, asking_adapter: GroundedAgentAdapter, how: str
+    ) -> None:
+        """Review of #255: a can_use_tool set on the wrapped options, or on
+        a copy, after the wrap replaces this layer's callback, so the checks
+        it runs at the allow never run, as with a prompt tool. The
+        PreToolUse hook refuses every call (R407) while one does."""
+
+        async def other(*_: Any) -> Any:
+            return None
+
+        wrapped = asking_adapter.wrap_options(ClaudeAgentOptions())
+        if how == "in_place":
+            wrapped.can_use_tool = other
+            held = wrapped
+        else:
+            held = dataclasses.replace(wrapped, can_use_tool=other)
+        call = {"tool_name": "Read", "tool_input": {"file_path": "a"}}
+        result = await _pre(held)(call, "w1", None)
+        assert _decision(result) == "deny"
+        assert _reason(result).startswith("R407")
+        del held
+
+    @pytest.mark.asyncio
+    async def test_stdio_beside_another_callback_refuses_every_call(
+        self, asking_adapter: GroundedAgentAdapter
+    ) -> None:
+        """Review of #255: ``permission_prompt_tool_name="stdio"`` is the
+        SDK's route to this layer's callback only; beside another one it
+        routes past this layer."""
+
+        async def other(*_: Any) -> Any:
+            return None
+
+        wrapped = asking_adapter.wrap_options(ClaudeAgentOptions())
+        held = dataclasses.replace(
+            wrapped, can_use_tool=other, permission_prompt_tool_name="stdio"
+        )
+        call = {"tool_name": "Read", "tool_input": {"file_path": "a"}}
+        result = await _pre(held)(call, "w1", None)
+        assert _decision(result) == "deny"
+        assert _reason(result).startswith("R407")
+        del held
+
     @pytest.mark.asyncio
     async def test_the_sdks_own_copy_for_the_callback_still_asks(
         self, asking_adapter: GroundedAgentAdapter
