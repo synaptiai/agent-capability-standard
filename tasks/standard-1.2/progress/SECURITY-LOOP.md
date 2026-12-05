@@ -9552,3 +9552,267 @@ statement that these layers have not converged), `hooks/README.md` (the
 profiles, the lint on copies), `CLAUDE.md` (the hooks), the module docs of
 `redaction.py` and `redact.ts`, and `CHANGELOG.md` (Fixed, and the
 Upgrading entries).
+
+## Round 12: full method on the non-shell layers
+
+Issue #142. The same scope as rounds 9 to 11: the Standard Agents binding
+and the package code it calls, the redactors and secret scans (Python,
+TypeScript, the shell scan and `secret_member.jq` with their copies), the
+SDK adapter's PreToolUse decision, permission callback, checkpoint
+recorder and tracker, and the plugin hooks' handling of their own records.
+It ran at 80f1cdb0 (main, after round 11's fixes). It is the last round
+the decision of 4 December 2026 allows.
+
+### Method
+
+Six finders, each with one lens, each reporting a defect with a
+reproduction and a severity. Their findings were deduplicated against
+every finding of rounds 1 to 11, so the round counts only new defects. One
+independent verifier per finding tried to refute it by reproducing it on a
+clean copy of 80f1cdb0, with its own probe, and gave the severity used
+below. The lenses, with the findings each reported:
+
+1. **Approval timing** (2). The same scope as round 11.
+2. **Composites and nesting** (1).
+3. **Profiles and effective flags** (3).
+4. **Secret recognition** (3).
+5. **Records and diagnostics** (1).
+6. **Checkpoint state** (1).
+
+| Reported | New | Confirmed | High | Medium | Low |
+|---|---|---|---|---|---|
+| 11 | 10 | 10 | 0 | 1 | 9 |
+
+Two reports describe one defect (#2), so 11 reports give 10 findings. The
+group has not converged: this round confirmed one new medium defect (#1).
+Round 12 is the last round, so the review ends without converging, and
+release 3.0.0 is tagged with that statement (`spec/SECURITY.md` §5.5).
+
+All ten are fixed, each with a test that fails on the code before its fix;
+#8 and #9 follow the maintainer's decision of 4 December 2026, quoted under
+#9. Each was reproduced on the fix branch (made from 80f1cdb0) before any
+change, under `timeout`, in scratch directories.
+
+### 1. A marker tracked under a name the file system folds authorised a call (medium)
+
+The pre-tool-use hook refuses a checkpoint marker git tracks, so a
+repository cannot ship one. It asked `git ls-files --error-unmatch` for
+`.claude/checkpoint.ok`, which git matches byte for byte; a repository
+that ships `.claude/CHECKPOINT.OK`, or `checkpoint.o` followed by the
+Kelvin sign, puts a file that a case-insensitive file system (APFS's
+default) opens as the marker, and the hook counted it untracked. The SDK's
+checkpoint tracker had the same check on its state file.
+
+- Fix (`pretooluse_require_checkpoint.sh`, `checkpoint_tracker.py`): list
+  the index once (`ls-files -z -- :/`), keep the names that may be the
+  marker (its name in any ASCII case, or any name with a byte outside
+  ASCII), and compare each with the marker by file identity (`test -ef`,
+  `os.path.samefile`). A git that fails counts as tracked.
+- Tests: `test_pretooluse_hooks.py::TestShellHookTrustsOnlyItsOwnRecords::
+  test_a_marker_tracked_under_a_name_the_file_system_folds_authorises_nothing`
+  (4 names) and `test_repository_content.py::
+  test_the_trackers_state_file_tracked_under_a_folded_name_is_not_trusted`
+  (3 names, shipped through a fetch and checkout): all 7 fail on
+  80f1cdb0; they skip where the file system does not fold the name. The
+  controls (`test_an_untracked_marker_beside_tracked_files_still_authorises_one_call`,
+  `test_an_untracked_state_file_beside_tracked_files_is_trusted`) pass
+  there. An index of 200,000 entries takes 0.43 s.
+
+### 2. A rejection racing the call that used the approver's approval erased it (low)
+
+Round 11 #2 let an approver reject after approving, clearing their
+approval. In the binding, a rejection that arrived while a call was using
+that approval cleared it from the round the call used and wrote the
+rejection under the approval's `decision_id`, so the record no longer
+showed what the call counted.
+
+- Fix (`approval.ts`): a rejection has its own `decision_id`; the fixed
+  rejection key is written first, and the approver's approval is cleared
+  only when the request reads unused after that, so a rejection the call
+  beat is a late one (409, as another approver's is) and the round keeps
+  the approval beside it.
+- Tests: `round12.test.ts`, "a rejection racing the use of an approval
+  keeps the approval the call used (#1)": the race by the approver who
+  approved, and "a rejection before the call replaces the approval, under
+  its own decision_id", fail on 80f1cdb0; the race by another approver
+  (the control) passes there.
+
+### 3. A copy of the wrapped options escaped the after-wrap checks (low)
+
+Round 11 #1 made the PreToolUse hook refuse every call while options the
+adapter wrapped name a permission prompt tool, and the boundary check
+reads the wrapped options for changes. Both read only the object
+`wrap_options()` returned; a copy made with `dataclasses.replace` or
+`copy.copy` carries the same hooks and `can_use_tool`, so a prompt tool in
+its `extra_args` decided its calls unchecked, and a change to its `env`
+left Bash relaxed.
+
+- Fix (`adapter.py`): `wrap_options()` returns an instance of a subclass
+  of the options class (same name) whose `__init__` and `__copy__`
+  register each copy with the adapter, under the digest that was verified.
+  The SDK's own copy for the callback (`permission_prompt_tool_name=
+  "stdio"` beside `can_use_tool`) is read as that route. Options built
+  field by field around the adapter's hooks are not read, as the guide
+  says; `copy.deepcopy` of options holding the SDK's stderr file fails
+  before it makes a copy.
+- Tests: `test_tool_call_approval.py::TestWrapOptionsApproval::
+  test_a_copy_of_the_wrapped_options_naming_a_prompt_tool_refuses_every_call`
+  and `test_adapter_sandbox.py::
+  test_a_copy_of_the_wrapped_options_changed_is_not_verified` (`replace`
+  and `copy` each): all 4 fail on 80f1cdb0; the controls
+  `test_the_sdks_own_copy_for_the_callback_still_asks` and
+  `test_an_unchanged_copy_of_the_wrapped_options_keeps_the_boundary` pass
+  there.
+
+### 4. A nested call started after its composite ended still ran covered (low)
+
+In the binding, a grounded tool called from a composite takes a nesting
+token and runs covered by the composite's approval. A nested call whose
+code reached the layer after the composite's call had ended or failed
+(held behind a slow trace write, or not awaited) still ran covered, and a
+nested composite kept covering mutates with the outer approval after the
+outer composite ended.
+
+- Fix (`grounded.ts`): a `CompositeScope` per composite call, open while
+  that call runs and while its parent is open; the check returns the scope
+  that covers the call, and the call is refused (F504) before it runs when
+  that scope is closed, as an uncovered call outside an execution is.
+- Tests: `round12.test.ts`, "a nested call starts only while the composite
+  that covers it runs (#4)": the held call and the nested composite fail
+  on 80f1cdb0; the control (a call the composite waits for) passes there.
+
+### 5. Profiles applied without the rules the adapter refuses them without (low)
+
+The configuration refuses profiles beside `approval="off"`, and the
+adapter refuses a profile raising `requires_checkpoint` beside
+`strict_mode=False`, but each call read `approval` and `strict_mode` from
+the mutable `config`: set on a built adapter, they applied the profiles
+without those rules (a call the profile puts to a person ran, a call
+needing a checkpoint ran without one).
+
+- Fix (`adapter.py`), after the acknowledgement's precedent (security
+  round 11, commit 865382fa: a change of this kind set on a built adapter
+  is not in force): `_approval()` is `"ask"` while profiles are applied,
+  `_strict()` is true while a profile raises a checkpoint requirement, and
+  the records' digest names those; an adapter built from a configuration
+  whose profiles were set beside `approval="off"` raises `ValueError`.
+  Other refusals of `__post_init__` were checked: `expiry_minutes` is
+  capped by the tracker's maximum age, fixed when the adapter is built,
+  and the others are read only when it is built.
+- Tests: `test_sdk_integration.py::TestConfigurationChangedAfterBuild::
+  test_approval_turned_off_beside_a_profile_is_not_in_force`,
+  `test_strict_mode_turned_off_beside_a_checkpoint_profile_is_not_in_force`
+  and `test_profiles_set_on_a_config_with_approvals_off_are_refused`: all 3
+  fail on 80f1cdb0.
+
+### 6. The records named policies set after the build, which were not enforced (low)
+
+The adapter reads `allowed_destinations` and `grounding` when it is built,
+but `recorded_by.config_sha256` read them from the `config` at each call,
+so a policy set or cleared later was named in the records and not
+enforced (§5.18.8).
+
+- Fix (`adapter.py`), after round 11 #5's snapshot of profiles ("to
+  change a profile, build an adapter with it"): the adapter keeps copies
+  of both policies when it is built, enforces them and digests them.
+- Tests: `TestConfigurationChangedAfterBuild::
+  test_a_destination_policy_changed_later_is_not_recorded_as_in_force`
+  and `test_a_grounding_policy_changed_later_is_not_recorded_as_in_force`
+  (set later and cleared later each): all 4 fail on 80f1cdb0.
+
+### 7. The lint missed a stop tool the layer's later profiles refuse (low)
+
+A grounded tool defined before `configureLayer` changed the profiles is
+refused on every call, since its flags were computed under other
+profiles. `lintAgentBindings` reported nothing for such a stop tool.
+
+- Fix (`grounded.ts`, `lint.ts`): the profiles each grounded tool was
+  defined under are kept (`refusedForLayerProfiles`), and the lint reports
+  F506 for a host-action tool whose profiles differ from the layer's.
+  `lintPromptTools` is unchanged: no code it reports fits a tool refused
+  on every call.
+- Tests: `round12.test.ts`, "the lint reports F506 for a stop tool the
+  layer's later profiles refuse (#7)": profiles raised and profiles
+  removed after the definition fail on 80f1cdb0; the controls pass there.
+
+### 8. A lone CR before a Cookie continuation line (low)
+
+The shell scan's `secret_cookie_lines` split lines at LF only, so a
+Cookie header continued after a lone CR, which the Python and TypeScript
+rules refuse, passed the plugin's hooks (the scan, the persist and audit
+skills' hooks, the pre-tool-use persist scan). Both redactors kept the
+value after a CR and an escaped tab.
+
+- Fix (`secret_scan.sh` and its four copies): `secret_cookie_lines` reads
+  a CR and an LF, an LF, or a CR alone as a line break, as the Python and
+  TypeScript rules do, and an empty record as an empty line. The
+  redactors' Cookie fold reads a line break followed by an escaped tab.
+- Tests: the conformance vectors `cookie_header_cr_then_{space,tab,
+  escaped_tab}` and `cookie_header_empty_cr_then_no_blank`, under bash 5,
+  `sh` and `/bin/bash` 3.2 (`test_skill_hooks.py::test_secret_scan_vectors`),
+  and `cookie_header_cr_then_escaped_tab` in both redactors: they fail on
+  80f1cdb0.
+
+### 9. A value after an empty Cookie header (low)
+
+After `Cookie:` with an empty value, the Python and TypeScript refusal
+rules read on across the line break and refused a value on a next line
+that starts with neither a space nor a tab, which the shell scan passed.
+
+- Decision (the maintainer, 4 December 2026): "all three implementations
+  (Python, TypeScript, shell) keep the space-or-tab rule as merged in PR
+  #254. A following line continues a Cookie header only if it starts with
+  a space or a tab, whether the line break is real or escaped in JSON
+  text. An unindented line after an escaped line break does not continue
+  the header. Bring whichever side differs into line with this rule, and
+  record the decision in the Round 12 section of SECURITY-LOOP.md, quoted
+  as above."
+- Fix (`redaction.py`, `redact.ts`): the gap between a Cookie name and
+  its value, and around its `:` or `=`, crosses a line break (real or
+  escaped) only where a space or a tab follows.
+- Tests: 32 conformance vectors, `cookie_header_{empty_}{lf,crlf,cr,
+  escaped_lf,escaped_crlf,escaped_cr}_then_{no_blank,space,tab,
+  escaped_tab}`. On the code before the fix, the Python and TypeScript
+  runners fail the six `cookie_header_empty_*_then_no_blank` vectors (and
+  the prose checks built from them), and the shell runner the CR vectors
+  under #8; after it, all three give the same verdict on all of them.
+
+### 10. Redaction kept escaped token characters (low)
+
+Both redactors kept a signed URL's signature after `&` written as
+`&amp;`, `&#38;` or `&#x26;` (round 10 #8 read `&amp;`
+only), and the rest of a signature, a bearer token or an `Authorization`
+credential on the next line after `\/`, `+` or `=`. All three
+refusal rules, which read the escapes decoded, refused them.
+
+- Fix (`redaction.py`, `redact.ts`): one token character class
+  (`_TOKEN_CHAR`/`TOKEN_CHAR`) holding those escapes, used by the
+  signature, the bearer token and the next-line credential, and the
+  signed URL's parameter read after `&` or `&` before `amp;`, `#38;`
+  or `#x26;`. The shell scan needed no change.
+- Tests: 9 conformance vectors
+  (`signed_url_after_an_escaped_{html_ampersand,decimal_reference,
+  hex_reference}`, `signature_holding_an_escaped_{plus,equals}`,
+  `bearer_token_holding_an_escaped_{slash,plus,equals}`,
+  `authorization_credential_on_the_next_line_holding_an_escape`): all 9
+  fail on 80f1cdb0's redactors in both languages.
+
+On the code before #8 to #10, the vector runners failed 30 Python and
+shell tests and 22 TypeScript tests, all on the new vectors; after the
+fixes all pass. On the finder's three-way harness (1,315 texts in seven
+files), the fixed code flags no text that 80f1cdb0 did not flag. The 17
+vectors marked
+`kept_by_redaction` are the only cases where redaction keeps part of
+what the rule refuses, as the vector file says.
+
+### Documentation
+
+`spec/SECURITY.md` (copies of the wrapped options, the Cookie line breaks,
+escaped token characters, and §5.5: rounds 9 to 12 and the statement that
+the review has not converged), `hooks/README.md` (the tracked marker, the
+Cookie line breaks, `&`), `docs/integrations/claude_agent_sdk.md`
+(the tracker's state file, copies of the wrapped options, settings changed
+on a built adapter), `docs/integrations/standard_agents.md` (a rejection
+racing the call, nested calls after the composite, the F506 row), the
+module docs of `redaction.py` and `redact.ts`, `tasks/todo.md` (the round
+table) and `CHANGELOG.md` (Fixed, and the Upgrading entries).
