@@ -9840,10 +9840,12 @@ fixes and the records; all are fixed on the same branch.
 - The marker's identity check skipped index entries holding a line break
   or the byte 0x01, so a marker tracked through a directory named with one
   still authorised a call (medium), and `GIT_LITERAL_PATHSPECS=1` made the
-  index listing empty (low). Both hooks and the Python tracker read the
-  NUL-separated list without skipping any entry, and run git without the
-  four pathspec variables. Tests: 4 hook cases and 3 tracker cases, which
-  failed on 025fb84f (the tracker's 0x01 case is a control that passes).
+  index listing empty (low). The pre-tool-use hook and the Python tracker
+  read the NUL-separated list without skipping any entry, and both
+  checkpoint hooks and the tracker run git without the four pathspec
+  variables. Tests: 4 hook cases, which failed on 025fb84f, and 6 tracker
+  cases, of which 2 (the line break and `GIT_LITERAL_PATHSPECS`) failed on
+  025fb84f; the other 4 pass there as controls.
 - The PreToolUse hook and the permission callback of wrapped options read
   `approval` and `strict_mode` when the options were wrapped, while the
   records read them at each call (medium). Both now read them when a call
@@ -9873,3 +9875,40 @@ fixes and the records; all are fixed on the same branch.
   review said no round had run on the redactors, the adapter or the hooks'
   records since round 5, against `spec/SECURITY.md` §5.5; and #10 counted
   17 vectors kept by redaction where the two vector files mark 38.
+
+### Second review of the fixes (pull request #255)
+
+A second review, of the fixes above, found no medium defect, 2 low and 3
+in the records. All are fixed on the same branch but one case of the
+second: a copy that holds no callback, wrapped again, still refuses every
+call while it is held, which is for the maintainer to decide.
+
+- `GIT_INDEX_FILE`, `GIT_WORK_TREE` or `GIT_CEILING_DIRECTORIES` in the
+  person's environment had git read another index, or none, so a tracked
+  marker or state file read as untracked (low, present on 80f1cdb0). The
+  read of whether the repository tracks the file, with the lookup of its
+  git directory, now runs git without any of git's variables, in the
+  pre-tool-use hook and the Python tracker. Tests: 8 hook cases and 8
+  tracker cases; the 3 of each with those variables failed on 95fff500,
+  and the 5 with `GIT_DIR`, `GIT_OBJECT_DIRECTORY`, `GIT_COMMON_DIR`,
+  `GIT_NAMESPACE` or a command-scope `core.worktree`, which git already
+  refused or which changed nothing, pass there as controls.
+- A copy of wrapped options passed to `wrap_options()` again, to change
+  the host's callback, refused every call of the adapter while the caller
+  held it (low, from 67e0137b), and the refusal told a host that has a
+  callback to use one. Such a copy is now the input of the options
+  returned, not a route past the layer, while it holds the host's callback
+  it was wrapped with; a copy made of it, as `query()` and `connect()` make
+  to route to a callback, or a callback set on it later, is refused as
+  before. A copy that holds no callback is still refused while it is held,
+  even when it was wrapped again: used itself, it starts a session with no
+  copy the layer could see. The refusal says to wrap a changed copy again.
+  Tests: 3 cases; the one with a held copy failed on 95fff500, and the 2
+  with a copy that routes past the layer failed there on the refusal text
+  only.
+- Records: the test counts above for the marker fix; the CHANGELOG said
+  every git call of the hooks and the SDK ignored the pathspec variables,
+  while the log hook's, a pre-tool-use hook lookup of the hooks directory
+  and the layer-records tool's did not (they now do); and
+  `spec/SECURITY.md` §5.5 and the Upgrading entry left out the 3 medium
+  defects the first review of the fixes found.

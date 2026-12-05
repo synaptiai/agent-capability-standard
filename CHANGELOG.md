@@ -1508,7 +1508,8 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   checkpoint recorder, and the hooks' handling of their own records) has
   not converged either: rounds 9 to 12 confirmed 6, 7, 5 and 1 new medium
   defects, every one fixed, and round 12 was the last round the review
-  allowed. Rely on Claude Code's strict sandbox as
+  allowed. The review of the round 12 fixes found 3 more medium defects
+  in these layers; all are fixed. Rely on Claude Code's strict sandbox as
   the boundary for Bash
   ([SECURITY.md §5.5](spec/SECURITY.md#55-hooks-and-the-safety-layer-class)).
 - <a id="upgrade-jq-marker"></a>Plugin hooks (released with plugin 3.0.0): the PreToolUse hook reads only
