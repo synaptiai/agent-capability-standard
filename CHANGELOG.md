@@ -1344,8 +1344,11 @@ that works with v2.0.0, each linked to its entry under Upgrading.
 - Redaction and the refusal rule (Changed, the maintainer's decision of 4
   December 2026, and Fixed, security round 12): a line break before a
   Cookie header's continuation line is a CR and an LF, an LF, or a CR
-  alone, in all three rules; the plugin's scan now refuses a cookie on a
-  line after a lone CR that starts with a space or a tab. The Python and
+  alone, each of the CR and the LF real or escaped in JSON text, in all
+  three rules and in redaction; the plugin's scan now refuses a cookie on
+  a line after a lone CR that starts with a space or a tab, and redaction
+  removes a value continued after a real CR and an escaped LF, or the
+  reverse. The Python and
   TypeScript rules no longer refuse a value on the line after an empty
   `Cookie:` that starts with neither. Redaction removes a signed URL's
   signature after `\u0026amp;`, `\u0026#38;` or `\u0026#x26;`, and the

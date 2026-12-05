@@ -390,8 +390,11 @@ _AUTHORIZATION = (
 # vertical tab, or an escaped tab), or a line break, as written or as its
 # JSON escape, followed by a space or a tab: a line that starts otherwise is
 # not part of the header, its name and separator included (the maintainer's
-# decision of 4 December 2026, security round 12 #9).
-_COOKIE_GAP = r"(?:[ \t\f\v]|\\+t|(?:\r\n|\r|\n|\\+r\\+n|\\+[nr])(?=[ \t]|\\+t))"
+# decision of 4 December 2026, security round 12 #9). A carriage return and a
+# line break, each as written or escaped, are one line break, as the refusal
+# rule reads them decoded.
+_BREAK = r"(?:(?:\r|\\+r)(?:\n|\\+n)|\r|\n|\\+[nr])"
+_COOKIE_GAP = rf"(?:[ \t\f\v]|\\+t|{_BREAK}(?=[ \t]|\\+t))"
 _COOKIE_BLANKS = rf"{_COOKIE_GAP}*(?!{_COOKIE_GAP})"
 # A Cookie or Set-Cookie header, up to its value, as the Authorization
 # header above, its blanks within its line or the lines that continue it.
@@ -407,7 +410,10 @@ _LINE_CHAR = r"(?:[^\n\r\"'\\]|\\+(?![\\\"']|u00(?:22|27)))"
 # are kept as such (_decoded_lines): a line that starts otherwise ends the
 # header, as hooks/secret_scan.sh reads it (the maintainer's decision of 4
 # December 2026, security round 11 #12).
-_FOLD = r"[\r\n]+(?=[ \t]|\\+t)"
+# A line break written or escaped may precede the first written one; the
+# escaped ones before it and the written one are told apart, so a long run
+# of line breaks is read once (time in proportion to the run).
+_FOLD = r"(?:\\+[nr])*[\r\n](?:[\r\n]|\\+[nr])*(?=[ \t]|\\+t)"
 _COOKIE_FOLD = r"(?:\r\n|\r|\n)[ \t]+"
 # A blank in the text _decoded_lines gives, within a Cookie header's line or
 # continuing it on the next (_COOKIE_FOLD): a line break that no space or

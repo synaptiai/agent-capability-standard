@@ -292,8 +292,9 @@ The reference implementations enforce this by code:
   in text is redacted whole: a header line to the end of its line (`Cookie:
   a=1; sid=...`; a Set-Cookie line's attributes go with it) and the lines
   that continue it (a line break followed by a space or a tab, RFC 9112's
-  obs-fold; a line break is a CR and an LF, an LF or a CR alone, real or
-  escaped in JSON text, and a line that does not start with a space or a
+  obs-fold; a line break is a CR and an LF, an LF or a CR alone, each of
+  the CR and the LF real or escaped in JSON text, so a real CR and an
+  escaped LF are one line break, and a line that does not start with a space or a
   tab does not continue the header, after an empty value too), a header line
   quoted whole (`-H 'Cookie: ...'`, a command's list of arguments) or a
   quoted member (`{"Cookie": "..."}`, a headers dictionary's repr) to its

@@ -2068,7 +2068,8 @@ reads a text line by line and again with its line breaks read as blanks, as
 the SDK's and the TypeScript rules read whitespace (a value on the line after
 its name), but for a `Cookie` header's value, which it reads, as they do, on
 the lines that continue it, a line break (a CR and an LF, an LF, or a CR
-alone) or its JSON escape followed by a space or a tab, and on no other
+alone, each of the CR and the LF real or its JSON escape) followed by a
+space or a tab, and on no other
 line, after an empty value too (`secret_cookie_lines`; the
 maintainer's decision of 4 December 2026); a credential name's value
 follows `=`, `:`, `=>` or `:=`; `secret_lines` reads each line on its own, for a hook that joins

@@ -349,7 +349,12 @@ const AUTHORIZATION = `${after('A-Za-z0-9')}(?:proxy-)?authorization(?:${QUOTE})
  * not part of the header, its name and separator included (the maintainer's
  * decision of 4 December 2026, security round 12 #9).
  */
-const COOKIE_GAP = '(?:[ \\t\\f\\v]|\\\\+t|(?:\\r\\n|\\r|\\n|\\\\+r\\\\+n|\\\\+[nr])(?=[ \\t]|\\\\+t))';
+/**
+ * A line break: a carriage return and a line break, each as written or
+ * escaped, are one, as the refusal rule reads them decoded.
+ */
+const BREAK = '(?:(?:\\r|\\\\+r)(?:\\n|\\\\+n)|\\r|\\n|\\\\+[nr])';
+const COOKIE_GAP = `(?:[ \\t\\f\\v]|\\\\+t|${BREAK}(?=[ \\t]|\\\\+t))`;
 const COOKIE_BLANKS = `${COOKIE_GAP}*(?!${COOKIE_GAP})`;
 
 /** A Cookie or Set-Cookie header, up to its value, as the Authorization header above, its blanks within its line or the lines that continue it. */
@@ -371,7 +376,9 @@ const LINE_CHAR = `(?:${char(`\\n\\r"'\\\\`)}|\\\\+(?![\\\\"']|u00(?:22|27)))`;
  * ends the header, as hooks/secret_scan.sh reads it (the maintainer's decision
  * of 4 December 2026, security round 11 #12).
  */
-const FOLD = '[\\r\\n]+(?=[ \\t]|\\\\+t)';
+// Escaped line breaks may precede the first written one; the two are told
+// apart, so a long run of line breaks is read once.
+const FOLD = '(?:\\\\+[nr])*[\\r\\n](?:[\\r\\n]|\\\\+[nr])*(?=[ \\t]|\\\\+t)';
 const COOKIE_FOLD = '(?:\\r\\n|\\r|\\n)[ \\t]+';
 /**
  * A blank in the text {@link decodedLines} gives, within a Cookie header's
