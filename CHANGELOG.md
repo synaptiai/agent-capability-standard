@@ -1035,9 +1035,10 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   `dataclasses.replace`, `copy.copy` or `copy.deepcopy`, is read as
   options the adapter wrapped: while one names a permission prompt tool,
   or holds a `can_use_tool` other than the adapter's callback (one set
-  after the wrap), the PreToolUse hook refuses every call (R407), and a
-  change to one that the boundary does not allow gives Bash its worst
-  case. `wrap_options()` returns an instance of a subclass of the options
+  after the wrap), the PreToolUse hook refuses every call (R407); a copy
+  that holds a host's callback and was passed to `wrap_options()` again,
+  to change the callback, is not refused while it holds that callback. A change to a
+  copy that the boundary does not allow gives Bash its worst case. `wrap_options()` returns an instance of a subclass of the options
   class, with the same name.
 - Python SDK, approval and strict mode (Changed, security round 12):
   `approval` and `strict_mode` set on a built adapter's `config` apply from

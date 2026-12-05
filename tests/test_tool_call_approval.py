@@ -1377,6 +1377,68 @@ class TestWrapOptionsApproval:
         del held
 
     @pytest.mark.asyncio
+    async def test_a_copy_wrapped_again_while_it_is_held_refuses_no_call(
+        self, asking_adapter: GroundedAgentAdapter
+    ) -> None:
+        """Review of #255: wrapped options can be wrapped again with another
+        host callback through a copy (``changed =
+        replace(wrapped, can_use_tool=...)``, then ``wrap_options(changed)``).
+        While the caller still held that copy, every call of the adapter was
+        refused (R407), those of the first options included. A copy passed
+        to wrap_options again is the input of the options in use, not a
+        route past the layer."""
+
+        async def first(*_: Any) -> Any:
+            return None
+
+        async def second(*_: Any) -> Any:
+            return None
+
+        wrapped = asking_adapter.wrap_options(ClaudeAgentOptions(can_use_tool=first))
+        changed = dataclasses.replace(wrapped, can_use_tool=second)
+        again = asking_adapter.wrap_options(changed)
+        unrelated = asking_adapter.wrap_options(ClaudeAgentOptions())
+        call = {"tool_name": "Read", "tool_input": {"file_path": "a"}}
+        for options in (again, wrapped, unrelated):
+            result = await _pre(options)(call, "w1", None)
+            assert _decision(result) != "deny", _reason(result)
+        assert changed is not None
+
+    @pytest.mark.parametrize("how", ["changed_after", "used_itself"])
+    @pytest.mark.asyncio
+    async def test_a_copy_wrapped_again_is_refused_once_it_routes_past_the_layer(
+        self, asking_adapter: GroundedAgentAdapter, how: str
+    ) -> None:
+        """The copy passed to wrap_options again, then given another
+        callback, or used itself to start a session (the SDK's own copy for
+        its callback, with ``permission_prompt_tool_name="stdio"``), routes
+        past this layer's callback: every call is refused (R407)."""
+
+        async def first(*_: Any) -> Any:
+            return None
+
+        async def second(*_: Any) -> Any:
+            return None
+
+        async def third(*_: Any) -> Any:
+            return None
+
+        wrapped = asking_adapter.wrap_options(ClaudeAgentOptions(can_use_tool=first))
+        changed = dataclasses.replace(wrapped, can_use_tool=second)
+        asking_adapter.wrap_options(changed)
+        if how == "changed_after":
+            changed.can_use_tool = third
+            held = changed
+        else:
+            held = dataclasses.replace(changed, permission_prompt_tool_name="stdio")
+        call = {"tool_name": "Read", "tool_input": {"file_path": "a"}}
+        result = await _pre(wrapped)(call, "w1", None)
+        assert _decision(result) == "deny"
+        assert _reason(result).startswith("R407")
+        assert "wrap_options" in _reason(result)
+        del held
+
+    @pytest.mark.asyncio
     async def test_stdio_beside_another_callback_refuses_every_call(
         self, asking_adapter: GroundedAgentAdapter
     ) -> None:

@@ -1122,6 +1122,9 @@ class GroundedAgentAdapter:
         # The boundary each wrap_options call verified (_note_boundary).
         self._wrapped_boundaries: list[_WrappedBoundary] = []
         self._wrapped_options: list[tuple[Callable[[], Any], str]] = []
+        # Copies of wrapped options passed to wrap_options again, each with
+        # the callback it held then (_note_wrapped_again).
+        self._wrapped_again: list[tuple[Callable[[], Any], Any]] = []
         self._last_source_faults = ""
         self._executed: set[str] = set()
         # Calls this layer allowed, by (tool, digest of the arguments), not
@@ -2429,7 +2432,10 @@ class GroundedAgentAdapter:
         Options this adapter wrapped can be wrapped again: their hooks are
         kept, and the safety hook is replaced by one built for the options
         now wrapped, so a permission mode set between the two wraps applies
-        as if they were wrapped once.
+        as if they were wrapped once. To change the host's callback, wrap a
+        copy that holds the new one: the copy is the input of the options
+        returned, not a route past this layer's callback, while it holds
+        that callback.
 
         Args:
             base: ClaudeAgentOptions instance
@@ -2590,6 +2596,8 @@ class GroundedAgentAdapter:
             # Options this adapter already wrapped: chain to the
             # callback they came with, not to this adapter's own.
             host_callback = getattr(host_callback, "_host_can_use_tool", None)
+        else:
+            self._note_wrapped_again(base, host_callback)
         permission_callback = self._make_permission_callback(host_callback)
         permission_callback._grounded_adapter = self
         permission_callback._host_can_use_tool = host_callback
@@ -2940,6 +2948,33 @@ class GroundedAgentAdapter:
                 "; ".join(faults),
             )
 
+    def _note_wrapped_again(self, options: Any, callback: Any) -> None:
+        """Note ``options``, if they are options this adapter wrapped (or a
+        copy of them) holding ``callback``, a host's callback, as passed to
+        ``wrap_options`` again: the options it returns chain to
+        ``callback``, so these are their input, not a route past this
+        layer's callback, while they hold ``callback``. Used themselves,
+        they are not read so: ``query()`` and ``connect()`` route to a
+        callback through a copy (``permission_prompt_tool_name="stdio"``),
+        which the session holds. Options that hold no callback are not
+        noted: used themselves, no copy is made."""
+        if callback is None:
+            return
+        try:
+            ref: Callable[[], Any] = weakref.ref(options)
+        except TypeError:
+            return
+        with self._state_lock:
+            if not any(r() is options for r, _ in self._wrapped_options):
+                return
+            self._wrapped_again = [
+                (r, c) for r, c in self._wrapped_again if r() is not None
+            ]
+            if not any(
+                r() is options and c is callback for r, c in self._wrapped_again
+            ):
+                self._wrapped_again.append((ref, callback))
+
     def _wrapped_prompt_tools(self) -> list[str]:
         """The routes past this adapter's permission callback that options
         it wrapped, and copies made of them (:func:`_tracked_class`), hold
@@ -2951,13 +2986,17 @@ class GroundedAgentAdapter:
         wrap."""
         with self._state_lock:
             options = [ref() for ref, _ in self._wrapped_options]
+            again = [(ref(), callback) for ref, callback in self._wrapped_again]
         routes: list[str] = []
         for held in options:
             if held is None:
                 continue
-            own = self._is_safety_hook(getattr(held, "can_use_tool", None))
-            if not own:
-                routes.append("can_use_tool (not this layer's callback)")
+            callback = getattr(held, "can_use_tool", None)
+            own = self._is_safety_hook(callback)
+            if not own and not any(
+                held is input_ and callback is was for input_, was in again
+            ):
+                routes.append("can_use_tool (a callback this layer did not wrap)")
             routes.extend(_prompt_tool_routes(held, routed=own))
         return routes
 
@@ -3346,8 +3385,11 @@ class GroundedAgentAdapter:
                             f"past its callback since ({', '.join(prompt_tools)}); "
                             f"it would decide {tool_name} where this layer "
                             f"cannot check the call (STANDARD 1.2.0 sections "
-                            f"5.18.6, 5.18.7). Decide permissions with a "
-                            f"can_use_tool callback instead.",
+                            f"5.18.6, 5.18.7). Pass options whose callback "
+                            f"changed after the wrap to wrap_options() again "
+                            f"and use the options it returns; decide "
+                            f"permissions with a can_use_tool callback, not a "
+                            f"permission prompt tool.",
                         )
                     )
 
