@@ -930,7 +930,7 @@ anchor_unkept=0
 anchor_refused=""
 anchor_git_status=0
 if command -v git &> /dev/null; then
-  anchor_git=$(GIT_NO_LAZY_FETCH=1 bounded git -c core.fsmonitor=false -c core.hooksPath=/dev/null -C "$project_dir" rev-parse --absolute-git-dir 2>/dev/null && printf x) || anchor_git_status=$?
+  anchor_git=$(unset GIT_LITERAL_PATHSPECS GIT_GLOB_PATHSPECS GIT_NOGLOB_PATHSPECS GIT_ICASE_PATHSPECS; GIT_NO_LAZY_FETCH=1 bounded git -c core.fsmonitor=false -c core.hooksPath=/dev/null -C "$project_dir" rev-parse --absolute-git-dir 2>/dev/null && printf x) || anchor_git_status=$?
   if [ "$anchor_git_status" = 0 ]; then
     anchor_git="${anchor_git%x}"
     anchor_git="${anchor_git%$'\n'}"

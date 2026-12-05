@@ -592,7 +592,11 @@ Then:
   opens as the marker, counts as tracked, and so does one under a
   directory whose name holds a line break or another control byte; the
   hook's git calls ignore `GIT_LITERAL_PATHSPECS` and the other variables
-  that change how git reads a pathspec;
+  that change how git reads a pathspec, and this read, with the lookup of
+  the git directory before it, runs git without any of its variables from
+  the person's environment (`GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`,
+  `GIT_CEILING_DIRECTORIES`, `GIT_CONFIG_*`, ...), so it reads the
+  repository that holds `.claude`;
   the git directory git finds there must be one git made for a work tree,
   since a repository can ship `.claude` itself as a git directory whose
   index would answer and whose config names a program git runs; where git

@@ -16,7 +16,13 @@ from __future__ import annotations
 
 import os
 
-__all__ = ["SAFE_GIT_OPTIONS", "git_dir_is_made", "git_program", "safe_git_environment"]
+__all__ = [
+    "SAFE_GIT_OPTIONS",
+    "git_dir_is_made",
+    "git_program",
+    "repository_environment",
+    "safe_git_environment",
+]
 
 # Options for every git command the layer runs: no fsmonitor program and no
 # hook, whatever the repository's configuration says.
@@ -63,6 +69,20 @@ def safe_git_environment() -> dict[str, str]:
     ``GIT_LITERAL_PATHSPECS=1`` git reads ``:/`` as a file of that name, and
     a read of the whole index lists nothing."""
     env = {k: v for k, v in os.environ.items() if k not in PATHSPEC_VARIABLES}
+    return {**env, "GIT_NO_LAZY_FETCH": "1"}
+
+
+def repository_environment() -> dict[str, str]:
+    """:func:`safe_git_environment` without any other of git's variables
+    either (every name that starts with ``GIT_``), for the read of whether a
+    repository ships a file: ``GIT_DIR``, ``GIT_WORK_TREE``,
+    ``GIT_INDEX_FILE``, ``GIT_CEILING_DIRECTORIES``, ``GIT_CONFIG_*`` and the
+    rest can move the index, the work tree or the repository git reads, and
+    a read of another index, or of none, lists nothing. git then reads the
+    repository that holds the directory it runs in, as it finds it by
+    default; :func:`~..layer_records.refused_repository` takes the same
+    environment."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
     return {**env, "GIT_NO_LAZY_FETCH": "1"}
 
 

@@ -817,8 +817,15 @@ hgit() {
   # Without the variables that change how git reads a pathspec: with
   # GIT_LITERAL_PATHSPECS=1, git reads ':/' as a file of that name, and a read
   # of the whole index lists nothing.
+  # With git_alone set (the read of whether a repository ships a file), git
+  # also runs without any other of its variables from the person's
+  # environment (GIT_DIR, GIT_WORK_TREE, GIT_INDEX_FILE, GIT_CEILING_DIRECTORIES,
+  # GIT_CONFIG_*, ...): each can move the index, the work tree or the
+  # repository git reads, and a read of another index, or of none, lists
+  # nothing. git then reads the repository that holds the directory.
   (
     unset GIT_LITERAL_PATHSPECS GIT_GLOB_PATHSPECS GIT_NOGLOB_PATHSPECS GIT_ICASE_PATHSPECS
+    if [ -n "${git_alone:-}" ]; then unset "${!GIT_@}"; fi
     GIT_NO_LAZY_FETCH=1 bounded git -c core.fsmonitor=false -c core.hooksPath=/dev/null "$@"
   )
 }
@@ -1195,7 +1202,7 @@ git_runs_configured() {
   fi
   # Where git looks for hooks (core.hooksPath, else <git dir>/hooks): asked
   # without hgit, which points it at /dev/null.
-  hooks=$(GIT_NO_LAZY_FETCH=1 bounded git -c core.fsmonitor=false -C "$dir" rev-parse --git-path hooks 2> /dev/null && printf x) || return 0
+  hooks=$(unset GIT_LITERAL_PATHSPECS GIT_GLOB_PATHSPECS GIT_NOGLOB_PATHSPECS GIT_ICASE_PATHSPECS; GIT_NO_LAZY_FETCH=1 bounded git -c core.fsmonitor=false -C "$dir" rev-parse --git-path hooks 2> /dev/null && printf x) || return 0
   hooks="${hooks%x}"
   [[ "$hooks" == *$'\n' ]] || return 0
   hooks="${hooks%$'\n'}"
@@ -3478,14 +3485,23 @@ marker_listed() {
   return "$found"
 }
 
+# Whether a repository ships the marker is asked of the repository that holds
+# its directory, as git finds it with none of its variables set (git_alone,
+# hgit): the person's GIT_INDEX_FILE, GIT_WORK_TREE or GIT_CEILING_DIRECTORIES
+# would have git read another index, or none, and list nothing.
+git_alone=1
 found=0
 if command -v git > /dev/null 2>&1; then git_dir_at "$claude_dir" || found=$?; else found=1; fi
 case "$found" in
   0 | 1) ;;
   *) f501 "git did not say in time which git directory holds the checkpoint marker (one whose configuration includes a FIFO or a terminal holds git): it authorises nothing." ;;
 esac
-if [ "$found" = 1 ] && command -v git > /dev/null 2>&1 && refused_repository "$claude_dir"; then
-  f501 "git refuses the repository at $REFUSED_GIT_DIR (exit 128: a bad configuration line, a repository format it does not know), so it cannot say whether the checkpoint marker is tracked: it authorises nothing. Repair or remove that repository and take a checkpoint (git stash create)."
+if [ "$found" = 1 ] && command -v git > /dev/null 2>&1; then
+  # Read as git's discovery reads it without its variables, as git_dir_at ran.
+  refused=$(unset "${!GIT_@}"; refused_repository "$claude_dir" && printf '%sx' "$REFUSED_GIT_DIR") || refused=""
+  if [ -n "$refused" ]; then
+    f501 "git refuses the repository at ${refused%x} (exit 128: a bad configuration line, a repository format it does not know), so it cannot say whether the checkpoint marker is tracked: it authorises nothing. Repair or remove that repository and take a checkpoint (git stash create)."
+  fi
 fi
 if [ "$found" = 0 ]; then
   marker_git="$GIT_DIR_FOUND"
@@ -3500,6 +3516,7 @@ if [ "$found" = 0 ]; then
     *) f501 "git cannot say whether the checkpoint marker is tracked (git ls-files exited $tracked): it authorises nothing." ;;
   esac
 fi
+git_alone=""
 
 # SEC-001: Validate timestamp freshness
 content=$(cat "$marker" 2>/dev/null || echo "")

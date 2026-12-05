@@ -420,6 +420,41 @@ class TestShippedClaudeGitDir:
             project / ".checkpoints" / "tracker_state.json"
         )
 
+    @pytest.mark.parametrize(
+        "variables",
+        [
+            {"GIT_INDEX_FILE": "/nonexistent/index"},
+            {"GIT_WORK_TREE": "/tmp"},
+            {"GIT_CEILING_DIRECTORIES": "{project}"},
+            {"GIT_NAMESPACE": "other"},
+            {"GIT_OBJECT_DIRECTORY": "/nonexistent"},
+            {"GIT_COMMON_DIR": "/nonexistent"},
+            {"GIT_DIR": "/nonexistent"},
+            {
+                "GIT_CONFIG_COUNT": "1",
+                "GIT_CONFIG_KEY_0": "core.worktree",
+                "GIT_CONFIG_VALUE_0": "/tmp",
+            },
+        ],
+        ids=lambda v: "+".join(v),
+    )
+    def test_a_tracked_state_file_is_found_whatever_git_variables_are_set(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, variables: dict[str, str]
+    ) -> None:
+        """Review of #255: GIT_INDEX_FILE or GIT_WORK_TREE in the person's
+        environment emptied the index read, so a tracked state file read as
+        untracked."""
+        project = repo(tmp_path / "proj")
+        (project / ".checkpoints").mkdir()
+        (project / ".checkpoints" / "tracker_state.json").write_text("{}")
+        git(project, "add", "-f", ".checkpoints")
+        git(project, "commit", "-q", "-m", "ship")
+        for name, value in variables.items():
+            monkeypatch.setenv(name, value.replace("{project}", str(project)))
+        assert checkpoint_tracker._tracked_by_git(
+            project / ".checkpoints" / "tracker_state.json"
+        )
+
     def test_an_untracked_state_file_beside_tracked_files_is_trusted(
         self, tmp_path: Path
     ) -> None:

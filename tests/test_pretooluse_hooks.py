@@ -1679,6 +1679,41 @@ class TestShellHookTrustsOnlyItsOwnRecords:
             assert "tracked by git" in result.stderr, (name, result.stderr)
         assert (victim / "app.txt").exists()
 
+    @pytest.mark.parametrize(
+        "variables",
+        [
+            {"GIT_INDEX_FILE": "/nonexistent/index"},
+            {"GIT_WORK_TREE": "/tmp"},
+            {"GIT_CEILING_DIRECTORIES": "{victim}"},
+            {"GIT_NAMESPACE": "other"},
+            {"GIT_OBJECT_DIRECTORY": "/nonexistent"},
+            {"GIT_COMMON_DIR": "/nonexistent"},
+            {"GIT_DIR": "/nonexistent"},
+            {
+                "GIT_CONFIG_COUNT": "1",
+                "GIT_CONFIG_KEY_0": "core.worktree",
+                "GIT_CONFIG_VALUE_0": "/tmp",
+            },
+        ],
+        ids=lambda v: "+".join(v),
+    )
+    def test_a_tracked_marker_is_found_whatever_git_variables_are_set(
+        self, tmp_path: Path, variables: dict[str, str]
+    ):
+        """Review of #255: a variable in the person's environment that moves
+        git's index, work tree or repository (GIT_INDEX_FILE, GIT_WORK_TREE,
+        a ceiling at the project) emptied the index read, so a tracked
+        marker read as untracked. The marker is refused, whichever is set."""
+        _ship_records(tmp_path / "upstream", tmp_path / "victim")
+        victim = tmp_path / "victim"
+        env = {k: v.replace("{victim}", str(victim)) for k, v in variables.items()}
+        result = _gated_hook(
+            _bypass(_bash("rm -rf app.txt")), victim, approval="off", extra_env=env
+        )
+        assert result.returncode == 2, (env, result.stderr)
+        assert (victim / ".claude" / "checkpoint.ok").is_file()
+        assert (victim / "app.txt").exists()
+
     def test_an_untracked_marker_beside_tracked_files_still_authorises_one_call(
         self, tmp_path: Path
     ):

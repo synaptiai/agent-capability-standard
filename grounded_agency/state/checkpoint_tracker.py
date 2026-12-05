@@ -52,7 +52,7 @@ from ..utils.git import (
     SAFE_GIT_OPTIONS,
     git_dir_is_made,
     git_program,
-    safe_git_environment,
+    repository_environment,
 )
 from ..utils.layer_dir import LayerDir, LinkedPathError, open_layer_dir
 from .redaction import DEFAULT_REDACTOR, LOG_REDACTION, Redactor
@@ -236,16 +236,19 @@ def _tracked_by_git(path: Path) -> bool:
     if git is None:
         return False
     where = str(path.parent)
+    # Asked of the repository that holds the file, as git finds it with none
+    # of its variables set (repository_environment).
+    env = repository_environment()
     try:
         found = subprocess.run(
             [git, *SAFE_GIT_OPTIONS, "-C", where, "rev-parse", "--absolute-git-dir"],
             capture_output=True,
             timeout=10,
             check=False,
-            env=safe_git_environment(),
+            env=env,
         )
         if found.returncode == 128:
-            return refused_repository(where) is not None
+            return refused_repository(where, env) is not None
         if found.returncode != 0:
             return True
         if not git_dir_is_made(found.stdout.decode("utf-8", "surrogateescape").strip()):
@@ -255,7 +258,7 @@ def _tracked_by_git(path: Path) -> bool:
             capture_output=True,
             timeout=10,
             check=False,
-            env=safe_git_environment(),
+            env=env,
         )
     except subprocess.TimeoutExpired:
         return True

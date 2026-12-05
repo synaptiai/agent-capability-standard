@@ -2173,9 +2173,15 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   any name that is the same file on disk (`.claude/CHECKPOINT.OK` on a
   file system that folds case, or a name under a directory whose name
   holds a line break), and the SDK's checkpoint tracker does the same for
-  its state file; such a marker authorises no call. The hooks' and the
-  SDK's own git calls ignore `GIT_LITERAL_PATHSPECS`,
-  `GIT_GLOB_PATHSPECS`, `GIT_NOGLOB_PATHSPECS` and `GIT_ICASE_PATHSPECS`.
+  its state file; such a marker authorises no call. The read of whether
+  the repository tracks the marker or the state file runs git without any
+  of its variables from the person's environment (`GIT_DIR`,
+  `GIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_CEILING_DIRECTORIES`,
+  `GIT_CONFIG_*` and the rest), so git reads the repository that holds the
+  file; each of them could have git read another index, or none. The
+  plugin hooks' git calls, the SDK adapter's and the layer-records tool's
+  run without `GIT_LITERAL_PATHSPECS`, `GIT_GLOB_PATHSPECS`,
+  `GIT_NOGLOB_PATHSPECS` and `GIT_ICASE_PATHSPECS`.
 
 **Standard Agents binding and TypeScript package.**
 
