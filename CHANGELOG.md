@@ -1032,7 +1032,8 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   `config_sha256`; to change a profile, build an adapter with it.
 - Python SDK, copies of wrapped options (Fixed, security round 12): a
   copy of the options `wrap_options()` returned, made with
-  `dataclasses.replace` or `copy.copy`, is read as options the adapter
+  `dataclasses.replace`, `copy.copy` or `copy.deepcopy`, is read as
+  options the adapter
   wrapped: while one names a permission prompt tool, the PreToolUse hook
   refuses every call (R407), and a change to one that the boundary does
   not allow gives Bash its worst case. `wrap_options()` returns an
@@ -1042,9 +1043,11 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   profiles, and `strict_mode=False` set on one whose profiles raise
   `requires_checkpoint`, are not in force; an adapter built from a
   configuration whose profiles were set beside `approval="off"` raises
-  `ValueError`. `allowed_destinations` and `grounding` set or cleared on a
-  built adapter's `config` are not in force, and `config_sha256` names the
-  policies the adapter was built with; to change one, build an adapter
+  `ValueError`. `allowed_destinations`, `grounding`, `expiry_minutes`,
+  `checkpoint_reservation_seconds` and `rate_limit` set or cleared on a
+  built adapter's `config` are not in force (an `expiry_minutes` lowered
+  later no longer shortens new checkpoints), and `config_sha256` names
+  the values the adapter was built with; to change one, build an adapter
   with it.
 
 **Python SDK: evidence, workflows and coordination.**
@@ -3742,8 +3745,9 @@ that works with v2.0.0, each linked to its entry under Upgrading.
     calls with the outer approval.
   - The SDK adapter applied profiles without the rules it refuses them
     without, once `approval` or `strict_mode` was changed on its `config`.
-  - The SDK adapter's records named destination and grounding policies set
-    on its `config` after it was built, which it did not enforce.
+  - The SDK adapter's records named destination and grounding policies,
+    an expiry, a reservation time and rate limits set on its `config`
+    after it was built, which it did not enforce.
   - `lintAgentBindings` reported no F506 for a stop tool that the layer's
     later profiles refuse on every call.
   - The plugin's scan read no line break in a lone CR before a Cookie

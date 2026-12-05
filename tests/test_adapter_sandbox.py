@@ -1454,8 +1454,9 @@ def test_options_changed_after_the_wrap(
     [
         lambda o, **c: dataclasses.replace(o, **c),
         lambda o, **c: _changed(copy.copy(o), **c),
+        lambda o, **c: _changed(copy.deepcopy(_copyable(o)), **c),
     ],
-    ids=["replace", "copy"],
+    ids=["replace", "copy", "deepcopy"],
 )
 def test_a_copy_of_the_wrapped_options_changed_is_not_verified(
     tmp_path: Path, project: Path, copy_of: Any
@@ -1481,6 +1482,13 @@ def test_an_unchanged_copy_of_the_wrapped_options_keeps_the_boundary(
     kept = dataclasses.replace(wrapped, permission_prompt_tool_name="stdio")
     assert _relaxed(adapter)
     del kept
+
+
+def _copyable(options: Any) -> Any:
+    """The options with no stream in ``debug_stderr``, which deepcopy cannot
+    copy (it raises before it makes a copy)."""
+    options.debug_stderr = None
+    return options
 
 
 def _changed(options: Any, **changes: Any) -> Any:

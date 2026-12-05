@@ -42,6 +42,7 @@ Example:
 
 from __future__ import annotations
 
+import copy as copy_module
 import hashlib
 import hmac
 import inspect
@@ -178,8 +179,8 @@ def _tracked_class(
     root: type, adapter: GroundedAgentAdapter, digest: str
 ) -> type | None:
     """A subclass of the options class ``root`` whose instances, and every
-    copy made of one (``dataclasses.replace``, ``copy.copy``, the SDK's
-    own copy for the permission callback),
+    copy made of one (``dataclasses.replace``, ``copy.copy``,
+    ``copy.deepcopy``, the SDK's own copy for the permission callback),
     ``adapter`` reads as options it wrapped, with ``digest`` as what it
     verified: a copy carries its hooks and callback, so a change made on
     the copy is a change to options it wrapped (security round 12 #3).
@@ -207,12 +208,23 @@ def _tracked_class(
         track(made)
         return made
 
+    def __deepcopy__(self: Any, memo: dict[int, Any]) -> Any:
+        # A member deepcopy cannot copy (a stream in debug_stderr) raises
+        # before the copy is tracked or returned.
+        made: Any = object.__new__(cls)
+        memo[id(self)] = made
+        for name, value in self.__dict__.items():
+            made.__dict__[name] = copy_module.deepcopy(value, memo)
+        track(made)
+        return made
+
     cls = type(
         root.__name__,
         (root,),
         {
             "__init__": __init__,
             "__copy__": __copy__,
+            "__deepcopy__": __deepcopy__,
             "__qualname__": root.__qualname__,
             "__module__": root.__module__,
             "_acs_root": root,
@@ -1062,11 +1074,16 @@ class GroundedAgentAdapter:
         # included (STANDARD 1.2.0 section 5.18.6). Its checkpoints are
         # records of the calls that took them, whose reason and scope a
         # model may write: it redacts them with the layer's redactor (§6.7).
+        # The expiry, the reservation and the rate limits are fixed here:
+        # one set later on the configuration is not in force, and the
+        # records' digest names these (security round 12 #6).
+        self._expiry_minutes: float = self.config.expiry_minutes
+        self._reservation_seconds = self.config.checkpoint_reservation_seconds
         self.checkpoint_tracker = CheckpointTracker(
             self.config.checkpoint_dir,
-            reservation_seconds=self.config.checkpoint_reservation_seconds,
+            reservation_seconds=self._reservation_seconds,
             clock=now,
-            max_age_minutes=self.config.expiry_minutes,
+            max_age_minutes=self._expiry_minutes,
             snapshots=self.config.snapshots,
             redactor=self.redactor,
         )
@@ -1089,7 +1106,8 @@ class GroundedAgentAdapter:
             if isinstance(evidence_path, (str, os.PathLike)):
                 self.config.snapshots.protect(os.fspath(evidence_path))
         self._register_secrets()
-        self.rate_limiter = RateLimiter(self.config.rate_limit)
+        self._rate_limit = replace(self.config.rate_limit)
+        self.rate_limiter = RateLimiter(self._rate_limit)
         # The layer's records (STANDARD 1.2.0 section 5.18.8). History
         # counts from the adapter's start: one adapter is one scope.
         self._started_at = now()
@@ -1692,14 +1710,14 @@ class GroundedAgentAdapter:
         settings: dict[str, Any] = {
             "strict_mode": self._strict(),
             "approval": self._approval(),
-            "expiry_minutes": self.config.expiry_minutes,
-            "checkpoint_reservation_seconds": self.config.checkpoint_reservation_seconds,
+            "expiry_minutes": self._expiry_minutes,
+            "checkpoint_reservation_seconds": self._reservation_seconds,
             # The host policy behind F504 refusals (section 5.18.8).
             "rate_limit": {
-                "high_rpm": self.config.rate_limit.high_rpm,
-                "medium_rpm": self.config.rate_limit.medium_rpm,
-                "low_rpm": self.config.rate_limit.low_rpm,
-                "burst_multiplier": self.config.rate_limit.burst_multiplier,
+                "high_rpm": self._rate_limit.high_rpm,
+                "medium_rpm": self._rate_limit.medium_rpm,
+                "low_rpm": self._rate_limit.low_rpm,
+                "burst_multiplier": self._rate_limit.burst_multiplier,
             },
             "ontology_version": self.registry.version,
             "prompting_modes": sorted(PROMPTING_PERMISSION_MODES),
@@ -2477,7 +2495,7 @@ class GroundedAgentAdapter:
         recorder = create_checkpoint_recorder(
             self.checkpoint_tracker,
             self.mapper,
-            expiry_minutes=self.config.expiry_minutes,
+            expiry_minutes=self._expiry_minutes,
             refuses_output=self._refuses_host_result,
             call_dir=self._kept_call_dir,
             boundary_held=self._bash_boundary_held,
@@ -4264,7 +4282,7 @@ class GroundedAgentAdapter:
         checkpoint_id = self.checkpoint_tracker.create_checkpoint(
             scope=scope,
             reason=reason,
-            expiry_minutes=self.config.expiry_minutes,
+            expiry_minutes=self._expiry_minutes,
         )
         # The record of the action grounds the checkpoint's output (§3.1).
         try:

@@ -1325,7 +1325,7 @@ class TestWrapOptionsApproval:
         assert _decision(result) == "deny"
         assert _reason(result).startswith("R407")
 
-    @pytest.mark.parametrize("how", ["replace", "copy"])
+    @pytest.mark.parametrize("how", ["replace", "copy", "deepcopy"])
     @pytest.mark.asyncio
     async def test_a_copy_of_the_wrapped_options_naming_a_prompt_tool_refuses_every_call(
         self, asking_adapter: GroundedAgentAdapter, how: str
@@ -1339,7 +1339,11 @@ class TestWrapOptionsApproval:
         if how == "replace":
             held = dataclasses.replace(wrapped, extra_args=extra)
         else:
-            held = copy.copy(wrapped)
+            if how == "deepcopy":
+                wrapped.debug_stderr = None  # deepcopy cannot copy a stream
+                held = copy.deepcopy(wrapped)
+            else:
+                held = copy.copy(wrapped)
             held.extra_args = extra
         call = {"tool_name": "Read", "tool_input": {"file_path": "a"}}
         result = await _pre(held)(call, "w1", None)
@@ -1355,10 +1359,13 @@ class TestWrapOptionsApproval:
         ``permission_prompt_tool_name="stdio"`` to route asks to the
         permission callback (claude_agent_sdk.types); that copy names no
         prompt tool."""
-        from claude_agent_sdk.types import _configure_can_use_tool
-
         wrapped = asking_adapter.wrap_options(ClaudeAgentOptions())
-        held = _configure_can_use_tool(wrapped)
+        try:
+            from claude_agent_sdk.types import _configure_can_use_tool
+        except ImportError:  # an SDK before the helper: the same copy
+            held = dataclasses.replace(wrapped, permission_prompt_tool_name="stdio")
+        else:
+            held = _configure_can_use_tool(wrapped)
         assert held is not wrapped
         assert held.permission_prompt_tool_name == "stdio"
         call = {"tool_name": "Read", "tool_input": {"file_path": "a"}}

@@ -17,6 +17,7 @@ import shutil
 import subprocess
 import sys
 from dataclasses import replace
+from datetime import timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -1469,3 +1470,33 @@ class TestConfigurationChangedAfterBuild:
         )
         assert (refused is not None) is built_with
         assert adapter.recorded_by["config_sha256"] == digest
+
+    @pytest.mark.parametrize(
+        ("name", "value"),
+        [
+            ("expiry_minutes", 5),
+            ("checkpoint_reservation_seconds", 7),
+            ("rate_limit", "replaced"),
+        ],
+    )
+    def test_settings_fixed_at_the_build_are_recorded_as_built(
+        self, ontology_path: str, tmp_path: Path, name: str, value: Any
+    ) -> None:
+        """The tracker's expiry and reservation, and the rate limiter's
+        buckets, are fixed when the adapter is built; one set later on its
+        config is not in force, and the records' digest names the value in
+        force (security round 12 #6)."""
+        from grounded_agency.state.rate_limiter import RateLimitConfig
+
+        adapter = self._adapter(ontology_path, tmp_path, approval="off")
+        digest = adapter.recorded_by["config_sha256"]
+        if value == "replaced":
+            value = RateLimitConfig(high_rpm=1, medium_rpm=1, low_rpm=1)
+        setattr(adapter.config, name, value)
+        assert adapter.recorded_by["config_sha256"] == digest
+        built = GroundedAgentConfig().expiry_minutes
+        held = adapter.checkpoint_tracker.find_checkpoint(
+            adapter.create_checkpoint(["*"], "before")
+        )
+        assert held is not None and held.expires_at is not None
+        assert held.expires_at - held.created_at == timedelta(minutes=built)

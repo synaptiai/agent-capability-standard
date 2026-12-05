@@ -9642,24 +9642,26 @@ showed what the call counted.
 Round 11 #1 made the PreToolUse hook refuse every call while options the
 adapter wrapped name a permission prompt tool, and the boundary check
 reads the wrapped options for changes. Both read only the object
-`wrap_options()` returned; a copy made with `dataclasses.replace` or
-`copy.copy` carries the same hooks and `can_use_tool`, so a prompt tool in
+`wrap_options()` returned; a copy made with `dataclasses.replace`,
+`copy.copy` or `copy.deepcopy` carries the same hooks and `can_use_tool`, so a prompt tool in
 its `extra_args` decided its calls unchecked, and a change to its `env`
 left Bash relaxed.
 
 - Fix (`adapter.py`): `wrap_options()` returns an instance of a subclass
-  of the options class (same name) whose `__init__` and `__copy__`
-  register each copy with the adapter, under the digest that was verified.
+  of the options class (same name) whose `__init__`, `__copy__` and
+  `__deepcopy__` register each copy with the adapter, under the digest
+  that was verified.
   The SDK's own copy for the callback (`permission_prompt_tool_name=
   "stdio"` beside `can_use_tool`) is read as that route. Options built
   field by field around the adapter's hooks are not read, as the guide
-  says; `copy.deepcopy` of options holding the SDK's stderr file fails
-  before it makes a copy.
+  says. `copy.deepcopy` raises for options whose `debug_stderr` holds a
+  stream (the default, `sys.stderr`); with `None` there it makes a copy,
+  which is tracked.
 - Tests: `test_tool_call_approval.py::TestWrapOptionsApproval::
   test_a_copy_of_the_wrapped_options_naming_a_prompt_tool_refuses_every_call`
   and `test_adapter_sandbox.py::
-  test_a_copy_of_the_wrapped_options_changed_is_not_verified` (`replace`
-  and `copy` each): all 4 fail on 80f1cdb0; the controls
+  test_a_copy_of_the_wrapped_options_changed_is_not_verified` (`replace`,
+  `copy` and `deepcopy` each): all 6 fail on 80f1cdb0; the controls
   `test_the_sdks_own_copy_for_the_callback_still_asks` and
   `test_an_unchanged_copy_of_the_wrapped_options_keeps_the_boundary` pass
   there.
@@ -9696,9 +9698,8 @@ needing a checkpoint ran without one).
   `_strict()` is true while a profile raises a checkpoint requirement, and
   the records' digest names those; an adapter built from a configuration
   whose profiles were set beside `approval="off"` raises `ValueError`.
-  Other refusals of `__post_init__` were checked: `expiry_minutes` is
-  capped by the tracker's maximum age, fixed when the adapter is built,
-  and the others are read only when it is built.
+  The other settings `__post_init__` checks are fixed when the adapter is
+  built (#6).
 - Tests: `test_sdk_integration.py::TestConfigurationChangedAfterBuild::
   test_approval_turned_off_beside_a_profile_is_not_in_force`,
   `test_strict_mode_turned_off_beside_a_checkpoint_profile_is_not_in_force`
@@ -9710,15 +9711,25 @@ needing a checkpoint ran without one).
 The adapter reads `allowed_destinations` and `grounding` when it is built,
 but `recorded_by.config_sha256` read them from the `config` at each call,
 so a policy set or cleared later was named in the records and not
-enforced (§5.18.8).
+enforced (§5.18.8). Every other member of the digest was checked against
+what enforces it: the tracker's expiry and reservation time and the rate
+limiter's buckets are fixed when the adapter is built too, and were
+digested from the `config` the same way (a lowered `expiry_minutes` did
+shorten checkpoints the adapter's own `create_checkpoint` took, and no
+other).
 
 - Fix (`adapter.py`), after round 11 #5's snapshot of profiles ("to
   change a profile, build an adapter with it"): the adapter keeps copies
-  of both policies when it is built, enforces them and digests them.
+  of the policies, the expiry, the reservation time and the rate limits
+  when it is built, enforces them and digests them. `strict_mode`,
+  `approval` (#5) and `check_outputs` are read at each call, by the call
+  and the digest alike.
 - Tests: `TestConfigurationChangedAfterBuild::
   test_a_destination_policy_changed_later_is_not_recorded_as_in_force`
   and `test_a_grounding_policy_changed_later_is_not_recorded_as_in_force`
-  (set later and cleared later each): all 4 fail on 80f1cdb0.
+  (set later and cleared later each), and
+  `test_settings_fixed_at_the_build_are_recorded_as_built` (the expiry,
+  the reservation and the rate limits): all 7 fail on 80f1cdb0.
 
 ### 7. The lint missed a stop tool the layer's later profiles refuse (low)
 
@@ -9751,7 +9762,9 @@ value after a CR and an escaped tab.
   escaped_tab}` and `cookie_header_empty_cr_then_no_blank`, under bash 5,
   `sh` and `/bin/bash` 3.2 (`test_skill_hooks.py::test_secret_scan_vectors`),
   and `cookie_header_cr_then_escaped_tab` in both redactors: they fail on
-  80f1cdb0.
+  80f1cdb0. `cookie_header_{lf,crlf}_blank_line_then_space` (an empty
+  line ends the header) fail under bash and `sh` on a first version of
+  the fix that read an empty record as no line, and pass on the fix.
 
 ### 9. A value after an empty Cookie header (low)
 
