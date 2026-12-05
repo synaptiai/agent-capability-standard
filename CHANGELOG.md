@@ -1502,11 +1502,12 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   confirmed 30, 17, 15, 18 and 21 new medium defects (130 confirmed
   defects in all, every one fixed) and stopped at their cap without
   converging; many were in reading shell text. The review of the layers
-  outside shell reading has not converged either: round 6, on the
-  Standard Agents binding and the TypeScript package, confirmed 3 new
-  medium defects, and the redactors, the SDK adapter's permission callback
-  and checkpoint recorder, and the hooks' handling of their own records
-  have had no round since round 5. Rely on Claude Code's strict sandbox as
+  outside shell reading (the Standard Agents binding and the TypeScript
+  package, the redactors, the SDK adapter's permission callback and
+  checkpoint recorder, and the hooks' handling of their own records) has
+  not converged either: rounds 9 to 12 confirmed 6, 7, 5 and 1 new medium
+  defects, every one fixed, and round 12 was the last round the review
+  allowed. Rely on Claude Code's strict sandbox as
   the boundary for Bash
   ([SECURITY.md §5.5](spec/SECURITY.md#55-hooks-and-the-safety-layer-class)).
 - <a id="upgrade-jq-marker"></a>Plugin hooks (released with plugin 3.0.0): the PreToolUse hook reads only

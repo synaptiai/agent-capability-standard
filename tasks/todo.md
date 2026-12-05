@@ -423,9 +423,10 @@ findings file and the PVC review, checked against the tree.
       packages will be published, RFC-0013's open questions link #164
       and #239, and this plan.
 - [ ] The wheels pull request.
-- [ ] Security rounds, from round 9, until two rounds in a row confirm
-      nothing of medium severity or higher, or until round 12 (rounds 9
-      to 11 have run; each confirmed medium defects).
+- [x] Security rounds, from round 9, until two rounds in a row confirm
+      nothing of medium severity or higher, or until round 12. Rounds 9
+      to 12 ran; each confirmed medium defects, so the review ended at
+      round 12 without converging.
 - [ ] Triage of all open issues.
 
 *Maintainer setup before the tag.*

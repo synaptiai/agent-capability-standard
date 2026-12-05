@@ -9793,16 +9793,18 @@ that starts with neither a space nor a tab, which the shell scan passed.
 ### 10. Redaction kept escaped token characters (low)
 
 Both redactors kept a signed URL's signature after `&` written as
-`&amp;`, `&#38;` or `&#x26;` (round 10 #8 read `&amp;`
-only), and the rest of a signature, a bearer token or an `Authorization`
-credential on the next line after `\/`, `+` or `=`. All three
-refusal rules, which read the escapes decoded, refused them.
+`\u0026amp;`, `\u0026#38;` or `\u0026#x26;` (round 10 #8 read `&amp;`,
+`&#38;` and `&#x26;` with a plain `&` only), the rest of a signature after
+`\u002b` or `\u003d`, and the rest of a bearer token or an
+`Authorization` credential on the next line after `\/`, `\u002b` or
+`\u003d`. All three refusal rules, which read the escapes decoded,
+refused them.
 
 - Fix (`redaction.py`, `redact.ts`): one token character class
   (`_TOKEN_CHAR`/`TOKEN_CHAR`) holding those escapes, used by the
   signature, the bearer token and the next-line credential, and the
-  signed URL's parameter read after `&` or `&` before `amp;`, `#38;`
-  or `#x26;`. The shell scan needed no change.
+  signed URL's parameter read after `&` or `\u0026` before `amp;`,
+  `#38;` or `#x26;`. The shell scan needed no change.
 - Tests: 9 conformance vectors
   (`signed_url_after_an_escaped_{html_ampersand,decimal_reference,
   hex_reference}`, `signature_holding_an_escaped_{plus,equals}`,
@@ -9813,19 +9815,61 @@ refusal rules, which read the escapes decoded, refused them.
 On the code before #8 to #10, the vector runners failed 30 Python and
 shell tests and 22 TypeScript tests, all on the new vectors; after the
 fixes all pass. On the finder's three-way harness (1,315 texts in seven
-files), the fixed code flags no text that 80f1cdb0 did not flag. The 17
-vectors marked
-`kept_by_redaction` are the only cases where redaction keeps part of
-what the rule refuses, as the vector file says.
+files), the fixed code flags no text that 80f1cdb0 did not flag. The
+vectors marked `kept_by_redaction`, 17 in `credentials.json` and 21 in
+`redact.json`, are the only cases where redaction keeps part of what the
+rule refuses, as both vector files say.
 
 ### Documentation
 
 `spec/SECURITY.md` (copies of the wrapped options, the Cookie line breaks,
 escaped token characters, and §5.5: rounds 9 to 12 and the statement that
 the review has not converged), `hooks/README.md` (the tracked marker, the
-Cookie line breaks, `&`), `docs/integrations/claude_agent_sdk.md`
+Cookie line breaks, `\u0026`), `docs/integrations/claude_agent_sdk.md`
 (the tracker's state file, copies of the wrapped options, settings changed
 on a built adapter), `docs/integrations/standard_agents.md` (a rejection
 racing the call, nested calls after the composite, the F506 row), the
 module docs of `redaction.py` and `redact.ts`, `tasks/todo.md` (the round
 table) and `CHANGELOG.md` (Fixed, and the Upgrading entries).
+
+### Review of the fixes (pull request #255)
+
+A review of the pull request that fixes this round found 12 defects in the
+fixes and the records; all are fixed on the same branch.
+
+- The marker's identity check skipped index entries holding a line break
+  or the byte 0x01, so a marker tracked through a directory named with one
+  still authorised a call (medium), and `GIT_LITERAL_PATHSPECS=1` made the
+  index listing empty (low). Both hooks and the Python tracker read the
+  NUL-separated list without skipping any entry, and run git without the
+  four pathspec variables. Tests: 4 hook cases and 3 tracker cases, which
+  failed on 025fb84f (the tracker's 0x01 case is a control that passes).
+- The PreToolUse hook and the permission callback of wrapped options read
+  `approval` and `strict_mode` when the options were wrapped, while the
+  records read them at each call (medium). Both now read them when a call
+  is decided, as the records do; the SDK guide says when each setting is
+  read. A `can_use_tool` set on wrapped options or a copy after the wrap
+  replaced the layer's callback, and `permission_prompt_tool_name="stdio"`
+  was accepted beside any callback (low); the hook now refuses every call
+  (R407) while either holds. Tests: 3 for the settings and 3 for the
+  callback, which failed on 91166f0e.
+- Redaction kept a Cookie value continued after a real CR and an escaped
+  LF, or the reverse, which all three refusal rules refuse (medium for the
+  fold after an empty value, a regression of this round's #9; low for a
+  non-empty header, present on 80f1cdb0), and the shell scan read an
+  escaped CR, a real LF and a blank as two line breaks (low). One line
+  break is now a CR and an LF, an LF or a CR alone, each part real or
+  escaped, in redaction and in all five copies of the shell scan. Tests:
+  16 conformance vectors; on c89e572e the runners failed 22
+  Python and shell tests and 12 TypeScript tests.
+- In the binding, a rejection by the approver who approved, written while
+  the call marked the approval used, stopped the call but left the
+  approval in the round (low). `consumeApproval`, on finding the
+  rejection, clears that approver's approval, so the rejection replaces it
+  as the decision of 4 December 2026 says. Test: one interleaving case,
+  which failed on 67e0137b.
+- Records: #10 above had lost its JSON escapes; the checklist in
+  `tasks/todo.md` still said rounds 9 to 11; the Upgrading entry on the
+  review said no round had run on the redactors, the adapter or the hooks'
+  records since round 5, against `spec/SECURITY.md` §5.5; and #10 counted
+  17 vectors kept by redaction where the two vector files mark 38.
