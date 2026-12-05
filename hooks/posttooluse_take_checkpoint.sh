@@ -260,7 +260,13 @@ split_words() {
 # off, for at most 5 seconds (the pre-tool-use hook's function, kept the same
 # by a test).
 hgit() {
-  GIT_NO_LAZY_FETCH=1 bounded git -c core.fsmonitor=false -c core.hooksPath=/dev/null "$@"
+  # Without the variables that change how git reads a pathspec: with
+  # GIT_LITERAL_PATHSPECS=1, git reads ':/' as a file of that name, and a read
+  # of the whole index lists nothing.
+  (
+    unset GIT_LITERAL_PATHSPECS GIT_GLOB_PATHSPECS GIT_NOGLOB_PATHSPECS GIT_ICASE_PATHSPECS
+    GIT_NO_LAZY_FETCH=1 bounded git -c core.fsmonitor=false -c core.hooksPath=/dev/null "$@"
+  )
 }
 
 # BEGIN call-place (the same in the pre-tool-use hook and the take hook; tests/test_hook_lists_match_mapper.py keeps them so)

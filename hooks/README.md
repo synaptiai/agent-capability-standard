@@ -589,7 +589,10 @@ Then:
   ASCII, are compared with the file the hook opens by device and inode, so
   a tracked `.claude/CHECKPOINT.OK`, `.CLAUDE/checkpoint.ok` or
   `checkpoint.o` with the Kelvin sign, which a case-insensitive file system
-  opens as the marker, counts as tracked;
+  opens as the marker, counts as tracked, and so does one under a
+  directory whose name holds a line break or another control byte; the
+  hook's git calls ignore `GIT_LITERAL_PATHSPECS` and the other variables
+  that change how git reads a pathspec;
   the git directory git finds there must be one git made for a work tree,
   since a repository can ship `.claude` itself as a git directory whose
   index would answer and whose config names a program git runs; where git

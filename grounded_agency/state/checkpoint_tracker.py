@@ -275,8 +275,10 @@ def _may_name(entry: bytes, name: str) -> bool:
     ``name``: its last name is ``name`` in any ASCII letter case, or it
     holds a byte outside ASCII (a case-insensitive file system folds
     letters past ASCII too, such as the Kelvin sign as k, and HFS+ ignores
-    some code points). The file it names is then compared by identity."""
-    if not entry or b"\n" in entry:
+    some code points). The file it names is then compared by identity. An
+    entry may hold any byte but NUL, a line break included: a directory
+    named ``X<LF>Y`` is opened as ``x<LF>y`` too."""
+    if not entry:
         return False
     if not entry.isascii():
         return True

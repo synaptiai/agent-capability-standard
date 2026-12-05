@@ -813,7 +813,13 @@ long_option_of() {
 # reads as git cannot say). posttooluse_take_checkpoint.sh holds the same
 # function.
 hgit() {
-  GIT_NO_LAZY_FETCH=1 bounded git -c core.fsmonitor=false -c core.hooksPath=/dev/null "$@"
+  # Without the variables that change how git reads a pathspec: with
+  # GIT_LITERAL_PATHSPECS=1, git reads ':/' as a file of that name, and a read
+  # of the whole index lists nothing.
+  (
+    unset GIT_LITERAL_PATHSPECS GIT_GLOB_PATHSPECS GIT_NOGLOB_PATHSPECS GIT_ICASE_PATHSPECS
+    GIT_NO_LAZY_FETCH=1 bounded git -c core.fsmonitor=false -c core.hooksPath=/dev/null "$@"
+  )
 }
 
 # BEGIN call-place (the same in the pre-tool-use hook and the take hook; tests/test_hook_lists_match_mapper.py keeps them so)
@@ -3442,21 +3448,33 @@ fi
 # So the question is asked of the file the hook opens, not of a spelling:
 # each index entry that could be opened as $2 is compared with it by device
 # and inode (test -ef), each whose last name is checkpoint.ok in any ASCII
-# letter case and each that holds a byte outside ASCII (a name that holds a
-# line break is none of them). git lists the whole index, from the
-# directory $1, with paths relative to it (-z: as stored, not quoted).
+# letter case and each that holds a byte outside ASCII. git lists the whole
+# index, from the directory $1, with paths relative to it (-z: as stored,
+# not quoted). A name may hold any byte but NUL, a line break included (a
+# directory X<LF>Y is opened as x<LF>y too), so the list's NULs and line
+# breaks are swapped for grep, which reads lines, and swapped back, and each
+# entry is read up to its NUL.
 # Status 0: an entry is the marker; 1: none is; any other: git did not
 # list the index (its status, or 124 when stopped at its time bound).
 tracked_as_marker() {
-  local listed entry status=0
-  listed=$(hgit -C "$1" ls-files -z -- ':/' 2> /dev/null | LC_ALL=C tr '\n\000' '\001\n' \
-    | { LC_ALL=C grep -a -i -e "$SECRET_HIGH" -e '^checkpoint\.ok$' -e '/checkpoint\.ok$' || [ "$?" = 1 ]; }) || status=$?
-  [ "$status" = 0 ] || return "$status"
-  while IFS= read -r entry; do
-    case "$entry" in '' | *$'\001'*) continue ;; esac
-    [ "$1/$entry" -ef "$2" ] && return 0
-  done <<< "$listed"
-  return 1
+  local status
+  hgit -C "$1" ls-files -z -- ':/' 2> /dev/null | LC_ALL=C tr '\n\000' '\000\n' \
+    | { LC_ALL=C grep -a -i -e "$SECRET_HIGH" -e '^checkpoint\.ok$' -e '/checkpoint\.ok$' || [ "$?" = 1 ]; } \
+    | LC_ALL=C tr '\n\000' '\000\n' | marker_listed "$1" "$2"
+  status=("${PIPESTATUS[@]}")
+  [ "${status[0]}" = 0 ] || return "${status[0]}"
+  [ "${status[1]}" = 0 ] && [ "${status[2]}" = 0 ] && [ "${status[3]}" = 0 ] || return 2
+  return "${status[4]}"
+}
+# Whether an entry of the NUL-terminated list on the input, a path relative
+# to the directory $1, is the file $2. The list is read to its end, so git
+# is not stopped by a closed pipe. Status 0: one is; 1: none is.
+marker_listed() {
+  local entry found=1
+  while IFS= read -r -d '' entry; do
+    [ "$found" = 1 ] && [ -n "$entry" ] && [ "$1/$entry" -ef "$2" ] && found=0
+  done
+  return "$found"
 }
 
 found=0

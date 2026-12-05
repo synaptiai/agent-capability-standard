@@ -44,11 +44,26 @@ def git_program() -> str | None:
     return None
 
 
+# The variables that change how git reads a pathspec: the layer's own
+# reads name ':/' (the whole index) and literal paths, and read them as git
+# does by default.
+PATHSPEC_VARIABLES = (
+    "GIT_LITERAL_PATHSPECS",
+    "GIT_GLOB_PATHSPECS",
+    "GIT_NOGLOB_PATHSPECS",
+    "GIT_ICASE_PATHSPECS",
+)
+
+
 def safe_git_environment() -> dict[str, str]:
     """This process's environment with lazy fetching turned off
-    (``GIT_NO_LAZY_FETCH``): a command the layer runs never asks a promisor
-    remote for an object."""
-    return {**os.environ, "GIT_NO_LAZY_FETCH": "1"}
+    (``GIT_NO_LAZY_FETCH``), so a command the layer runs never asks a
+    promisor remote for an object, and without the variables that change
+    how git reads a pathspec (``PATHSPEC_VARIABLES``): with
+    ``GIT_LITERAL_PATHSPECS=1`` git reads ``:/`` as a file of that name, and
+    a read of the whole index lists nothing."""
+    env = {k: v for k, v in os.environ.items() if k not in PATHSPEC_VARIABLES}
+    return {**env, "GIT_NO_LAZY_FETCH": "1"}
 
 
 def git_dir_is_made(git_dir: str) -> bool:

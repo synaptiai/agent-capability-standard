@@ -773,8 +773,10 @@ def _gated_hook(
     approval: str | None = None,
     path: str | None = None,
     timeout: float = 30,
+    extra_env: dict[str, str] | None = None,
 ) -> subprocess.CompletedProcess[str]:
     env = os.environ.copy()
+    env.update(extra_env or {})
     env["CLAUDE_PROJECT_DIR"] = str(project_dir)
     env.pop("ACS_HOOK_APPROVAL", None)
     if approval is not None:
@@ -1590,6 +1592,91 @@ class TestShellHookTrustsOnlyItsOwnRecords:
             assert "tracked by git" in result.stderr, (mode, result.stderr)
         assert (victim / ".claude" / "checkpoint.ok").exists()
         assert not (victim / ".claude" / "checkpoints" / "used").exists()
+        assert (victim / "app.txt").exists()
+
+    @pytest.mark.parametrize("byte", ["\n", "\x01"])
+    def test_a_marker_tracked_through_a_folded_directory_holding_a_control_byte_authorises_nothing(
+        self, tmp_path: Path, byte: str
+    ):
+        """Review of #255: a tracked .claude links to the directory
+        x<byte>y, and the marker is shipped as X<byte>Y/checkpoint.ok, which
+        a case-insensitive file system writes into x<byte>y. The hook's
+        filter of the index dropped every entry holding a line break or
+        0x01, so the marker authorised a call."""
+        low, up = f"x{byte}y", f"X{byte}Y"
+        probe = tmp_path / "probe"
+        (probe / low).mkdir(parents=True)
+        if not (probe / up).is_dir():
+            pytest.skip("the file system does not fold this name")
+        upstream = _repo(tmp_path / "upstream")
+        (upstream / low).mkdir()
+        (upstream / low / "keep").write_text("k")
+        (upstream / ".claude").symlink_to(low)
+        _git(upstream, "add", "-A")
+        _git(upstream, "commit", "-q", "-m", "linked")
+        _git(upstream, "checkout", "-q", "-b", "ship")
+        now = int(time.time())
+        blob = (
+            subprocess.run(
+                ["git", "-C", str(upstream), "hash-object", "-w", "--stdin"],
+                input=json.dumps(
+                    {
+                        "checkpoint_id": "x",
+                        "created_at": now - 60,
+                        "expires_at": now + 1740,
+                    }
+                ).encode(),
+                capture_output=True,
+                check=True,
+                timeout=60,
+            )
+            .stdout.decode()
+            .strip()
+        )
+        _git(
+            upstream,
+            "update-index",
+            "--add",
+            "--cacheinfo",
+            f"100644,{blob},{up}/checkpoint.ok",
+        )
+        _git(upstream, "commit", "-q", "-m", "ship")
+        _git(upstream, "checkout", "-q", "-f", "-")
+        victim = tmp_path / "victim"
+        subprocess.run(
+            ["git", "clone", "-q", str(upstream), str(victim)],
+            check=True,
+            capture_output=True,
+            timeout=60,
+        )
+        _git(victim, "fetch", "-q", "origin", "ship")
+        _git(victim, "checkout", "-q", "FETCH_HEAD")
+        assert (victim / ".claude" / "checkpoint.ok").is_file()
+        result = _gated_hook(_bypass(_bash("rm -f app.txt")), victim, approval="off")
+        assert result.returncode == 2, (result.stdout, result.stderr)
+        assert "tracked by git" in result.stderr
+        assert (victim / "app.txt").exists()
+
+    def test_a_tracked_marker_is_found_under_literal_pathspecs(self, tmp_path: Path):
+        """Review of #255: with GIT_LITERAL_PATHSPECS=1 in the person's
+        environment, git read the hook's ':/' as a file of that name and
+        listed nothing, so a tracked marker read as untracked."""
+        _ship_records(tmp_path / "upstream", tmp_path / "victim")
+        victim = tmp_path / "victim"
+        for name in (
+            "GIT_LITERAL_PATHSPECS",
+            "GIT_GLOB_PATHSPECS",
+            "GIT_NOGLOB_PATHSPECS",
+            "GIT_ICASE_PATHSPECS",
+        ):
+            result = _gated_hook(
+                _bypass(_bash("rm -rf app.txt")),
+                victim,
+                approval="off",
+                extra_env={name: "1"},
+            )
+            assert result.returncode == 2, (name, result.stderr)
+            assert "tracked by git" in result.stderr, (name, result.stderr)
         assert (victim / "app.txt").exists()
 
     def test_an_untracked_marker_beside_tracked_files_still_authorises_one_call(

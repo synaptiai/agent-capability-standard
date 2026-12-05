@@ -231,7 +231,7 @@ def test_both_checkpoint_hooks_run_git_alike() -> None:
     """Both hooks run git as hgit does (no fsmonitor program, no hook, no
     lazy fetch), the same options as the SDK's SAFE_GIT_OPTIONS, and take
     the same git directories for ones git made for a work tree."""
-    from grounded_agency.utils.git import SAFE_GIT_OPTIONS
+    from grounded_agency.utils.git import PATHSPEC_VARIABLES, SAFE_GIT_OPTIONS
 
     take = (HOOK.parent / "posttooluse_take_checkpoint.sh").read_text(encoding="utf-8")
     pattern = re.compile(r"^hgit\(\) \{\n.*?^\}\n", re.MULTILINE | re.DOTALL)
@@ -240,6 +240,8 @@ def test_both_checkpoint_hooks_run_git_alike() -> None:
     assert pre_fn.group(0) == take_fn.group(0)
     assert " ".join(SAFE_GIT_OPTIONS) in pre_fn.group(0)
     assert "GIT_NO_LAZY_FETCH=1" in pre_fn.group(0)
+    # The variables the SDK's safe_git_environment drops, unset alike.
+    assert f"unset {' '.join(PATHSPEC_VARIABLES)}" in pre_fn.group(0)
     made = "*/.git | */.git/worktrees/* | */.git/modules/*)"
     assert made in TEXT and made in take
     rollback = (HOOK.parents[1] / "skills" / "rollback" / "SKILL.md").read_text()

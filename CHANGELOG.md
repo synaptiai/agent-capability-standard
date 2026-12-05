@@ -2160,8 +2160,11 @@ that works with v2.0.0, each linked to its entry under Upgrading.
 - Plugin, a tracked marker (Fixed, security round 12): the pre-tool-use
   hook counts the checkpoint marker as tracked by git when the index holds
   any name that is the same file on disk (`.claude/CHECKPOINT.OK` on a
-  file system that folds case), and the SDK's checkpoint tracker does the
-  same for its state file; such a marker authorises no call.
+  file system that folds case, or a name under a directory whose name
+  holds a line break), and the SDK's checkpoint tracker does the same for
+  its state file; such a marker authorises no call. The hooks' and the
+  SDK's own git calls ignore `GIT_LITERAL_PATHSPECS`,
+  `GIT_GLOB_PATHSPECS`, `GIT_NOGLOB_PATHSPECS` and `GIT_ICASE_PATHSPECS`.
 
 **Standard Agents binding and TypeScript package.**
 
