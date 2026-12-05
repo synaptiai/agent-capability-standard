@@ -398,7 +398,10 @@ export async function decideApproval(
  * context" (Runtime, Durable Key-Value Store), so at least one of the two
  * sees the other: a rejection the endpoint reports as recorded always stops
  * the call. When this side sees one, the request is stored again without
- * `used_at`, so it reads as rejected.
+ * `used_at`, so it reads as rejected, and the call used no approval: a
+ * rejection by an approver who had approved replaces their approval (the
+ * maintainer's decision of 4 December 2026), here as in `decideApproval`,
+ * which may have seen `used_at` first and left it.
  */
 export async function consumeApproval(
   store: Store,
@@ -407,7 +410,11 @@ export async function consumeApproval(
 ): Promise<ApprovalDecision | null> {
   const stored: ApprovalRecord = { ...record, decisions: [] };
   await store.setValue(KEYS.approval(record.digest), { ...stored, used_at: now });
-  const rejection = await store.getValue<ApprovalDecision>(KEYS.rejected(record.digest, approvalRound(record)));
-  if (rejection) await store.setValue(KEYS.approval(record.digest), stored);
+  const round = approvalRound(record);
+  const rejection = await store.getValue<ApprovalDecision>(KEYS.rejected(record.digest, round));
+  if (rejection) {
+    await store.setValue(KEYS.approval(record.digest), stored);
+    await store.setValue(KEYS.approvedBy(record.digest, round, rejection.approver), null);
+  }
   return rejection;
 }

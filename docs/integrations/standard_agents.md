@@ -636,7 +636,9 @@ flowchart TB
   rejection that arrives while the call is using the approval is answered
   409, as one by another approver is: the approval is cleared only once the
   request reads unused after the rejection is stored, so the round the call
-  used keeps the approval it counted, beside the rejection. Each decision
+  used keeps the approval it counted, beside the rejection. A call that
+  finds the rejection is refused and used no approval: the rejection then
+  replaces the approval, whatever the endpoint answered. Each decision
   has its own `decision_id`, a rejection's apart from the same approver's
   approval.
 - **The settings are part of the tool.** The role, the number of approvers

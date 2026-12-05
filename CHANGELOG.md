@@ -2466,8 +2466,9 @@ that works with v2.0.0, each linked to its entry under Upgrading.
 - Binding (Fixed, security round 12): a rejection by the approver whose
   approval a call is using, arriving while the call uses it, is answered
   409, as one by another approver is, and the round the call used keeps
-  the approval beside the rejection; a rejection before the call replaces
-  the approval under a `decision_id` of its own. A nested
+  the approval beside the rejection; a rejection that stops the call, or
+  that arrives before it, replaces the approval, under a `decision_id` of
+  its own. A nested
   grounded call covered by a composite is refused (F504) when it would
   start after the composite's own call ended, and a nested composite
   covers no call once the composite that covered it has ended.
