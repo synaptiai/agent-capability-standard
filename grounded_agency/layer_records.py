@@ -66,6 +66,7 @@ import re
 import stat
 import subprocess
 import sys
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -94,6 +95,16 @@ PROJECT_RECORDS: tuple[tuple[str, bool], ...] = (
 # checkpoint key, the entered commits and the audit head's anchor. These are
 # denied to reads as well as to writes.
 GIT_DIR_RECORDS: tuple[tuple[str, bool], ...] = (("acs", True),)
+
+# grounded_agency.utils.git.PATHSPEC_VARIABLES, repeated here so that this
+# file imports nothing from the package (a test keeps the two equal): git
+# runs without them.
+_PATHSPEC_VARIABLES: tuple[str, ...] = (
+    "GIT_LITERAL_PATHSPECS",
+    "GIT_GLOB_PATHSPECS",
+    "GIT_NOGLOB_PATHSPECS",
+    "GIT_ICASE_PATHSPECS",
+)
 
 # grounded_agency.utils.git.SAFE_GIT_OPTIONS, repeated here so that this file
 # imports nothing from the package (a test keeps the two equal).
@@ -159,7 +170,10 @@ def _git_line(project: str, option: str, empty: bool = False) -> str | None:
             ],
             stdin=subprocess.DEVNULL,
             capture_output=True,
-            env={**os.environ, "GIT_NO_LAZY_FETCH": "1"},
+            env={
+                **{k: v for k, v in os.environ.items() if k not in _PATHSPEC_VARIABLES},
+                "GIT_NO_LAZY_FETCH": "1",
+            },
             timeout=_GIT_TIMEOUT,
             check=False,
         )
@@ -271,7 +285,7 @@ def _git_env_true(value: str | None) -> bool:
     return digits.strip("0") != ""
 
 
-def _is_git_directory(directory: str) -> bool:
+def _is_git_directory(directory: str, environ: Mapping[str, str] | None = None) -> bool:
     """Whether git's discovery stops at ``directory`` as at a git directory
     (is_git_directory), or stops there with exit 128. It needs a valid
     ``HEAD`` (validate_headref: a link into ``refs/``, ``ref:`` and git's
@@ -301,7 +315,8 @@ def _is_git_directory(directory: str) -> bool:
                 return False
     except OSError:
         return False
-    common = os.environ.get("GIT_COMMON_DIR")
+    env = os.environ if environ is None else environ
+    common = env.get("GIT_COMMON_DIR")
     commondir = os.path.join(directory, "commondir")
     if common is None and os.path.exists(commondir):
         try:
@@ -319,13 +334,15 @@ def _is_git_directory(directory: str) -> bool:
             return True
     if common is None:
         common = directory
-    objects = os.environ.get("GIT_OBJECT_DIRECTORY")
+    objects = env.get("GIT_OBJECT_DIRECTORY")
     if objects is None:
         objects = f"{common}/objects"
     return os.access(objects, os.X_OK) and os.access(f"{common}/refs", os.X_OK)
 
 
-def refused_repository(checkout: str) -> str | None:
+def refused_repository(
+    checkout: str, environ: Mapping[str, str] | None = None
+) -> str | None:
     """Where a repository is at ``checkout`` although git said there is none
     (exit 128), or None: a ``GIT_DIR``, else a ``.git`` in ``checkout`` or a
     directory above it, or a directory there that is itself a git directory
@@ -337,24 +354,24 @@ def refused_repository(checkout: str) -> str | None:
     repository it refuses (a bad configuration line, a
     ``repositoryformatversion`` it does not know, an invalid ``HEAD``,
     dubious ownership). The hooks' ``refused_repository`` reads it the same
-    way."""
-    where: str | None = os.environ.get("GIT_DIR") or None
+    way. git's variables are read from ``environ`` (this process's
+    environment by default): pass the one git ran with."""
+    env = os.environ if environ is None else environ
+    where: str | None = env.get("GIT_DIR") or None
     if where is None:
         ceilings = {
             os.path.realpath(c)
-            for c in os.environ.get("GIT_CEILING_DIRECTORIES", "").split(os.pathsep)
+            for c in env.get("GIT_CEILING_DIRECTORIES", "").split(os.pathsep)
             if os.path.isabs(c)
         }
-        one_filesystem = not _git_env_true(
-            os.environ.get("GIT_DISCOVERY_ACROSS_FILESYSTEM")
-        )
+        one_filesystem = not _git_env_true(env.get("GIT_DISCOVERY_ACROSS_FILESYSTEM"))
         device = _device(checkout)
         directory = checkout
         while True:
             if os.path.lexists(os.path.join(directory, ".git")):
                 where = os.path.join(directory, ".git")
                 break
-            if _is_git_directory(directory):
+            if _is_git_directory(directory, env):
                 where = directory
                 break
             parent = os.path.dirname(directory)

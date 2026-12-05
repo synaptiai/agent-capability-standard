@@ -14,7 +14,7 @@
  */
 import type { AgentDefinition } from '@standardagents/spec';
 import { agentsApply, annotationRecord, checkBindings, joinFlags, type BindingDiagnostic } from '@synaptiai/acs-core';
-import { ANNOTATION_KEY, computedFlags, statedName } from './grounded.js';
+import { ANNOTATION_KEY, computedFlags, refusedForLayerProfiles, statedName } from './grounded.js';
 import type { CapabilityId, SafetyFlags } from './ontology.js';
 
 /** The prompt-side options that act when a named tool is called. */
@@ -162,7 +162,9 @@ export function lintPromptTools(
  * parent the model's text for an action that never ran. Tying one to a tool
  * that is unbound, has a prerequisite, or needs a checkpoint or approval is
  * F506: for a tool defined here, by the flags it computed, those the applied
- * domain profiles raise included (§5.21.3), as its calls are refused. Bind a
+ * domain profiles raise included (§5.21.3), as its calls are refused; and
+ * for a grounded tool defined before `configureLayer` changed the layer's
+ * profiles, which refuses every call (R407). Bind a
  * `controlTool`, which is never refused, that the model calls once the gated
  * one has succeeded.
  */
@@ -188,6 +190,21 @@ export function lintAgentBindings(
     const named: Record<string, string | null> = { ...offered };
     for (const { tool } of hostActions) if (!Object.hasOwn(named, tool)) setOwn(named, tool, null);
     const { diagnostics } = checkBindings(records, { offered: named, hostActions, raised });
+    // A grounded tool defined before the layer's domain profiles changed
+    // refuses every call (R407), whatever flags it computed then.
+    const reported = new Set(diagnostics.filter((d) => d.code === 'F506').map((d) => `${d.location.action}\0${d.location.tool}`));
+    for (const { action, tool } of hostActions) {
+      const offeredTool = Object.hasOwn(tools, tool) ? tools[tool] : undefined;
+      if (offeredTool === undefined || !refusedForLayerProfiles(offeredTool) || reported.has(`${action}\0${tool}`)) continue;
+      diagnostics.push({
+        code: 'F506',
+        name: 'GATED_CONTROL_ACTION',
+        severity: 'error',
+        message:
+          "the layer's domain profiles changed (configureLayer) after the tool was defined, so it refuses every call (R407) and the action would follow a refused call; define the agent's tools after configureLayer",
+        location: { action, tool },
+      } as BindingDiagnostic);
+    }
     for (const d of diagnostics) {
       if (d.code !== 'F506') continue;
       const binding = d.location.action as ToolBinding;

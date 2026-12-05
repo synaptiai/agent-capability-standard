@@ -146,6 +146,44 @@ describe('a rejection recorded while an approved call is starting', () => {
     expect((await readCheckpoints(t.state)).map((c) => c.valid)).toEqual([true]);
   });
 
+  it('a rejection by the approver who approved, that stops the call, replaces their approval', async () => {
+    // Review of #255: as above, but the rejecting approver is alice, who
+    // approved. The call sees the rejection and is refused, so it used no
+    // approval; the rejection replaces hers (the maintainer's decision of
+    // 4 December 2026), whatever the endpoint answered.
+    const { t, d } = await approved();
+    let reached!: () => void;
+    const atWrite = new Promise<void>((resolve) => (reached = resolve));
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const endpoint = intercept(t, {
+      beforeSet: async (key) => {
+        if (key === KEYS.rejected(d, 1)) {
+          reached();
+          await gate;
+        }
+      },
+    });
+    const answer = post(endpoint, 'alice', { digest: d, round: 1, decision: 'rejected' });
+    await atWrite;
+    const tool = intercept(t, {
+      afterSet: async (key, value) => {
+        if (key === KEYS.approval(d) && (value as ApprovalRecord).used_at !== undefined) {
+          release();
+          await answer;
+        }
+      },
+    });
+    const result = await writeConfig.execute(tool, CHANGE);
+    await answer;
+
+    expect(result).toMatchObject({ status: 'error', error_code: 'F502' });
+    expect(t.files.get(SETTINGS_PATH)).toBe('{"retries":"3"}');
+    const record = await readApproval(t.state, d);
+    expect(record && approvalState(record, Date.now())).toBe('rejected');
+    expect(record?.decisions.map((x) => [x.approver, x.decision])).toEqual([['alice', 'rejected']]);
+  });
+
   it('answers 409, not "rejected", when recorded after the call passed its checks', async () => {
     const { t, reject } = await approved();
     let answer: unknown;

@@ -413,6 +413,12 @@ const EFFECTIVE = new WeakMap<object, SafetyFlags>();
  */
 const BY_EXECUTE = new WeakMap<object, object>();
 
+/**
+ * The layer's domain profiles each grounded tool defined here was defined
+ * under (`layerProfiles()` then), which its flags were computed with.
+ */
+const DEFINED_UNDER = new WeakMap<object, unknown>();
+
 /** The definition `tool` is, or is a copy of by its `execute` wrapper; undefined for any other tool. */
 function definitionOf(tool: object): object | undefined {
   if (EFFECTIVE.has(tool)) return tool;
@@ -432,6 +438,17 @@ function definitionOf(tool: object): object | undefined {
 export function computedFlags(tool: object): SafetyFlags | undefined {
   const definition = definitionOf(tool);
   return definition === undefined ? undefined : EFFECTIVE.get(definition);
+}
+
+/**
+ * Whether `tool`, a grounded tool defined here (or a copy that keeps its
+ * `execute`), was defined under other domain profiles of the layer than
+ * those in force now (`configureLayer` changed them since): it refuses
+ * every call (R407, §5.21.1), whatever flags it computed.
+ */
+export function refusedForLayerProfiles(tool: object): boolean {
+  const definition = definitionOf(tool);
+  return definition !== undefined && DEFINED_UNDER.has(definition) && DEFINED_UNDER.get(definition) !== layerProfiles();
 }
 
 /**
@@ -586,11 +603,20 @@ function atPointer(args: unknown, pointer: string): unknown {
 
 /**
  * Whether a composite's call is still running: its code's invocations are
- * nested calls only while it runs (§5.18.4). `execute` clears it once the
- * composite's own code has settled.
+ * nested calls only while it runs (§5.18.4). `execute` closes it once the
+ * composite's own code has settled. A composite whose call a running
+ * composite's token covered holds that one's authority, so its scope is
+ * open only while the covering one's is too.
  */
-interface CompositeScope {
-  open: boolean;
+class CompositeScope {
+  #running = true;
+  constructor(private readonly within: CompositeScope | null) {}
+  get open(): boolean {
+    return this.#running && (this.within === null || this.within.open);
+  }
+  close(): void {
+    this.#running = false;
+  }
 }
 
 /**
@@ -1452,6 +1478,8 @@ type Claim =
       enclosingMinimum: number | null;
       /** The domain profiles of the composites enclosing this call (§5.21.3). */
       enclosingProfiles: readonly BindingProfiles[];
+      /** The scope of the running composite whose token covered this call, or null (§5.18.4). */
+      covering: CompositeScope | null;
       /**
        * The decisions in `authority` are a person's only: this call counted
        * only a person's, or the composite that covered it did (§5.21.3).
@@ -2117,6 +2145,7 @@ export function groundedTool<C extends CapabilityId, Args extends ToolArgs>(
         enclosingGrounding,
         enclosingMinimum,
         enclosingProfiles: rules.profiles,
+        covering: covered && token !== undefined ? token.scope : null,
         personAuthority: counts !== null ? needPerson : covered && token !== undefined && token.person,
         authority: counts ?? (covered && token !== undefined ? token.authority : null),
         checkpointed: used.checkpoint_id !== undefined || (covered && token !== undefined && token.checkpoint),
@@ -2217,10 +2246,29 @@ export function groundedTool<C extends CapabilityId, Args extends ToolArgs>(
       enclosingGrounding,
       enclosingMinimum,
       enclosingProfiles,
+      covering,
       personAuthority,
       authority,
       checkpointed,
     } = claim;
+    // A call a composite's token covers starts only while that composite
+    // still runs: its checks awaited the store after it took the token, and
+    // the composite may have settled meanwhile (§5.18.4). This is checked
+    // synchronously before the tool's code starts, as a nested plain call's
+    // is.
+    if (covering !== null && !covering.open) {
+      const result = refusal(
+        'F504',
+        name,
+        capability,
+        "The call of the composite that covered this one ended before it could start, so that call's approval and checkpoint no longer cover it (STANDARD 1.2.0 §5.18.4).",
+        `Wait for ${name} before the composite returns; or call ${name} as a call of its own.`,
+      );
+      await serially(state.threadId, () =>
+        completeTrace(state, started, { at: now(), status: 'refused', code: 'F504', error: result.error ?? 'F504' }, secrets),
+      ).catch(() => undefined);
+      return result;
+    }
     // The output rules for this call: the tool's own, then those of the
     // composites enclosing it (§5.20, §5.21.3), in the order a nested plain
     // call's are checked (contract, grounding, minimum confidence).
@@ -2231,9 +2279,10 @@ export function groundedTool<C extends CapabilityId, Args extends ToolArgs>(
     // record the outcome.
     let text: string;
     let output: CapabilityOutput<C>;
-    // Open while the tool's own code runs: its invocations are nested calls
-    // only until it settles (§5.18.4).
-    const scope: CompositeScope = { open: true };
+    // Open while the tool's own code runs, and the composite that covered
+    // its call, if any, still runs: its invocations are nested calls only
+    // until then (§5.18.4).
+    const scope = new CompositeScope(covering);
     try {
       const composite = nestingState(state, {
         name,
@@ -2260,7 +2309,7 @@ export function groundedTool<C extends CapabilityId, Args extends ToolArgs>(
       try {
         output = await options.execute(composite, args, call);
       } finally {
-        scope.open = false;
+        scope.close();
       }
       text = encodeCapabilityOutput(capability, output);
     } catch (cause) {
@@ -2437,6 +2486,7 @@ export function groundedTool<C extends CapabilityId, Args extends ToolArgs>(
   STATED_NAMES.set(definition, name);
   EFFECTIVE.set(definition, flags);
   BY_EXECUTE.set(definition.execute, definition);
+  DEFINED_UNDER.set(definition, fromLayer);
   POLICY.set(definition, policy);
   PERFORMS.set(definition, [...capabilities.map((capability) => ({ capability, risk })), ...nested]);
   if (person) PERSON.add(definition);

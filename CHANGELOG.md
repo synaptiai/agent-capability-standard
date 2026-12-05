@@ -1030,6 +1030,33 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   `AppliedProfiles.documents` returns a copy. A change made afterwards to
   the profile objects passed in applies to no flag and no
   `config_sha256`; to change a profile, build an adapter with it.
+- Python SDK, copies of wrapped options (Fixed, security round 12): a
+  copy of the options `wrap_options()` returned, made with
+  `dataclasses.replace`, `copy.copy` or `copy.deepcopy`, is read as
+  options the adapter wrapped: while one names a permission prompt tool,
+  or holds a `can_use_tool` other than the adapter's callback (one set
+  after the wrap), the PreToolUse hook refuses every call (R407); a copy
+  that holds a host's callback and was passed to `wrap_options()` again,
+  to change the callback, is not refused while it holds that callback. A change to a
+  copy that the boundary does not allow gives Bash its worst case. `wrap_options()` returns an instance of a subclass of the options
+  class, with the same name.
+- Python SDK, approval and strict mode (Changed, security round 12):
+  `approval` and `strict_mode` set on a built adapter's `config` apply from
+  the next call to the PreToolUse hook and the permission callback of
+  options already wrapped, as they do to the records; before, the hook
+  and the callback kept the values they had when the options were
+  wrapped.
+- Python SDK, configuration changed on a built adapter (Fixed, security
+  round 12): `approval="off"` set on the `config` of an adapter with
+  profiles, and `strict_mode=False` set on one whose profiles raise
+  `requires_checkpoint`, are not in force; an adapter built from a
+  configuration whose profiles were set beside `approval="off"` raises
+  `ValueError`. `allowed_destinations`, `grounding`, `expiry_minutes`,
+  `checkpoint_reservation_seconds` and `rate_limit` set or cleared on a
+  built adapter's `config` are not in force (an `expiry_minutes` lowered
+  later no longer shortens new checkpoints), and `config_sha256` names
+  the values the adapter was built with; to change one, build an adapter
+  with it.
 
 **Python SDK: evidence, workflows and coordination.**
 
@@ -1315,6 +1342,19 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   TypeScript rules no longer read on past an escaped line break that no
   blank follows, and all three refuse a cookie on a line that starts with
   a tab.
+- Redaction and the refusal rule (Changed, the maintainer's decision of 4
+  December 2026, and Fixed, security round 12): a line break before a
+  Cookie header's continuation line is a CR and an LF, an LF, or a CR
+  alone, each of the CR and the LF real or escaped in JSON text, in all
+  three rules and in redaction; the plugin's scan now refuses a cookie on
+  a line after a lone CR that starts with a space or a tab, and redaction
+  removes a value continued after a real CR and an escaped LF, or the
+  reverse. The Python and
+  TypeScript rules no longer refuse a value on the line after an empty
+  `Cookie:` that starts with neither. Redaction removes a signed URL's
+  signature after `\u0026amp;`, `\u0026#38;` or `\u0026#x26;`, and the
+  rest of a signature, a bearer token or an `Authorization` credential
+  after `\/`, `\u002b` or `\u003d`, which the refusal rules refused.
 - Reference executor: the saved state of a run that deferred steps holds two
   more members (`ahead`, and `parked` for a nested run that ended deferred);
   a state with deferrals that an earlier version saved still restores, but
@@ -1463,11 +1503,13 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   confirmed 30, 17, 15, 18 and 21 new medium defects (130 confirmed
   defects in all, every one fixed) and stopped at their cap without
   converging; many were in reading shell text. The review of the layers
-  outside shell reading has not converged either: round 6, on the
-  Standard Agents binding and the TypeScript package, confirmed 3 new
-  medium defects, and the redactors, the SDK adapter's permission callback
-  and checkpoint recorder, and the hooks' handling of their own records
-  have had no round since round 5. Rely on Claude Code's strict sandbox as
+  outside shell reading (the Standard Agents binding and the TypeScript
+  package, the redactors, the SDK adapter's permission callback and
+  checkpoint recorder, and the hooks' handling of their own records) has
+  not converged either: rounds 9 to 12 confirmed 6, 7, 5 and 1 new medium
+  defects, every one fixed, and round 12 was the last round the review
+  allowed. The review of the round 12 fixes found 3 more medium defects
+  in these layers; all are fixed. Rely on Claude Code's strict sandbox as
   the boundary for Bash
   ([SECURITY.md §5.5](spec/SECURITY.md#55-hooks-and-the-safety-layer-class)).
 - <a id="upgrade-jq-marker"></a>Plugin hooks (released with plugin 3.0.0): the PreToolUse hook reads only
@@ -2128,6 +2170,20 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   checkpoints`, the git directory, its `acs/` or `acs/checkpoints/`. The
   audit skill's edit hook also reads a path with its bytes outside ASCII
   removed.
+- Plugin, a tracked marker (Fixed, security round 12): the pre-tool-use
+  hook counts the checkpoint marker as tracked by git when the index holds
+  any name that is the same file on disk (`.claude/CHECKPOINT.OK` on a
+  file system that folds case, or a name under a directory whose name
+  holds a line break), and the SDK's checkpoint tracker does the same for
+  its state file; such a marker authorises no call. The read of whether
+  the repository tracks the marker or the state file runs git without any
+  of its variables from the person's environment (`GIT_DIR`,
+  `GIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_CEILING_DIRECTORIES`,
+  `GIT_CONFIG_*` and the rest), so git reads the repository that holds the
+  file; each of them could have git read another index, or none. The
+  plugin hooks' git calls, the SDK adapter's and the layer-records tool's
+  run without `GIT_LITERAL_PATHSPECS`, `GIT_GLOB_PATHSPECS`,
+  `GIT_NOGLOB_PATHSPECS` and `GIT_ICASE_PATHSPECS`.
 
 **Standard Agents binding and TypeScript package.**
 
@@ -2419,6 +2475,17 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   rejection replaces their approval, closes the round, and the call is
   refused (F502). The endpoint no longer answers such a rejection with 409.
   A second approval by the same approver is still refused.
+- Binding (Fixed, security round 12): a rejection by the approver whose
+  approval a call is using, arriving while the call uses it, is answered
+  409, as one by another approver is, and the round the call used keeps
+  the approval beside the rejection; a rejection that stops the call, or
+  that arrives before it, replaces the approval, under a `decision_id` of
+  its own. A nested
+  grounded call covered by a composite is refused (F504) when it would
+  start after the composite's own call ended, and a nested composite
+  covers no call once the composite that covered it has ended.
+  `lintAgentBindings` reports F506 for a stop tool defined before
+  `configureLayer` changed the profiles, which refuses every call.
 
 **Interoperability data.**
 
@@ -3686,6 +3753,33 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   - The records guard compared resolved paths in ASCII letters only, so a
     link to the marker or the checkpoint key spelled with a letter the file
     system folds (the Kelvin sign, a long s) was not refused.
+- Security round 12 (#142):
+  - The pre-tool-use hook and the SDK's checkpoint tracker checked whether
+    git tracked the marker or state file by its exact name, so one shipped
+    as `.claude/CHECKPOINT.OK` or with the Kelvin sign, which a
+    case-insensitive file system opens as the marker, authorised a call.
+  - In the binding, a rejection by the approver whose approval a call was
+    using removed that approval from the record and reused its decision id.
+  - A copy the host made of the options `wrap_options()` returned escaped
+    the refusal of a permission prompt tool and the check that the options
+    are unchanged.
+  - In the binding, a nested grounded call started after its composite's
+    call ended still ran covered, and a nested composite kept covering
+    calls with the outer approval.
+  - The SDK adapter applied profiles without the rules it refuses them
+    without, once `approval` or `strict_mode` was changed on its `config`.
+  - The SDK adapter's records named destination and grounding policies,
+    an expiry, a reservation time and rate limits set on its `config`
+    after it was built, which it did not enforce.
+  - `lintAgentBindings` reported no F506 for a stop tool that the layer's
+    later profiles refuse on every call.
+  - The plugin's scan read no line break in a lone CR before a Cookie
+    continuation line, which the Python and TypeScript rules refused.
+  - The Python and TypeScript rules refused a value on an unindented line
+    after an empty `Cookie:` header, which the plugin's scan passed.
+  - Redaction kept a signed URL's signature after `\u0026amp;`, and the
+    rest of a signature or bearer token after `\/`, `\u002b` or
+    `\u003d`, which the refusal rules refused.
 
 ## [v2.0.0] — 2026-10-29
 

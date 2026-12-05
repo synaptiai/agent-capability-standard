@@ -230,13 +230,14 @@ group (decision 23 (b)). Every defect, fix and test is recorded in
 | 9 | 11 | 11 | 11 | 0 | 6 | 5 |
 | 10 | 15 | 15 | 14 | 0 | 7 | 7 |
 | 11 | 18 | 18 | 17 | 0 | 5 | 12 |
-| **All** | 230 | 209 | 182 | 9 | 126 | 47 |
+| 12 | 11 | 10 | 10 | 0 | 1 | 9 |
+| **All** | 241 | 219 | 192 | 9 | 127 | 56 |
 
-All 182 are fixed, each with a test that fails on the code before the
+All 192 are fixed, each with a test that fails on the code before the
 fix (round 9's #3, #10 and #11 after the maintainer's decisions of 3
-December 2026; round 10's #1 and round 11's #2, #12 and #13 after the
-decisions of 4 December 2026).
-Rounds 1 to 5 and 9 to 11 had an independent verifier per finding; rounds 6 to 8 had
+December 2026; round 10's #1, round 11's #2, #12 and #13 and round 12's
+#8 and #9 after the decisions of 4 December 2026).
+Rounds 1 to 5 and 9 to 12 had an independent verifier per finding; rounds 6 to 8 had
 one reviewer, who reproduced each finding.
 
 *Not converged.* Rounds 1 to 5 stopped at the five-round cap, not because
@@ -258,13 +259,11 @@ convergence (the maintainer's rule of 30 November 2026). Round 9 ran the
 full method (six finders, one independent verifier per finding) on every
 layer outside shell reading at a09b5db0 and confirmed 6 medium defects
 and 5 low; round 10 ran it again at 6a4bd0ae and confirmed 7 medium
-defects and 7 low, and round 11 at dc2372ce confirmed 5 medium and 12
-low, so those layers have not converged. Full-method
-rounds continue until two consecutive rounds confirm nothing of medium
-severity or higher, or until round 12, whichever comes first; if round 12
-still confirms medium defects, they are fixed and release 3.0.0 is tagged
-with the statement that the review has not converged (decision of 4
-December 2026). The pattern of rounds 1 to 5 says the
+defects and 7 low, round 11 at dc2372ce confirmed 5 medium and 12
+low, and round 12 at 80f1cdb0 confirmed 1 medium and 9 low, so those
+layers have not converged. Round 12 was the last full-method round the
+decision of 4 December 2026 allowed: its defects are fixed, and release
+3.0.0 is tagged with the statement that the review has not converged. The pattern of rounds 1 to 5 says the
 text-reading layers (the hooks and the Bash classifier) will keep yielding
 edge cases. The structural answer is to classify fewer forms: refuse or
 take the worst case for anything outside a small grammar, rather than model
@@ -397,13 +396,12 @@ findings file and the PVC review, checked against the tree.
 *Decisions (3 December 2026).*
 - RFC-0013 is accepted when its review window ends on 13 December 2026;
   the maintainer approves the acceptance pull request.
-- Before the tag, full-method security rounds run on the non-shell layers
-  of #142 (six finders, one verifier per finding), starting with round 9,
-  until two rounds in a row confirm nothing of medium severity or higher,
-  or until round 12, whichever comes first (decision of 4 December 2026).
-  If round 12 still confirms medium defects, they are fixed and the release
-  is tagged with the statement that the review has not converged
-  (`spec/SECURITY.md` §5.5).
+- Before the tag, full-method security rounds ran on the non-shell layers
+  of #142 (six finders, one verifier per finding), rounds 9 to 12, the
+  last the decision of 4 December 2026 allowed. Round 12 confirmed a
+  medium defect, so the review has not converged; its defects are fixed,
+  and the release is tagged with that statement (`spec/SECURITY.md`
+  §5.5).
 - Versions: plugin 3.0.0, Python package 0.2.0, npm package 0.1.0.
 - PyPI: `grounded-agency` under the PyPI organization `synapti`, by
   trusted publishing (environment `pypi`). Wheels for Linux x86_64 and
@@ -425,9 +423,10 @@ findings file and the PVC review, checked against the tree.
       packages will be published, RFC-0013's open questions link #164
       and #239, and this plan.
 - [ ] The wheels pull request.
-- [ ] Security rounds, from round 9, until two rounds in a row confirm
-      nothing of medium severity or higher, or until round 12 (rounds 9
-      to 11 have run; each confirmed medium defects).
+- [x] Security rounds, from round 9, until two rounds in a row confirm
+      nothing of medium severity or higher, or until round 12. Rounds 9
+      to 12 ran; each confirmed medium defects, so the review ended at
+      round 12 without converging.
 - [ ] Triage of all open issues.
 
 *Maintainer setup before the tag.*

@@ -61,7 +61,8 @@
  * digit), a signed URL's signature (an `X-Amz-Signature`,
  * `X-Goog-Signature`, `sig` or `Signature` query parameter's value of 16
  * or more characters, after `?` or `&`, percent-encoded, as their JSON
- * escapes, or `&` as HTML writes it, `&amp;`, `&#38;`, `&#x26;`),
+ * escapes, or `&` as HTML writes it, `&amp;`, `&#38;`, `&#x26;`, the `&`
+ * itself or as `\u0026`),
  * and a header or credential given as a name/value pair or a `[name, value]`
  * tuple in JSON or code text (`"name": "Authorization", "value": "Basic
  * ..."`, `('Cookie', 'sid=...')`; a value with no closing quote on its line
@@ -341,8 +342,23 @@ const ANY_SCHEME = `[A-Za-z][A-Za-z0-9._-]*${LINE_SPACE}+`;
  */
 const AUTHORIZATION = `${after('A-Za-z0-9')}(?:proxy-)?authorization(?:${QUOTE})?${GAP}*${SEP}${GAP}*`;
 
-/** A Cookie or Set-Cookie header, up to its value, as the Authorization header above. */
-const COOKIE = `(?:set-)?cookie(?:${QUOTE})?${GAP}*${SEP}${GAP}*`;
+/**
+ * A blank within a Cookie header's line (a space, a tab, a form feed or a
+ * vertical tab, or an escaped tab), or a line break, as written or as its
+ * JSON escape, followed by a space or a tab: a line that starts otherwise is
+ * not part of the header, its name and separator included (the maintainer's
+ * decision of 4 December 2026, security round 12 #9).
+ */
+/**
+ * A line break: a carriage return and a line break, each as written or
+ * escaped, are one, as the refusal rule reads them decoded.
+ */
+const BREAK = '(?:(?:\\r|\\\\+r)(?:\\n|\\\\+n)|\\r|\\n|\\\\+[nr])';
+const COOKIE_GAP = `(?:[ \\t\\f\\v]|\\\\+t|${BREAK}(?=[ \\t]|\\\\+t))`;
+const COOKIE_BLANKS = `${COOKIE_GAP}*(?!${COOKIE_GAP})`;
+
+/** A Cookie or Set-Cookie header, up to its value, as the Authorization header above, its blanks within its line or the lines that continue it. */
+const COOKIE = `(?:set-)?cookie(?:${QUOTE})?${COOKIE_GAP}*${SEP}${COOKIE_GAP}*`;
 
 /**
  * A character of a header line's value, which may hold blanks (`a=1;
@@ -360,8 +376,16 @@ const LINE_CHAR = `(?:${char(`\\n\\r"'\\\\`)}|\\\\+(?![\\\\"']|u00(?:22|27)))`;
  * ends the header, as hooks/secret_scan.sh reads it (the maintainer's decision
  * of 4 December 2026, security round 11 #12).
  */
-const FOLD = '[\\r\\n]+(?=[ \\t])';
+// Escaped line breaks may precede the first written one; the two are told
+// apart, so a long run of line breaks is read once.
+const FOLD = '(?:\\\\+[nr])*[\\r\\n](?:[\\r\\n]|\\\\+[nr])*(?=[ \\t]|\\\\+t)';
 const COOKIE_FOLD = '(?:\\r\\n|\\r|\\n)[ \\t]+';
+/**
+ * A blank in the text {@link decodedLines} gives, within a Cookie header's
+ * line or continuing it on the next ({@link COOKIE_FOLD}): a line break that
+ * no space or tab follows ends the header, its value empty or not.
+ */
+const LINES_GAP = `(?:[ \\t\\f\\v]|${COOKIE_FOLD})`;
 
 /**
  * A header or credential given as a `[name, value]` tuple in JSON or code
@@ -469,8 +493,15 @@ const WORD = after('A-Za-z0-9');
  * any of those forms, so no run is read again from each of its positions.
  */
 const SIGNED_URL_PARAMETER =
-  '(?:[?&]|%3F|%26|\\\\u00(?:3F|26)|&amp;|&#38;|&#x26;)(?:x-amz-signature|x-goog-signature|sig|signature)(?:=|%3D|\\\\u003D)';
-const SIGNATURE_VALUE = '(?:[A-Za-z0-9._~+/=-]|\\\\+/|%(?!26|3F)[0-9A-F]{2}){16,}';
+  '(?:[?&]|%3F|%26|\\\\u00(?:3F|26)|(?:&|\\\\u0026)(?:amp;|#38;|#x26;))(?:x-amz-signature|x-goog-signature|sig|signature)(?:=|%3D|\\\\u003D)';
+/**
+ * A character of a token (a bearer token, a signature): an ASCII letter or
+ * digit, `.`, `_`, `~`, `+`, `/`, `=` or `-`, `/` also as PHP writes it
+ * (`\/`) and `+` and `=` as their JSON escapes, which the refusal rule reads
+ * decoded (security round 12 #10).
+ */
+const TOKEN_CHAR = '(?:[A-Za-z0-9._~+/=-]|\\\\+/|\\\\+u00(?:2[bB]|3[dD]))';
+const SIGNATURE_VALUE = `(?:${TOKEN_CHAR}|%(?!26|3F)[0-9A-F]{2}){16,}`;
 
 /**
  * The patterns of a value after `prefix` in double or single quotes (escaped
@@ -522,7 +553,7 @@ export const DEFAULT_PATTERNS: readonly RegExp[] = [
   // the refusal rule reads it (AUTHORIZATION_SCHEME_VALUE) ...
   new RegExp(
     `${AUTHORIZATION}(?:${QUOTE})?[A-Za-z][A-Za-z0-9._-]*${LINE_GAP}*` +
-      `(?:[\\n\\r]|\\\\+[nr])${GAP}*(?<secret>[A-Za-z0-9._~+/=-]{8,})`,
+      `(?:[\\n\\r]|\\\\+[nr])${GAP}*(?<secret>${TOKEN_CHAR}{8,})`,
     'dgi',
   ),
   // ... and after one of the five schemes, the credential.
@@ -538,7 +569,7 @@ export const DEFAULT_PATTERNS: readonly RegExp[] = [
   // (PAIR_SCHEME_VALUE_TEXT).
   new RegExp(
     `(?:${TUPLE_TEXT}|${PAIR_TEXT})` +
-      `(?<secret>${valueChar(',;')}+${GAP}+(?=[A-Za-z0-9._~+/=-]{8})${valueChar(',;')}+|${valueChar(',;')}{4,})`,
+      `(?<secret>${valueChar(',;')}+${GAP}+(?=${TOKEN_CHAR}{8})${valueChar(',;')}+|${valueChar(',;')}{4,})`,
     'dgi',
   ),
   // Cookie and Set-Cookie header values: a quoted value (`"Cookie": "..."`,
@@ -546,12 +577,12 @@ export const DEFAULT_PATTERNS: readonly RegExp[] = [
   ...quotedForms(COOKIE),
   // ... a header line quoted whole (`-H 'Cookie: ...'`) read to its closing
   // quote, the same way ...
-  ...quotedForms('(?<!\\\\)', `(?:set-)?cookie${GAP}*:${BLANKS}`),
+  ...quotedForms('(?<!\\\\)', `(?:set-)?cookie${COOKIE_GAP}*:${COOKIE_BLANKS}`),
   // ... a header line, from its first character that is not a blank to the
   // end of its line (a cookie string holds blanks: `a=1; sid=...`; a
   // Set-Cookie line's attributes go with it), and the lines that continue it
   // (FOLD) ...
-  new RegExp(`(?:set-)?cookie${GAP}*:${GAP}*(?<secret>${valueChar()}(?:${LINE_CHAR}|${FOLD}){3,})`, 'dgi'),
+  new RegExp(`(?:set-)?cookie${COOKIE_GAP}*:${COOKIE_GAP}*(?<secret>${valueChar()}(?:${LINE_CHAR}|${FOLD}){3,})`, 'dgi'),
   // ... or, after `=` or a quote that does not close on its line, to the end
   // of its line or a quote, as the refusal rule reads it (COOKIE_VALUE:
   // `cookie=theme=dark; sid=...`), and the lines that continue it.
@@ -563,7 +594,7 @@ export const DEFAULT_PATTERNS: readonly RegExp[] = [
   // ... or not.
   new RegExp(`${COOKIE_OPTION}(?=${char(`${NOT_WS}"'\\\\=`)}{0,64}${EQUALS})(?<secret>${valueChar()}{4,})`, 'dg'),
   // Bearer tokens.
-  new RegExp(`${after('A-Za-z0-9')}bearer${BEARER_GAP}+(?<secret>[A-Za-z0-9._~+/=-]{8,})`, 'dgi'),
+  new RegExp(`${after('A-Za-z0-9')}bearer${BEARER_GAP}+(?<secret>${TOKEN_CHAR}{8,})`, 'dgi'),
   // The password of a URL's userinfo, the user's name empty or not
   // (`redis://:<secret>@`), its slashes escaped or not (`mysql:\/\/...`, as
   // PHP's json_encode writes a URL).
@@ -1119,7 +1150,7 @@ const NETRC_VALUE = new RegExp(`${NETRC}(?<value>${char(`${NOT_WS}"'`)}{8,})`, '
 // the lines that continue it with a space or a tab (COOKIE_FOLD), read in
 // the text decodedLines gives ...
 const COOKIE_VALUE = new RegExp(
-  `(?:set-)?cookie(?:${QUOTE})?${GAP}*[:=]${GAP}*(?:${QUOTE})?` +
+  `(?:set-)?cookie(?:${QUOTE})?${LINES_GAP}*[:=]${LINES_GAP}*(?:${QUOTE})?` +
     `(?<value>${char(`${NOT_WS}"'\\\\`)}(?:${char('\\x00-\\x1f\\x7f"\'\\\\')}|${COOKIE_FOLD})*)`,
   'gi',
 );

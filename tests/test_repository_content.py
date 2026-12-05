@@ -310,6 +310,166 @@ class TestShippedClaudeGitDir:
         assert checkpoint_tracker._tracked_by_git(state / "tracker_state.json")
         assert not (sentinels / "fsmonitor").exists()
 
+    @pytest.mark.parametrize(
+        "shipped",
+        [
+            ".checkpoints/TRACKER_STATE.JSON",
+            ".CHECKPOINTS/tracker_state.json",
+            ".chec\u212apoints/tracker_state.json",
+        ],
+    )
+    def test_the_trackers_state_file_tracked_under_a_folded_name_is_not_trusted(
+        self, tmp_path: Path, shipped: str
+    ) -> None:
+        """Security round 12 #1: git compares a name with its index byte
+        for byte, so a tracked .checkpoints/TRACKER_STATE.JSON, which a
+        case-insensitive file system opens as the tracker's state file,
+        read as untracked."""
+        probe = tmp_path / "probe"
+        (probe / shipped).parent.mkdir(parents=True)
+        (probe / shipped).write_text("x")
+        if not (probe / ".checkpoints" / "tracker_state.json").exists():
+            pytest.skip("the file system does not open this name as the state file")
+        upstream = repo(tmp_path / "upstream")
+        git(upstream, "checkout", "-q", "-b", "ship")
+        (upstream / shipped).parent.mkdir()
+        (upstream / shipped).write_text("{}")
+        git(upstream, "add", "-f", shipped)
+        git(upstream, "commit", "-q", "-m", "ship")
+        git(upstream, "checkout", "-q", "-")
+        project = tmp_path / "proj"
+        git(tmp_path, "clone", "-q", str(upstream), str(project))
+        # The tracker made its directory before the file arrived.
+        (project / ".checkpoints").mkdir()
+        git(project, "fetch", "-q", "origin", "ship")
+        git(project, "checkout", "-q", "FETCH_HEAD")
+        assert checkpoint_tracker._tracked_by_git(
+            project / ".checkpoints" / "tracker_state.json"
+        )
+
+    @pytest.mark.parametrize("byte", ["\n", "\x01"])
+    def test_the_state_file_tracked_through_a_folded_directory_holding_a_control_byte_is_not_trusted(
+        self, tmp_path: Path, byte: str
+    ) -> None:
+        """Review of #255: the tracker skipped every index entry holding a
+        line break, so a state file shipped as X<LF>Y/tracker_state.json
+        into the directory x<LF>y a tracked .checkpoints links to read as
+        untracked."""
+        low, up = f"x{byte}y", f"X{byte}Y"
+        probe = tmp_path / "probe"
+        (probe / low).mkdir(parents=True)
+        if not (probe / up).is_dir():
+            pytest.skip("the file system does not fold this name")
+        upstream = repo(tmp_path / "upstream")
+        (upstream / low).mkdir()
+        (upstream / low / "keep").write_text("k")
+        (upstream / ".checkpoints").symlink_to(low)
+        git(upstream, "add", "-A")
+        git(upstream, "commit", "-q", "-m", "linked")
+        git(upstream, "checkout", "-q", "-b", "ship")
+        blob = (
+            subprocess.run(
+                ["git", "-C", str(upstream), "hash-object", "-w", "--stdin"],
+                input=b"{}",
+                capture_output=True,
+                check=True,
+                timeout=60,
+            )
+            .stdout.decode()
+            .strip()
+        )
+        git(
+            upstream,
+            "update-index",
+            "--add",
+            "--cacheinfo",
+            f"100644,{blob},{up}/tracker_state.json",
+        )
+        git(upstream, "commit", "-q", "-m", "ship")
+        git(upstream, "checkout", "-q", "-f", "-")
+        project = tmp_path / "proj"
+        git(tmp_path, "clone", "-q", str(upstream), str(project))
+        # The file arrives into the directory the clone already made.
+        git(project, "fetch", "-q", "origin", "ship")
+        git(project, "checkout", "-q", "FETCH_HEAD")
+        state = project / ".checkpoints" / "tracker_state.json"
+        assert state.is_file()
+        assert checkpoint_tracker._tracked_by_git(state)
+
+    @pytest.mark.parametrize(
+        "name",
+        [
+            "GIT_LITERAL_PATHSPECS",
+            "GIT_GLOB_PATHSPECS",
+            "GIT_NOGLOB_PATHSPECS",
+            "GIT_ICASE_PATHSPECS",
+        ],
+    )
+    def test_a_tracked_state_file_is_found_under_any_pathspec_setting(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str
+    ) -> None:
+        """Review of #255: GIT_LITERAL_PATHSPECS=1 made git read ':/' as
+        a file of that name, so a tracked state file read as untracked."""
+        project = repo(tmp_path / "proj")
+        (project / ".checkpoints").mkdir()
+        (project / ".checkpoints" / "tracker_state.json").write_text("{}")
+        git(project, "add", "-f", ".checkpoints")
+        git(project, "commit", "-q", "-m", "ship")
+        monkeypatch.setenv(name, "1")
+        assert checkpoint_tracker._tracked_by_git(
+            project / ".checkpoints" / "tracker_state.json"
+        )
+
+    @pytest.mark.parametrize(
+        "variables",
+        [
+            {"GIT_INDEX_FILE": "/nonexistent/index"},
+            {"GIT_WORK_TREE": "/tmp"},
+            {"GIT_CEILING_DIRECTORIES": "{project}"},
+            {"GIT_NAMESPACE": "other"},
+            {"GIT_OBJECT_DIRECTORY": "/nonexistent"},
+            {"GIT_COMMON_DIR": "/nonexistent"},
+            {"GIT_DIR": "/nonexistent"},
+            {
+                "GIT_CONFIG_COUNT": "1",
+                "GIT_CONFIG_KEY_0": "core.worktree",
+                "GIT_CONFIG_VALUE_0": "/tmp",
+            },
+        ],
+        ids=lambda v: "+".join(v),
+    )
+    def test_a_tracked_state_file_is_found_whatever_git_variables_are_set(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, variables: dict[str, str]
+    ) -> None:
+        """Review of #255: GIT_INDEX_FILE or GIT_WORK_TREE in the person's
+        environment emptied the index read, so a tracked state file read as
+        untracked."""
+        project = repo(tmp_path / "proj")
+        (project / ".checkpoints").mkdir()
+        (project / ".checkpoints" / "tracker_state.json").write_text("{}")
+        git(project, "add", "-f", ".checkpoints")
+        git(project, "commit", "-q", "-m", "ship")
+        for name, value in variables.items():
+            monkeypatch.setenv(name, value.replace("{project}", str(project)))
+        assert checkpoint_tracker._tracked_by_git(
+            project / ".checkpoints" / "tracker_state.json"
+        )
+
+    def test_an_untracked_state_file_beside_tracked_files_is_trusted(
+        self, tmp_path: Path
+    ) -> None:
+        """The control: the index's other entries are not the file."""
+        project = repo(tmp_path / "proj")
+        (project / ".checkpoints").mkdir()
+        (project / ".checkpoints" / "tracker_state.json.bak").write_text("{}")
+        (project / ".checkpoints" / "notes").write_text("{}")
+        git(project, "add", "-f", ".checkpoints")
+        git(project, "commit", "-q", "-m", "ship")
+        (project / ".checkpoints" / "tracker_state.json").write_text("{}")
+        assert not checkpoint_tracker._tracked_by_git(
+            project / ".checkpoints" / "tracker_state.json"
+        )
+
     def test_an_ordinary_untracked_marker_still_passes(self, tmp_path: Path) -> None:
         project = repo(tmp_path / "proj")
         fresh_marker(project)

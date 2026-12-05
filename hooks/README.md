@@ -584,6 +584,19 @@ Then:
   file (not a symlink, SEC-006) that git does not track (a repository can
   ship a tracked one; git is asked from the marker's own directory, so a
   linked or submodule `.claude` counts too, and the file is left as it is;
+  the index entries that may name the marker, those whose last name is
+  `checkpoint.ok` in any letter case and those that hold a byte outside
+  ASCII, are compared with the file the hook opens by device and inode, so
+  a tracked `.claude/CHECKPOINT.OK`, `.CLAUDE/checkpoint.ok` or
+  `checkpoint.o` with the Kelvin sign, which a case-insensitive file system
+  opens as the marker, counts as tracked, and so does one under a
+  directory whose name holds a line break or another control byte; the
+  hook's git calls ignore `GIT_LITERAL_PATHSPECS` and the other variables
+  that change how git reads a pathspec, and this read, with the lookup of
+  the git directory before it, runs git without any of its variables from
+  the person's environment (`GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`,
+  `GIT_CEILING_DIRECTORIES`, `GIT_CONFIG_*`, ...), so it reads the
+  repository that holds `.claude`;
   the git directory git finds there must be one git made for a work tree,
   since a repository can ship `.claude` itself as a git directory whose
   index would answer and whose config names a program git runs; where git
@@ -2058,8 +2071,10 @@ value, with `F504 CONSTRAINT_VIOLATED:` (STANDARD v1.2 §6.7). `secret_in`
 reads a text line by line and again with its line breaks read as blanks, as
 the SDK's and the TypeScript rules read whitespace (a value on the line after
 its name), but for a `Cookie` header's value, which it reads, as they do, on
-the lines that continue it, a line break or its JSON escape followed by a
-space or a tab, and on no other line (`secret_cookie_lines`; the
+the lines that continue it, a line break (a CR and an LF, an LF, or a CR
+alone, each of the CR and the LF real or its JSON escape) followed by a
+space or a tab, and on no other
+line, after an empty value too (`secret_cookie_lines`; the
 maintainer's decision of 4 December 2026); a credential name's value
 follows `=`, `:`, `=>` or `:=`; `secret_lines` reads each line on its own, for a hook that joins
 texts read apart (each string of a persist tool's input or of an audit
@@ -2081,7 +2096,7 @@ value's 4 characters the same way. It reads `sk-` after the percent
 or JSON escape of a character that is not an ASCII letter or digit (`%3A`,
 `\u0020`) as after the character, a `Bearer` token after a percent-encoded
 blank (`%20`), and a signed URL's signature after `&` as HTML writes it
-(`&amp;`, `&#38;`, `&#x26;`); and `secret_lines`
+(`&amp;`, `&#38;`, `&#x26;`, the `&` itself or as `\u0026`); and `secret_lines`
 first looks for a value the plugin holds itself (`secret_held`):
 `AUDIT_HMAC_KEY`'s value and `SECRET_HELD`, which the pre-tool-use hook sets
 to the project's checkpoint key (`<git dir>/acs/checkpoints/key`) for a

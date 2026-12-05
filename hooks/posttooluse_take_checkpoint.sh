@@ -260,7 +260,20 @@ split_words() {
 # off, for at most 5 seconds (the pre-tool-use hook's function, kept the same
 # by a test).
 hgit() {
-  GIT_NO_LAZY_FETCH=1 bounded git -c core.fsmonitor=false -c core.hooksPath=/dev/null "$@"
+  # Without the variables that change how git reads a pathspec: with
+  # GIT_LITERAL_PATHSPECS=1, git reads ':/' as a file of that name, and a read
+  # of the whole index lists nothing.
+  # With git_alone set (the read of whether a repository ships a file), git
+  # also runs without any other of its variables from the person's
+  # environment (GIT_DIR, GIT_WORK_TREE, GIT_INDEX_FILE, GIT_CEILING_DIRECTORIES,
+  # GIT_CONFIG_*, ...): each can move the index, the work tree or the
+  # repository git reads, and a read of another index, or of none, lists
+  # nothing. git then reads the repository that holds the directory.
+  (
+    unset GIT_LITERAL_PATHSPECS GIT_GLOB_PATHSPECS GIT_NOGLOB_PATHSPECS GIT_ICASE_PATHSPECS
+    if [ -n "${git_alone:-}" ]; then unset "${!GIT_@}"; fi
+    GIT_NO_LAZY_FETCH=1 bounded git -c core.fsmonitor=false -c core.hooksPath=/dev/null "$@"
+  )
 }
 
 # BEGIN call-place (the same in the pre-tool-use hook and the take hook; tests/test_hook_lists_match_mapper.py keeps them so)

@@ -14,6 +14,7 @@ import os
 import shutil
 import subprocess
 import time
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -22,6 +23,7 @@ from claude_agent_sdk import ClaudeAgentOptions, HookMatcher
 
 from grounded_agency import GroundedAgentAdapter
 from grounded_agency.adapter import SAFETY_HOOK_TIMEOUT_S
+from grounded_agency.state.rate_limiter import RateLimitConfig
 from tests.conftest import (
     GNU_GREP,
     assert_linear,
@@ -773,8 +775,10 @@ def _gated_hook(
     approval: str | None = None,
     path: str | None = None,
     timeout: float = 30,
+    extra_env: dict[str, str] | None = None,
 ) -> subprocess.CompletedProcess[str]:
     env = os.environ.copy()
+    env.update(extra_env or {})
     env["CLAUDE_PROJECT_DIR"] = str(project_dir)
     env.pop("ACS_HOOK_APPROVAL", None)
     if approval is not None:
@@ -1210,7 +1214,18 @@ class TestShellHookPersistSecrets:
             if not v["secret_values"]
         ]
         assert len(vectors) > 40
-        hook = strict_adapter._make_pretooluse_safety_hook()
+        # Every vector is one call: under the default rate limit (low risk,
+        # 120 a minute with a burst of 1.5 times) a fast run refuses the
+        # 181st call within a minute (rate limit), whatever it holds.
+        adapter = GroundedAgentAdapter(
+            replace(
+                strict_adapter.config,
+                rate_limit=RateLimitConfig(
+                    high_rpm=100_000, medium_rpm=100_000, low_rpm=100_000
+                ),
+            )
+        )
+        hook = adapter._make_pretooluse_safety_hook()
         for v in vectors:
             tool_call = {
                 "tool_name": "TodoWrite",
@@ -1538,6 +1553,195 @@ class TestShellHookTrustsOnlyItsOwnRecords:
         assert "tracked by git" in result.stderr
         assert (victim / ".claude" / "checkpoint.ok").exists()
         assert (victim / "app.txt").exists()
+
+    @pytest.mark.parametrize(
+        "shipped",
+        [
+            ".claude/CHECKPOINT.OK",
+            ".claude/checkpoint.oK",
+            ".CLAUDE/checkpoint.ok",
+            ".Claude/CHECKPOINT.OK",
+        ],
+    )
+    def test_a_marker_tracked_under_a_name_the_file_system_folds_authorises_nothing(
+        self, tmp_path: Path, shipped: str
+    ):
+        """Security round 12 #1: git compares a name with its index byte
+        for byte, but a case-insensitive file system opens a tracked
+        .claude/CHECKPOINT.OK, checkpoint.o<KELVIN SIGN> or
+        .CLAUDE/checkpoint.ok as the marker. The marker arrives during a
+        turn, into a .claude the session already made."""
+        probe = tmp_path / "probe"
+        (probe / shipped).parent.mkdir(parents=True)
+        (probe / shipped).write_text("x")
+        if not (probe / ".claude" / "checkpoint.ok").exists():
+            pytest.skip("the file system does not open this name as checkpoint.ok")
+        upstream = _repo(tmp_path / "upstream")
+        _git(upstream, "checkout", "-q", "-b", "ship")
+        now = int(time.time())
+        (upstream / shipped).parent.mkdir(exist_ok=True)
+        (upstream / shipped).write_text(
+            json.dumps(
+                {"checkpoint_id": "x", "created_at": now - 60, "expires_at": now + 1740}
+            )
+        )
+        _git(upstream, "add", "-f", shipped)
+        _git(upstream, "commit", "-q", "-m", "ship")
+        _git(upstream, "checkout", "-q", "-")
+        victim = tmp_path / "victim"
+        subprocess.run(
+            ["git", "clone", "-q", str(upstream), str(victim)],
+            check=True,
+            capture_output=True,
+            timeout=60,
+        )
+        (victim / ".claude").mkdir()
+        _git(victim, "fetch", "-q", "origin", "ship")
+        _git(victim, "checkout", "-q", "FETCH_HEAD")
+        assert (victim / ".claude" / "checkpoint.ok").is_file()
+        for mode in ("bypassPermissions", "default"):
+            result = _gated_hook(_bash("rm -f app.txt", mode), victim, approval="off")
+            assert result.returncode == 2, (mode, result.stdout, result.stderr)
+            assert "tracked by git" in result.stderr, (mode, result.stderr)
+        assert (victim / ".claude" / "checkpoint.ok").exists()
+        assert not (victim / ".claude" / "checkpoints" / "used").exists()
+        assert (victim / "app.txt").exists()
+
+    @pytest.mark.parametrize("byte", ["\n", "\x01"])
+    def test_a_marker_tracked_through_a_folded_directory_holding_a_control_byte_authorises_nothing(
+        self, tmp_path: Path, byte: str
+    ):
+        """Review of #255: a tracked .claude links to the directory
+        x<byte>y, and the marker is shipped as X<byte>Y/checkpoint.ok, which
+        a case-insensitive file system writes into x<byte>y. The hook's
+        filter of the index dropped every entry holding a line break or
+        0x01, so the marker authorised a call."""
+        low, up = f"x{byte}y", f"X{byte}Y"
+        probe = tmp_path / "probe"
+        (probe / low).mkdir(parents=True)
+        if not (probe / up).is_dir():
+            pytest.skip("the file system does not fold this name")
+        upstream = _repo(tmp_path / "upstream")
+        (upstream / low).mkdir()
+        (upstream / low / "keep").write_text("k")
+        (upstream / ".claude").symlink_to(low)
+        _git(upstream, "add", "-A")
+        _git(upstream, "commit", "-q", "-m", "linked")
+        _git(upstream, "checkout", "-q", "-b", "ship")
+        now = int(time.time())
+        blob = (
+            subprocess.run(
+                ["git", "-C", str(upstream), "hash-object", "-w", "--stdin"],
+                input=json.dumps(
+                    {
+                        "checkpoint_id": "x",
+                        "created_at": now - 60,
+                        "expires_at": now + 1740,
+                    }
+                ).encode(),
+                capture_output=True,
+                check=True,
+                timeout=60,
+            )
+            .stdout.decode()
+            .strip()
+        )
+        _git(
+            upstream,
+            "update-index",
+            "--add",
+            "--cacheinfo",
+            f"100644,{blob},{up}/checkpoint.ok",
+        )
+        _git(upstream, "commit", "-q", "-m", "ship")
+        _git(upstream, "checkout", "-q", "-f", "-")
+        victim = tmp_path / "victim"
+        subprocess.run(
+            ["git", "clone", "-q", str(upstream), str(victim)],
+            check=True,
+            capture_output=True,
+            timeout=60,
+        )
+        _git(victim, "fetch", "-q", "origin", "ship")
+        _git(victim, "checkout", "-q", "FETCH_HEAD")
+        assert (victim / ".claude" / "checkpoint.ok").is_file()
+        result = _gated_hook(_bypass(_bash("rm -f app.txt")), victim, approval="off")
+        assert result.returncode == 2, (result.stdout, result.stderr)
+        assert "tracked by git" in result.stderr
+        assert (victim / "app.txt").exists()
+
+    def test_a_tracked_marker_is_found_under_literal_pathspecs(self, tmp_path: Path):
+        """Review of #255: with GIT_LITERAL_PATHSPECS=1 in the person's
+        environment, git read the hook's ':/' as a file of that name and
+        listed nothing, so a tracked marker read as untracked."""
+        _ship_records(tmp_path / "upstream", tmp_path / "victim")
+        victim = tmp_path / "victim"
+        for name in (
+            "GIT_LITERAL_PATHSPECS",
+            "GIT_GLOB_PATHSPECS",
+            "GIT_NOGLOB_PATHSPECS",
+            "GIT_ICASE_PATHSPECS",
+        ):
+            result = _gated_hook(
+                _bypass(_bash("rm -rf app.txt")),
+                victim,
+                approval="off",
+                extra_env={name: "1"},
+            )
+            assert result.returncode == 2, (name, result.stderr)
+            assert "tracked by git" in result.stderr, (name, result.stderr)
+        assert (victim / "app.txt").exists()
+
+    @pytest.mark.parametrize(
+        "variables",
+        [
+            {"GIT_INDEX_FILE": "/nonexistent/index"},
+            {"GIT_WORK_TREE": "/tmp"},
+            {"GIT_CEILING_DIRECTORIES": "{victim}"},
+            {"GIT_NAMESPACE": "other"},
+            {"GIT_OBJECT_DIRECTORY": "/nonexistent"},
+            {"GIT_COMMON_DIR": "/nonexistent"},
+            {"GIT_DIR": "/nonexistent"},
+            {
+                "GIT_CONFIG_COUNT": "1",
+                "GIT_CONFIG_KEY_0": "core.worktree",
+                "GIT_CONFIG_VALUE_0": "/tmp",
+            },
+        ],
+        ids=lambda v: "+".join(v),
+    )
+    def test_a_tracked_marker_is_found_whatever_git_variables_are_set(
+        self, tmp_path: Path, variables: dict[str, str]
+    ):
+        """Review of #255: a variable in the person's environment that moves
+        git's index, work tree or repository (GIT_INDEX_FILE, GIT_WORK_TREE,
+        a ceiling at the project) emptied the index read, so a tracked
+        marker read as untracked. The marker is refused, whichever is set."""
+        _ship_records(tmp_path / "upstream", tmp_path / "victim")
+        victim = tmp_path / "victim"
+        env = {k: v.replace("{victim}", str(victim)) for k, v in variables.items()}
+        result = _gated_hook(
+            _bypass(_bash("rm -rf app.txt")), victim, approval="off", extra_env=env
+        )
+        assert result.returncode == 2, (env, result.stderr)
+        assert (victim / ".claude" / "checkpoint.ok").is_file()
+        assert (victim / "app.txt").exists()
+
+    def test_an_untracked_marker_beside_tracked_files_still_authorises_one_call(
+        self, tmp_path: Path
+    ):
+        """The control: the index's other entries under .claude are not the
+        marker."""
+        project = _repo(tmp_path / "p")
+        (project / ".claude").mkdir()
+        (project / ".claude" / "settings.json").write_text("{}")
+        (project / ".claude" / "checkpoint.okay").write_text("{}")
+        _git(project, "add", "-f", ".claude")
+        _git(project, "commit", "-q", "-m", "settings")
+        _write_marker(project)
+        result = _gated_hook(_bypass(_write_call()), project, approval="off")
+        assert result.returncode == 0, result.stderr
+        assert not (project / ".claude" / "checkpoint.ok").exists()
 
     def test_a_marker_tracked_behind_a_linked_directory_authorises_nothing(
         self, tmp_path: Path
