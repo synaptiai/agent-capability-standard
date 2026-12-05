@@ -9879,9 +9879,10 @@ fixes and the records; all are fixed on the same branch.
 ### Second review of the fixes (pull request #255)
 
 A second review, of the fixes above, found no medium defect, 2 low and 3
-in the records. All are fixed on the same branch but one case of the
-second: a copy that holds no callback, wrapped again, still refuses every
-call while it is held, which is for the maintainer to decide.
+in the records. All are fixed on the same branch. The maintainer decided
+on 5 December 2026 that a copy of wrapped options that holds no callback
+stays refused while it is held, even when it was wrapped again; the SDK
+guide says to wrap the host's original options again instead.
 
 - `GIT_INDEX_FILE`, `GIT_WORK_TREE` or `GIT_CEILING_DIRECTORIES` in the
   person's environment had git read another index, or none, so a tracked
