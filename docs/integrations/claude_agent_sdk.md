@@ -239,7 +239,7 @@ The Bash classifier below relaxes a call only while the boundary is verified for
 | Condition | Checked again before each call |
 |-----------|--------------------------------|
 | Every options this adapter wrapped hold each value of the settings table above, with no `allowRead` or `allowWrite`, no allowlist entry the plugin's setup command would not list (`grounded_agency.sandbox_settings.check_host`: only a dotted DNS name whose last label is alphabetic, with at most a leading `*.`; no loopback, link-local, metadata or local-use name, no IP literal in any spelling, no `metadata.` name, no port), no `WebFetch` allow rule and no `Edit`, `Write` or `Read` allow rule with a path (in `settings` or `allowed_tools`: the CLI merges them into the sandbox), no `permissions.additionalDirectories` or `add_dirs` (the CLI lets a sandboxed command write each added directory), no `extra_args` flag but `debug-to-stderr` (the SDK passes `extra_args` after its own flags, so any other may override them), no `mcp_servers` given as a file or text, every deny rule and `denyWrite` path for the plugin hooks' records, and no protected path holding a character a rule reads as a pattern (`*`, `?`, brackets, braces, parentheses or a backslash); where those records cannot be named (git is not installed or does not answer, or a path holds such a character), the boundary is unverified | No: when the options are wrapped |
-| The options are unchanged since they were wrapped, for as long as the caller holds them | Yes |
+| The options are unchanged since they were wrapped, for as long as the caller holds them, and so is each copy made of them with `dataclasses.replace`, `copy.copy` or `copy.deepcopy` (it carries the adapter's hooks and callback); options built field by field around the adapter's hooks are not read | Yes |
 | The other settings sources the CLI reads set no sandbox value, allow rule, added directory or `CLAUDE_CODE_SANDBOX…` variable in their `env` that may weaken the boundary: the managed settings files, and the user's, the project's and the local file that `setting_sources` loads. They are read when the options are wrapped, and a file among them that changes afterwards leaves the boundary unverified until it holds what it held then. A source the adapter does not read (a managed preferences profile on macOS, server-managed settings, the Windows policy registry) and a `CLAUDE_CODE_SANDBOX…` environment variable leave it unverified too | Yes: that no file changed since the wrap |
 | No record, credential file, settings file, hook script, MCP server list, git configuration file, or file a stdio server or the CLI runs has a second hard link (the package, interpreter and plugin trees are not walked; the plugin hooks' records are walked whole on each Bash call, the marker history under `.claude/checkpoints/` and `acs/` of each git directory included, as the pre-tool-use hook counts them, and past 50000 entries the boundary is unverified), and no credential-like variable has been set in this process since the wrap that the sandbox does not unset | Yes |
 | While a destination policy is in force (`allowed_destinations`, a profile's), the allowlist is empty | No: when the options are wrapped |
@@ -395,7 +395,7 @@ flowchart TB
 
 ## Checkpoint Lifecycle
 
-Checkpoints are the core safety mechanism ([§5.18.6](../../spec/STANDARD-v1.2.0.md#5186-checkpoints-for-calls)). One checkpoint authorises one call whose effective `requires_checkpoint` is true, a call of the adapter that took it ([§5.18.5](../../spec/STANDARD-v1.2.0.md#5185-scope-order-and-concurrency)). A checkpoint the adapter reads back from `checkpoint_dir`, taken by an earlier process or by another adapter on that directory, can be found and restored, but authorises nothing, counts as no checkpoint taken in its scope and names no commit a `git stash apply` restores. Adapters that share the directory merge its state file under a file lock, so none drops or rewinds another's. A tracker merges no state file git tracks, reads one it cannot parse (nested too deeply included) as none, and a failed write never stops a transition. The tracker writes in `checkpoint_dir` and its `archive/` without following a symbolic link (at those directories, at each directory on the way to a relative `checkpoint_dir`, and at the files), and neither reads nor appends to an archive git tracks: a repository can ship a link there, and with one the tracker keeps its records in memory and logs a warning. A checkpoint's life:
+Checkpoints are the core safety mechanism ([§5.18.6](../../spec/STANDARD-v1.2.0.md#5186-checkpoints-for-calls)). One checkpoint authorises one call whose effective `requires_checkpoint` is true, a call of the adapter that took it ([§5.18.5](../../spec/STANDARD-v1.2.0.md#5185-scope-order-and-concurrency)). A checkpoint the adapter reads back from `checkpoint_dir`, taken by an earlier process or by another adapter on that directory, can be found and restored, but authorises nothing, counts as no checkpoint taken in its scope and names no commit a `git stash apply` restores. Adapters that share the directory merge its state file under a file lock, so none drops or rewinds another's. A tracker merges no state file git tracks (under any name the file system opens as it: a tracked `TRACKER_STATE.JSON` on a case-insensitive file system counts), reads one it cannot parse (nested too deeply included) as none, and a failed write never stops a transition. The tracker writes in `checkpoint_dir` and its `archive/` without following a symbolic link (at those directories, at each directory on the way to a relative `checkpoint_dir`, and at the files), and neither reads nor appends to an archive git tracks: a repository can ship a link there, and with one the tracker keeps its records in memory and logs a warning. A checkpoint's life:
 
 ```mermaid
 ---
@@ -505,7 +505,7 @@ A hook's reason and a permission result's message are text, and they are the onl
 | Rate limit | `deny` | `F504 CONSTRAINT_VIOLATED:` | Yes |
 | A failure of the layer itself, a gated call with no `tool_use_id`, an MCP tool reached without a decision | `deny` or the tool's error | `R407 SAFETY_CHECK_FAILED:` | Partial: a failed rate check and an MCP tool with `require_layer` still refuse |
 
-`strict_mode=False` is outside class SL. The configuration refuses it with `ValueError` unless `acknowledge_unenforced_checks=True` is passed too, and the adapter logs a warning when it starts in that mode. Set on a built adapter's `config` without the acknowledgement, it is not in force: every check stays enforced.
+`strict_mode=False` is outside class SL. The configuration refuses it with `ValueError` unless `acknowledge_unenforced_checks=True` is passed too, and the adapter logs a warning when it starts in that mode. Set on a built adapter's `config` without the acknowledgement, it is not in force: every check stays enforced. It is not in force either on an adapter whose profiles raise `requires_checkpoint`, which the adapter refuses beside `strict_mode=False` when it is built.
 
 ## Approval
 
@@ -537,7 +537,7 @@ flowchart TB
 
 The adapter relies on a prompt only in the Claude Code permission modes that put it to a person: `default`, `acceptEdits` and `plan` (`grounded_agency.adapter.PROMPTING_PERMISSION_MODES`, not configurable). The mode is read from the hook input, else from the wrapped options' `permission_mode`. In `bypassPermissions` the documentation does not say that a hook's `"ask"` reaches the callback, in `auto` a classifier can answer the prompt, and `dontAsk` denies the call anyway, so in those modes, and in any mode the adapter does not know, a call that requires approval is refused with F502: it could otherwise run on a decision no person made. To run such a session, set `approval="off"`, which is outside class SL.
 
-`wrap_options()` refuses options that name a permission prompt tool (`ValueError`), in `permission_prompt_tool_name` or as `--permission-prompt-tool` in `extra_args` (in any spelling: the SDK passes `extra_args` after its own flags, and the CLI reads the last one); and while options it wrapped are changed to name one, the PreToolUse hook refuses every call with R407: the SDK installs no `can_use_tool` beside one, and the adapter would then see neither the prompt tool's answer nor the call before it runs, so it could not check again arguments the answer changes (`updatedInput`), a binding registered again while it decided, or the checkpoint and the time of the decision at the allow. Decide approvals with a `can_use_tool` callback. Without one, a call that requires approval is refused: no one can decide it.
+`wrap_options()` refuses options that name a permission prompt tool (`ValueError`), in `permission_prompt_tool_name` or as `--permission-prompt-tool` in `extra_args` (in any spelling: the SDK passes `extra_args` after its own flags, and the CLI reads the last one); and while options it wrapped, or a copy made of them (`dataclasses.replace`, `copy.copy`, `copy.deepcopy`, the SDK's own copy for the callback), are changed to name one, or to hold a `can_use_tool` other than the adapter's own callback, the PreToolUse hook refuses every call with R407: the SDK installs no `can_use_tool` beside one, and the adapter would then see neither the prompt tool's answer nor the call before it runs, so it could not check again arguments the answer changes (`updatedInput`), a binding registered again while it decided, or the checkpoint and the time of the decision at the allow. Decide approvals with a `can_use_tool` callback. To change the callback, pass a copy that holds the new one to `wrap_options()` again and use the options it returns: that copy is not refused while it holds the callback it was wrapped with, but a copy made of it, as `query()` makes one to route to its callback, is. A copy that holds no callback is refused while it is held, even when it was wrapped again: used itself, it would start a session the adapter's callback does not see. To change the options in any other way, wrap the host's original options again, not a copy of options the adapter wrapped. Without one, a call that requires approval is refused: no one can decide it.
 
 A call Claude Code's own rules allow without the callback can still run with another hook's `updatedInput` (a host gap), and a binding can be registered again before a call reports back: the call's record then names the digest of what ran (`digest`, under the binding that ran) and what changed (`ran_otherwise`: `arguments`, `binding` or both), and the adapter logs a warning.
 
@@ -983,6 +983,17 @@ class GroundedAgentConfig:
     sandbox_deny_env: Sequence[str] = ()
 ```
 
+The configuration stays a mutable object after the adapter is built. The
+adapter reads `expiry_minutes`, `checkpoint_reservation_seconds`,
+`rate_limit`, `allowed_destinations`, `grounding` and `profiles` when it is
+built, and every record's `config_sha256` names those values: one set later
+on `adapter.config` is not in force; to change one, build an adapter with
+it. `strict_mode`, `approval` and `check_outputs` are read when each call is
+decided, by the PreToolUse hook and the permission callback of options
+already wrapped as by the records, so a change applies from the next call;
+the `strict_mode` section above and the domain profiles below give the
+cases where a change to the first two is not in force.
+
 **Domain profiles.** `GroundedAgentConfig(profiles=[...])` applies domain
 profiles to every tool call the adapter covers (STANDARD 1.2.0 §5.21): they
 raise the flags of the call's capability (`checkpoint_policy` a checkpoint,
@@ -1002,7 +1013,9 @@ allowlist, say) puts such a call to a person instead. The core computes the
 raised flags (`AppliedProfiles`, `adapter.profiles`), as it does for the
 executor. A profile with an error raises `ProfileError` when the adapter is
 built, and profiles need `approval="ask"` (with approvals off, the approvals
-they require would be skipped). With `strict_mode=False`, which only logs a
+they require would be skipped); `approval="off"` set later on a built
+adapter's `config` beside profiles is not in force, and the adapter refuses
+profiles set on a configuration with approvals off when it is built. With `strict_mode=False`, which only logs a
 missing checkpoint, a profile whose `checkpoint_policy` raises
 `requires_checkpoint` (any value but `never`) raises `ProfileError` as well.
 The applied profiles are part of every record's `config_sha256`. The
@@ -1242,8 +1255,11 @@ file. A subagent's calls share the adapter's scope, so one checkpoint
 authorises one change by either (§5.15.4).
 
 **Destination policies.** `GroundedAgentConfig(allowed_destinations=[...])`
-and the profiles' `allowed_destinations` are destination policies (§4.4.2):
-a `send` call whose destination, read at its binding's `destination`
+and the profiles' `allowed_destinations` are destination policies (§4.4.2).
+The adapter reads the configuration's `allowed_destinations` and `grounding`
+when it is built, and every record's `config_sha256` names those: one set or
+cleared later on its `config` is not in force; to change one, build an
+adapter with it. A `send` call whose destination, read at its binding's `destination`
 pointer, one does not allow, or whose binding names none, is refused with
 F504 before approval (the pointer read as RFC 6901 writes it: `/to/01`
 and `/to/١` locate nothing). So is a call of an unbound tool, which the adapter

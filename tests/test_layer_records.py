@@ -475,6 +475,9 @@ def test_the_git_options_are_the_layers() -> None:
     from grounded_agency import layer_records as module
 
     assert module._SAFE_GIT_OPTIONS == SAFE_GIT_OPTIONS
+    from grounded_agency.utils.git import PATHSPEC_VARIABLES
+
+    assert module._PATHSPEC_VARIABLES == PATHSPEC_VARIABLES
 
 
 def test_the_module_runs_without_the_package(tmp_path: Path) -> None:

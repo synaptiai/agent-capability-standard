@@ -632,7 +632,15 @@ flowchart TB
   again for its own round is answered as the first was. An approver decides
   once, except that one who approved may reject until the call uses the
   approval: the rejection replaces the approval, closes the round, and the
-  call is refused (the maintainer's decision of 4 December 2026).
+  call is refused (the maintainer's decision of 4 December 2026). A
+  rejection that arrives while the call is using the approval is answered
+  409, as one by another approver is: the approval is cleared only once the
+  request reads unused after the rejection is stored, so the round the call
+  used keeps the approval it counted, beside the rejection. A call that
+  finds the rejection is refused and used no approval: the rejection then
+  replaces the approval, whatever the endpoint answered. Each decision
+  has its own `decision_id`, a rejection's apart from the same approver's
+  approval.
 - **The settings are part of the tool.** The role, the number of approvers
   and the expiry are fixed in the tool's definition. They are not read from
   `state.env()`, which code in the thread can set. `groundedTool` refuses,
@@ -715,7 +723,12 @@ export default groundedTool({
 - **Only while it runs.** Once the composite's own code has settled, an
   invocation through the state it was given is not a nested call: code that
   kept the state and invokes later is refused with F504, and the token of an
-  invocation the composite did not wait for is no longer honoured.
+  invocation the composite did not wait for is no longer honoured. A
+  nested call that took its token while the composite ran, but whose own
+  code would start after the composite settled, is refused with F504 too:
+  the check is made just before its code starts. A nested composite that a
+  token covered covers its own nested calls only while the composite that
+  covered it still runs.
 - **Tools defined with plain `defineTool`.** Their code runs without the
   wrapper, so the composite's nesting state checks an invocation of one
   itself, as a grounded tool checks its own call: that a `persist` or
@@ -948,7 +961,7 @@ offers:
 | W617 UNBOUND_TOOL (warning) | A tool has no `ai.synapti/acs` annotation. Its calls are the strictest case |
 | V111 TOOL_NAME_MISMATCH (error) | A tool states another name than the one the prompt offers it under. An approver would be shown, and the trace would record, another tool's name |
 | V102 MISSING_PREREQUISITE (error) | A tool's capability requires one that no offered tool performs, a checkpoint included (one the applied profiles require too), so the model could never get the call accepted. A host that takes checkpoints itself (`hostTakesCheckpoints`) counts as performing `checkpoint`. The binding applies no classifier, so an offered tool whose binding names a `classifier` performs only its own capability, its worst case, as a shell-like tool with no declared operating-system boundary does (§5.18.2, §5.18.3); `checkBindings` takes such tools as `shellTools` |
-| F506 GATED_CONTROL_ACTION (error) | Reported by `lintAgentBindings`: a stop or session action is tied to a tool that is unbound, has a prerequisite, or needs a checkpoint or an approval, those the applied profiles require included |
+| F506 GATED_CONTROL_ACTION (error) | Reported by `lintAgentBindings`: a stop or session action is tied to a tool that is unbound, has a prerequisite, or needs a checkpoint or an approval, those the applied profiles require included, or to a grounded tool defined before `configureLayer` changed the layer's profiles, which refuses every call (R407) |
 
 A tool defined with `groundedTool` is checked with the flags it computed,
 those its domain profiles and the layer's raise included (§5.21.3), which

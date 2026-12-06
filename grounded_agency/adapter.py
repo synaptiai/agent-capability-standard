@@ -42,6 +42,7 @@ Example:
 
 from __future__ import annotations
 
+import copy as copy_module
 import hashlib
 import hmac
 import inspect
@@ -68,7 +69,7 @@ from .errors import ErrorCode, ValidationError, text_form
 from .grounding import GroundingPolicy, as_policies, check_output
 from .hooks.evidence_collector import create_evidence_collector
 from .hooks.skill_tracker import create_checkpoint_recorder
-from .profiles import AppliedProfiles
+from .profiles import AppliedProfiles, ProfileError
 from .state.checkpoint_tracker import MAX_AGE_MINUTES, CheckpointTracker
 from .state.evidence_store import (
     EvidenceAnchor,
@@ -147,7 +148,7 @@ _HOOK_CHECK_LIMIT = 4096
 _HARMLESS_EXTRA_ARGS = frozenset({"debug-to-stderr"})
 
 
-def _prompt_tool_routes(options: Any) -> list[str]:
+def _prompt_tool_routes(options: Any, *, routed: bool = False) -> list[str]:
     """How ``options`` name a permission prompt tool for the CLI: the
     ``permission_prompt_tool_name`` field, or an ``extra_args`` key the
     SDK passes as ``--permission-prompt-tool`` (in any letter case, with
@@ -155,9 +156,13 @@ def _prompt_tool_routes(options: Any) -> list[str]:
     ``--permission-prompt-tool`` it is given, and the SDK passes
     ``extra_args`` after its own ``--permission-prompt-tool stdio``, so
     either replaces the permission callback (STANDARD 1.2.0 section
-    5.18.7). Empty where the options name none."""
+    5.18.7). Empty where the options name none. With ``routed``, the
+    caller has seen that ``can_use_tool`` is its own callback: the field set
+    to ``"stdio"`` beside it is the SDK's own route to that callback (the
+    copy ``query()`` and ``connect()`` make), not a prompt tool."""
     routes: list[str] = []
-    if getattr(options, "permission_prompt_tool_name", None):
+    named = getattr(options, "permission_prompt_tool_name", None)
+    if named and not (routed and named == "stdio"):
         routes.append("permission_prompt_tool_name")
     extra = getattr(options, "extra_args", None) or {}
     if isinstance(extra, Mapping):
@@ -166,6 +171,64 @@ def _prompt_tool_routes(options: Any) -> list[str]:
             if flag.casefold() == "permission-prompt-tool":
                 routes.append(f"extra_args key {str(key)[:80]!r}")
     return routes
+
+
+def _tracked_class(
+    root: type, adapter: GroundedAgentAdapter, digest: str
+) -> type | None:
+    """A subclass of the options class ``root`` whose instances, and every
+    copy made of one (``dataclasses.replace``, ``copy.copy``,
+    ``copy.deepcopy``, the SDK's own copy for the permission callback),
+    ``adapter`` reads as options it wrapped, with ``digest`` as what it
+    verified: a copy carries its hooks and callback, so a change made on
+    the copy is a change to options it wrapped (security round 12 #3).
+    None where ``root`` is not a dataclass."""
+    try:
+        fields(root)
+    except TypeError:
+        return None
+    owner = weakref.ref(adapter)
+
+    def track(options: Any) -> None:
+        held = owner()
+        if held is not None:
+            held._track_options(options, digest)
+
+    made_with: Callable[..., None] = root.__init__  # type: ignore[misc]
+
+    def __init__(self: Any, *args: Any, **kwargs: Any) -> None:
+        made_with(self, *args, **kwargs)
+        track(self)
+
+    def __copy__(self: Any) -> Any:
+        made: Any = object.__new__(cls)
+        made.__dict__.update(self.__dict__)
+        track(made)
+        return made
+
+    def __deepcopy__(self: Any, memo: dict[int, Any]) -> Any:
+        # A member deepcopy cannot copy (a stream in debug_stderr) raises
+        # before the copy is tracked or returned.
+        made: Any = object.__new__(cls)
+        memo[id(self)] = made
+        for name, value in self.__dict__.items():
+            made.__dict__[name] = copy_module.deepcopy(value, memo)
+        track(made)
+        return made
+
+    cls = type(
+        root.__name__,
+        (root,),
+        {
+            "__init__": __init__,
+            "__copy__": __copy__,
+            "__deepcopy__": __deepcopy__,
+            "__qualname__": root.__qualname__,
+            "__module__": root.__module__,
+            "_acs_root": root,
+        },
+    )
+    return cls
 
 
 def _options_digest(options: Any) -> str:
@@ -573,12 +636,7 @@ class GroundedAgentConfig:
             setattr(self, name, tuple(value))
         if self.approval not in ("ask", "off"):
             raise ValueError(f"approval must be 'ask' or 'off', got {self.approval!r}")
-        if self.profiles and self.approval == "off":
-            raise ValueError(
-                "domain profiles need approval='ask': with approvals off, the "
-                "approvals a profile requires would be skipped (STANDARD 1.2.0 "
-                "section 5.21)"
-            )
+        _check_profiles_asked(self)
         minutes = self.expiry_minutes
         if (
             isinstance(minutes, bool)
@@ -620,6 +678,16 @@ class GroundedAgentConfig:
                 except ValueError as e:
                     raise ValueError(f"allowed_destinations: {e}") from None
             self.allowed_destinations = tuple(self.allowed_destinations)
+
+
+def _check_profiles_asked(config: GroundedAgentConfig) -> None:
+    """Refuse domain profiles beside ``approval="off"``."""
+    if config.profiles and config.approval == "off":
+        raise ValueError(
+            "domain profiles need approval='ask': with approvals off, the "
+            "approvals a profile requires would be skipped (STANDARD 1.2.0 "
+            "section 5.21)"
+        )
 
 
 def _check_unenforced_acknowledged(config: GroundedAgentConfig) -> None:
@@ -905,8 +973,9 @@ class GroundedAgentAdapter:
     def __post_init__(self) -> None:
         """Initialize components after dataclass creation."""
         # The configuration is mutable: check the acknowledgement again for
-        # one changed since it was made.
+        # one changed since it was made, and profiles beside approvals off.
         _check_unenforced_acknowledged(self.config)
+        _check_profiles_asked(self.config)
         if not self.config.strict_mode:
             logger.warning(
                 "strict_mode=False (acknowledged): calls run without the "
@@ -946,10 +1015,18 @@ class GroundedAgentAdapter:
         self.profiles = AppliedProfiles(self.config.profiles, validator=core)
         # The destination policies in force for send calls (section 4.4.2):
         # the configuration's, then each applied profile's (5.21.3).
+        # The configuration is mutable: the policies set on it are read
+        # here, once, and a change made later is not in force (security
+        # round 12 #6); the records' digest names these copies.
+        self._allowed_destinations: list[str] | None = (
+            list(self.config.allowed_destinations)
+            if self.config.allowed_destinations is not None
+            else None
+        )
         self._destinations: list[list[str]] = [
             *(
-                [list(self.config.allowed_destinations)]
-                if self.config.allowed_destinations is not None
+                [self._allowed_destinations]
+                if self._allowed_destinations is not None
                 else []
             ),
             *(list(p) for p in self.profiles.destinations),
@@ -958,6 +1035,14 @@ class GroundedAgentAdapter:
             self.profiles.refuse_unapplied(
                 ("checkpoints",), "this adapter with strict_mode=False"
             )
+        # Whether a profile raises a checkpoint requirement: then
+        # strict_mode=False set later is not in force (_strict; security
+        # round 12 #5).
+        try:
+            self.profiles.refuse_unapplied(("checkpoints",), "")
+            self._profiles_need_strict = False
+        except ProfileError:
+            self._profiles_need_strict = True
         self.mapper = ToolCapabilityMapper(self.registry, profiles=self.profiles)
         # The grounding policies the layer applies to call outputs (section
         # 5.20): the configuration's, then one per applied profile with
@@ -966,8 +1051,11 @@ class GroundedAgentAdapter:
         from_profiles = (
             GroundingPolicy.from_profile(g) for g in self.profiles.grounding
         )
+        self._config_grounding: tuple[GroundingPolicy, ...] = tuple(
+            self.config.grounding
+        )
         self._grounding: tuple[GroundingPolicy, ...] = (
-            *self.config.grounding,
+            *self._config_grounding,
             *(p for p in from_profiles if p is not None),
         )
         now: Callable[[], datetime] = self.clock or (lambda: datetime.now(UTC))
@@ -984,11 +1072,16 @@ class GroundedAgentAdapter:
         # included (STANDARD 1.2.0 section 5.18.6). Its checkpoints are
         # records of the calls that took them, whose reason and scope a
         # model may write: it redacts them with the layer's redactor (§6.7).
+        # The expiry, the reservation and the rate limits are fixed here:
+        # one set later on the configuration is not in force, and the
+        # records' digest names these (security round 12 #6).
+        self._expiry_minutes: float = self.config.expiry_minutes
+        self._reservation_seconds = self.config.checkpoint_reservation_seconds
         self.checkpoint_tracker = CheckpointTracker(
             self.config.checkpoint_dir,
-            reservation_seconds=self.config.checkpoint_reservation_seconds,
+            reservation_seconds=self._reservation_seconds,
             clock=now,
-            max_age_minutes=self.config.expiry_minutes,
+            max_age_minutes=self._expiry_minutes,
             snapshots=self.config.snapshots,
             redactor=self.redactor,
         )
@@ -1011,7 +1104,8 @@ class GroundedAgentAdapter:
             if isinstance(evidence_path, (str, os.PathLike)):
                 self.config.snapshots.protect(os.fspath(evidence_path))
         self._register_secrets()
-        self.rate_limiter = RateLimiter(self.config.rate_limit)
+        self._rate_limit = replace(self.config.rate_limit)
+        self.rate_limiter = RateLimiter(self._rate_limit)
         # The layer's records (STANDARD 1.2.0 section 5.18.8). History
         # counts from the adapter's start: one adapter is one scope.
         self._started_at = now()
@@ -1028,6 +1122,9 @@ class GroundedAgentAdapter:
         # The boundary each wrap_options call verified (_note_boundary).
         self._wrapped_boundaries: list[_WrappedBoundary] = []
         self._wrapped_options: list[tuple[Callable[[], Any], str]] = []
+        # Copies of wrapped options passed to wrap_options again, each with
+        # the callback it held then (_note_wrapped_again).
+        self._wrapped_again: list[tuple[Callable[[], Any], Any]] = []
         self._last_source_faults = ""
         self._executed: set[str] = set()
         # Calls this layer allowed, by (tool, digest of the arguments), not
@@ -1581,11 +1678,21 @@ class GroundedAgentAdapter:
         The configuration is mutable, so ``strict_mode`` is read when a
         call is decided. ``strict_mode=False`` without
         ``acknowledge_unenforced_checks=True``, set after the configuration
-        was made, keeps the checks enforced."""
+        was made, keeps the checks enforced, and so does one set beside an
+        applied profile that raises a checkpoint requirement, which the
+        adapter refuses with strict_mode=False when it is built (security
+        round 12 #5)."""
         return (
             bool(self.config.strict_mode)
             or self.config.acknowledge_unenforced_checks is not True
+            or self._profiles_need_strict
         )
+
+    def _approval(self) -> str:
+        """The approval setting in force: read when a call is decided, but
+        ``"ask"`` while profiles are applied, which the adapter refuses
+        beside ``approval="off"`` when it is built (security round 12 #5)."""
+        return "ask" if self.profiles else self.config.approval
 
     # ------------------------------------------------------------------
     # Records (STANDARD 1.2.0 section 5.18.8)
@@ -1603,15 +1710,15 @@ class GroundedAgentAdapter:
 
         settings: dict[str, Any] = {
             "strict_mode": self._strict(),
-            "approval": self.config.approval,
-            "expiry_minutes": self.config.expiry_minutes,
-            "checkpoint_reservation_seconds": self.config.checkpoint_reservation_seconds,
+            "approval": self._approval(),
+            "expiry_minutes": self._expiry_minutes,
+            "checkpoint_reservation_seconds": self._reservation_seconds,
             # The host policy behind F504 refusals (section 5.18.8).
             "rate_limit": {
-                "high_rpm": self.config.rate_limit.high_rpm,
-                "medium_rpm": self.config.rate_limit.medium_rpm,
-                "low_rpm": self.config.rate_limit.low_rpm,
-                "burst_multiplier": self.config.rate_limit.burst_multiplier,
+                "high_rpm": self._rate_limit.high_rpm,
+                "medium_rpm": self._rate_limit.medium_rpm,
+                "low_rpm": self._rate_limit.low_rpm,
+                "burst_multiplier": self._rate_limit.burst_multiplier,
             },
             "ontology_version": self.registry.version,
             "prompting_modes": sorted(PROMPTING_PERMISSION_MODES),
@@ -1619,13 +1726,15 @@ class GroundedAgentAdapter:
         if self.profiles:
             # The applied profiles decide calls too (section 5.21).
             settings["profiles"] = self.profiles.documents
-        if self.config.grounding:
-            # The policies behind F505 refusals (section 5.20); no secret
-            # value is ever part of the configuration's digest.
-            settings["grounding"] = [p.to_dict() for p in self.config.grounding]
-        if self.config.allowed_destinations is not None:
-            # The host policy behind F504 refusals of sends (section 4.4.2).
-            settings["allowed_destinations"] = list(self.config.allowed_destinations)
+        if self._config_grounding:
+            # The policies behind F505 refusals (section 5.20), as the
+            # adapter was built with them; no secret value is ever part of
+            # the configuration's digest.
+            settings["grounding"] = [p.to_dict() for p in self._config_grounding]
+        if self._allowed_destinations is not None:
+            # The host policy behind F504 refusals of sends (section 4.4.2),
+            # as the adapter was built with it.
+            settings["allowed_destinations"] = list(self._allowed_destinations)
         if not self.config.check_outputs:
             # Results pass on unchecked (no R402, section 5.18.10); the
             # default, checked, leaves the digest as it was.
@@ -1886,7 +1995,7 @@ class GroundedAgentAdapter:
             if self._strict():
                 return refusal
             logger.warning("Permission warning (non-strict): %s", refusal)
-        if self.config.approval != "off" and mapping.requires_approval:
+        if self._approval() != "off" and mapping.requires_approval:
             return self._refuse(
                 ErrorCode.APPROVAL_REQUIRED,
                 mapping,
@@ -2323,7 +2432,10 @@ class GroundedAgentAdapter:
         Options this adapter wrapped can be wrapped again: their hooks are
         kept, and the safety hook is replaced by one built for the options
         now wrapped, so a permission mode set between the two wraps applies
-        as if they were wrapped once.
+        as if they were wrapped once. To change the host's callback, wrap a
+        copy that holds the new one: the copy is the input of the options
+        returned, not a route past this layer's callback, while it holds
+        that callback.
 
         Args:
             base: ClaudeAgentOptions instance
@@ -2387,7 +2499,7 @@ class GroundedAgentAdapter:
         recorder = create_checkpoint_recorder(
             self.checkpoint_tracker,
             self.mapper,
-            expiry_minutes=self.config.expiry_minutes,
+            expiry_minutes=self._expiry_minutes,
             refuses_output=self._refuses_host_result,
             call_dir=self._kept_call_dir,
             boundary_held=self._bash_boundary_held,
@@ -2484,6 +2596,8 @@ class GroundedAgentAdapter:
             # Options this adapter already wrapped: chain to the
             # callback they came with, not to this adapter's own.
             host_callback = getattr(host_callback, "_host_can_use_tool", None)
+        else:
+            self._note_wrapped_again(base, host_callback)
         permission_callback = self._make_permission_callback(host_callback)
         permission_callback._grounded_adapter = self
         permission_callback._host_can_use_tool = host_callback
@@ -2521,9 +2635,35 @@ class GroundedAgentAdapter:
                 if sdk_agents:
                     kwargs["agents"] = sdk_agents
 
-        wrapped = replace(base, **kwargs)
+        root = getattr(type(base), "_acs_root", type(base))
+        try:
+            # Built as the class the host's options are, so that the copy
+            # made here is tracked by this wrap alone (_tracked_class).
+            members = {f.name: getattr(base, f.name) for f in fields(base) if f.init}
+            wrapped = root(**{**members, **kwargs})
+        except TypeError:
+            wrapped = replace(base, **kwargs)
         self._note_boundary(wrapped, project_dir, paths, code_faults)
+        tracked = _tracked_class(root, self, _options_digest(wrapped))
+        if tracked is not None:
+            try:
+                wrapped.__class__ = tracked
+            except TypeError:
+                pass
         return wrapped
+
+    def _track_options(self, options: Any, digest: str) -> None:
+        """Read ``options``, a copy of options this adapter wrapped, as
+        options it wrapped, verified as ``digest`` (_tracked_class)."""
+        try:
+            ref: Callable[[], Any] = weakref.ref(options)
+        except TypeError:
+            return
+        with self._state_lock:
+            self._wrapped_options = [
+                (r, d) for r, d in self._wrapped_options if r() is not None
+            ]
+            self._wrapped_options.append((ref, digest))
 
     def _boundary_paths(
         self, project_dir: str, env: Any, base: Any
@@ -2808,18 +2948,57 @@ class GroundedAgentAdapter:
                 "; ".join(faults),
             )
 
+    def _note_wrapped_again(self, options: Any, callback: Any) -> None:
+        """Note ``options``, if they are options this adapter wrapped (or a
+        copy of them) holding ``callback``, a host's callback, as passed to
+        ``wrap_options`` again: the options it returns chain to
+        ``callback``, so these are their input, not a route past this
+        layer's callback, while they hold ``callback``. Used themselves,
+        they are not read so: ``query()`` and ``connect()`` route to a
+        callback through a copy (``permission_prompt_tool_name="stdio"``),
+        which the session holds. Options that hold no callback are not
+        noted: used themselves, no copy is made."""
+        if callback is None:
+            return
+        try:
+            ref: Callable[[], Any] = weakref.ref(options)
+        except TypeError:
+            return
+        with self._state_lock:
+            if not any(r() is options for r, _ in self._wrapped_options):
+                return
+            self._wrapped_again = [
+                (r, c) for r, c in self._wrapped_again if r() is not None
+            ]
+            if not any(
+                r() is options and c is callback for r, c in self._wrapped_again
+            ):
+                self._wrapped_again.append((ref, callback))
+
     def _wrapped_prompt_tools(self) -> list[str]:
-        """The permission prompt tools options this adapter wrapped name
-        now (:func:`_prompt_tool_routes`): ``wrap_options`` refuses options
-        that name one, so any here was set on them after the wrap."""
+        """The routes past this adapter's permission callback that options
+        it wrapped, and copies made of them (:func:`_tracked_class`), hold
+        now: a permission prompt tool they name
+        (:func:`_prompt_tool_routes`), or a ``can_use_tool`` that is not
+        this adapter's callback (a host's replaced it). ``wrap_options``
+        refuses options that name a prompt tool and installs its own
+        callback, so any here was set on them, or on a copy, after the
+        wrap."""
         with self._state_lock:
             options = [ref() for ref, _ in self._wrapped_options]
-        return [
-            route
-            for held in options
-            if held is not None
-            for route in _prompt_tool_routes(held)
-        ]
+            again = [(ref(), callback) for ref, callback in self._wrapped_again]
+        routes: list[str] = []
+        for held in options:
+            if held is None:
+                continue
+            callback = getattr(held, "can_use_tool", None)
+            own = self._is_safety_hook(callback)
+            if not own and not any(
+                held is input_ and callback is was for input_, was in again
+            ):
+                routes.append("can_use_tool (a callback this layer did not wrap)")
+            routes.extend(_prompt_tool_routes(held, routed=own))
+        return routes
 
     def _boundary_holds(self) -> bool:
         """Whether every options this adapter wrapped hold the boundary
@@ -3135,10 +3314,7 @@ class GroundedAgentAdapter:
         """
         tracker = self.checkpoint_tracker
         mapper = self.mapper
-        strict = self._strict()
         limiter = self.rate_limiter
-        # Anything but an explicit "off" asks.
-        asks = self.config.approval != "off"
 
         def decide(decision: str, message: str) -> dict[str, Any]:
             # The reason is a diagnostic (§9.8) the host's permission flow
@@ -3168,6 +3344,12 @@ class GroundedAgentAdapter:
             context: HookContext | None,
         ) -> dict[str, Any]:
             """Every check of section 5.18, in order."""
+            # The mode and the approval setting in force when the call is
+            # decided: the configuration is mutable, and the records name
+            # these (recorded_by reads them the same way).
+            strict = self._strict()
+            # Anything but an explicit "off" asks.
+            asks = self._approval() != "off"
             tool_name = ""
             # Until the call is classified, assume the strictest case.
             mapping = UNCLASSIFIED_TOOL
@@ -3199,12 +3381,15 @@ class GroundedAgentAdapter:
                             mapping,
                             tool_name,
                             call,
-                            f"options this layer wrapped name a permission "
-                            f"prompt tool since ({', '.join(prompt_tools)}); "
+                            f"options this layer wrapped route permissions "
+                            f"past its callback since ({', '.join(prompt_tools)}); "
                             f"it would decide {tool_name} where this layer "
                             f"cannot check the call (STANDARD 1.2.0 sections "
-                            f"5.18.6, 5.18.7). Decide permissions with a "
-                            f"can_use_tool callback instead.",
+                            f"5.18.6, 5.18.7). Pass options whose callback "
+                            f"changed after the wrap to wrap_options() again "
+                            f"and use the options it returns; decide "
+                            f"permissions with a can_use_tool callback, not a "
+                            f"permission prompt tool.",
                         )
                     )
 
@@ -3735,9 +3920,6 @@ class GroundedAgentAdapter:
         """
         tracker = self.checkpoint_tracker
         mapper = self.mapper
-        strict = self._strict()
-        # Anything but an explicit "off" asks.
-        asks = self.config.approval != "off"
 
         # Try to import SDK permission types
         try:
@@ -3791,7 +3973,7 @@ class GroundedAgentAdapter:
                     f"boundary passed, while the call waited; take a new "
                     f"checkpoint",
                 )
-                if strict:
+                if self._strict():
                     return None, refusal
                 logger.warning("Permission warning (non-strict): %s", refusal)
             return checkpoint_id, None
@@ -3804,6 +3986,10 @@ class GroundedAgentAdapter:
         ) -> tuple[Any, dict[str, Any] | None]:
             """The decision on a call, and, on an allow, the arguments it
             runs with (None on a refusal)."""
+            # Read when the call is decided, as in the PreToolUse hook.
+            strict = self._strict()
+            # Anything but an explicit "off" asks.
+            asks = self._approval() != "off"
             # The request: this layer's ask, else the host's prompt, which
             # this callback starts.
             requested = self._now()
@@ -4146,7 +4332,7 @@ class GroundedAgentAdapter:
         checkpoint_id = self.checkpoint_tracker.create_checkpoint(
             scope=scope,
             reason=reason,
-            expiry_minutes=self.config.expiry_minutes,
+            expiry_minutes=self._expiry_minutes,
         )
         # The record of the action grounds the checkpoint's output (§3.1).
         try:

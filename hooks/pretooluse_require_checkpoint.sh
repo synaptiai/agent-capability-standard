@@ -554,7 +554,9 @@ secret_decoded() (
     if [ "${2:-}" = bytes ]; then cat; else tr -d '\200-\277'; fi
 )
 # secret_cookie_lines TEXT [bytes]: TEXT decoded as secret_decoded decodes it, but for an escaped line break or tab, kept
-# as one, and with each line that starts with a space or a tab joined to the line before it (obs-fold, RFC 9112): the
+# as one, with a line break read as the SDK's and the TypeScript rules read one (a CR and an LF, an LF, or a CR alone,
+# each of the CR and the LF real or escaped),
+# and with each line that starts with a space or a tab joined to the line before it (obs-fold, RFC 9112): the
 # Cookie rule reads a header's value to the end of its line and the lines that continue it, and no further (the
 # maintainer's decision of 4 December 2026), as the SDK's and the TypeScript rules read it
 secret_cookie_lines() (
@@ -562,9 +564,9 @@ secret_cookie_lines() (
   export LC_ALL
   printf '%s' "$1" | sed -e 's/\\u0022/\\"/g' -e "s/\\\\u0027/\\\\'/g" -e 's/\\u0026/\&/g' -e 's/\\u002[bB]/+/g' \
     -e 's/\\u003[cC]/</g' -e 's/\\u003[dD]/=/g' -e 's/\\u003[eE]/>/g' -e 's#\\/#/#g' \
-    -e "s/\\\\t/$(printf '\t')/g" -e "s/\\\\r\\\\n/$(printf '\001')/g" -e "s/\\\\[nr]/$(printf '\001')/g" |
+    -e "s/\\\\t/$(printf '\t')/g" -e "s/\\\\r/$(printf '\r')/g" -e "s/\\\\n/$(printf '\001')/g" |
     tr '\001' '\n' |
-    awk 'BEGIN { ORS = "" } { sub(/\r$/, ""); if (NR > 1) { if ($0 ~ /^[ \t]/) { sub(/^[ \t]+/, ""); print " " } else print "\n" } print } END { print "\n" }' |
+    awk 'BEGIN { ORS = "" } { sub(/\r$/, ""); n = split($0, part, "\r"); if (n == 0) part[n = 1] = ""; for (i = 1; i <= n; i++) { line = part[i]; if (NR > 1 || i > 1) { if (line ~ /^[ \t]/) { sub(/^[ \t]+/, "", line); print " " } else print "\n" } print line } } END { print "\n" }' |
     if [ "${2:-}" = bytes ]; then cat; else tr -d '\200-\277'; fi
 )
 secret_values() (
@@ -812,7 +814,20 @@ long_option_of() {
 # reads as git cannot say). posttooluse_take_checkpoint.sh holds the same
 # function.
 hgit() {
-  GIT_NO_LAZY_FETCH=1 bounded git -c core.fsmonitor=false -c core.hooksPath=/dev/null "$@"
+  # Without the variables that change how git reads a pathspec: with
+  # GIT_LITERAL_PATHSPECS=1, git reads ':/' as a file of that name, and a read
+  # of the whole index lists nothing.
+  # With git_alone set (the read of whether a repository ships a file), git
+  # also runs without any other of its variables from the person's
+  # environment (GIT_DIR, GIT_WORK_TREE, GIT_INDEX_FILE, GIT_CEILING_DIRECTORIES,
+  # GIT_CONFIG_*, ...): each can move the index, the work tree or the
+  # repository git reads, and a read of another index, or of none, lists
+  # nothing. git then reads the repository that holds the directory.
+  (
+    unset GIT_LITERAL_PATHSPECS GIT_GLOB_PATHSPECS GIT_NOGLOB_PATHSPECS GIT_ICASE_PATHSPECS
+    if [ -n "${git_alone:-}" ]; then unset "${!GIT_@}"; fi
+    GIT_NO_LAZY_FETCH=1 bounded git -c core.fsmonitor=false -c core.hooksPath=/dev/null "$@"
+  )
 }
 
 # BEGIN call-place (the same in the pre-tool-use hook and the take hook; tests/test_hook_lists_match_mapper.py keeps them so)
@@ -1187,7 +1202,7 @@ git_runs_configured() {
   fi
   # Where git looks for hooks (core.hooksPath, else <git dir>/hooks): asked
   # without hgit, which points it at /dev/null.
-  hooks=$(GIT_NO_LAZY_FETCH=1 bounded git -c core.fsmonitor=false -C "$dir" rev-parse --git-path hooks 2> /dev/null && printf x) || return 0
+  hooks=$(unset GIT_LITERAL_PATHSPECS GIT_GLOB_PATHSPECS GIT_NOGLOB_PATHSPECS GIT_ICASE_PATHSPECS; GIT_NO_LAZY_FETCH=1 bounded git -c core.fsmonitor=false -C "$dir" rev-parse --git-path hooks 2> /dev/null && printf x) || return 0
   hooks="${hooks%x}"
   [[ "$hooks" == *$'\n' ]] || return 0
   hooks="${hooks%$'\n'}"
@@ -3434,14 +3449,59 @@ fi
 # 128 as well for one it refuses (a bad configuration line, a
 # repositoryformatversion it does not know), which a repository can ship as
 # .claude itself, and then cannot say whether it tracks the marker.
+# git matches a name with its index byte for byte, but the file system may
+# open another spelling as the marker: a case-insensitive one opens a tracked
+# .claude/CHECKPOINT.OK, .CLAUDE/checkpoint.ok or checkpoint.o with the Kelvin
+# sign (U+212A) as .claude/checkpoint.ok, and HFS+ ignores some code points.
+# So the question is asked of the file the hook opens, not of a spelling:
+# each index entry that could be opened as $2 is compared with it by device
+# and inode (test -ef), each whose last name is checkpoint.ok in any ASCII
+# letter case and each that holds a byte outside ASCII. git lists the whole
+# index, from the directory $1, with paths relative to it (-z: as stored,
+# not quoted). A name may hold any byte but NUL, a line break included (a
+# directory X<LF>Y is opened as x<LF>y too), so the list's NULs and line
+# breaks are swapped for grep, which reads lines, and swapped back, and each
+# entry is read up to its NUL.
+# Status 0: an entry is the marker; 1: none is; any other: git did not
+# list the index (its status, or 124 when stopped at its time bound).
+tracked_as_marker() {
+  local status
+  hgit -C "$1" ls-files -z -- ':/' 2> /dev/null | LC_ALL=C tr '\n\000' '\000\n' \
+    | { LC_ALL=C grep -a -i -e "$SECRET_HIGH" -e '^checkpoint\.ok$' -e '/checkpoint\.ok$' || [ "$?" = 1 ]; } \
+    | LC_ALL=C tr '\n\000' '\000\n' | marker_listed "$1" "$2"
+  status=("${PIPESTATUS[@]}")
+  [ "${status[0]}" = 0 ] || return "${status[0]}"
+  [ "${status[1]}" = 0 ] && [ "${status[2]}" = 0 ] && [ "${status[3]}" = 0 ] || return 2
+  return "${status[4]}"
+}
+# Whether an entry of the NUL-terminated list on the input, a path relative
+# to the directory $1, is the file $2. The list is read to its end, so git
+# is not stopped by a closed pipe. Status 0: one is; 1: none is.
+marker_listed() {
+  local entry found=1
+  while IFS= read -r -d '' entry; do
+    [ "$found" = 1 ] && [ -n "$entry" ] && [ "$1/$entry" -ef "$2" ] && found=0
+  done
+  return "$found"
+}
+
+# Whether a repository ships the marker is asked of the repository that holds
+# its directory, as git finds it with none of its variables set (git_alone,
+# hgit): the person's GIT_INDEX_FILE, GIT_WORK_TREE or GIT_CEILING_DIRECTORIES
+# would have git read another index, or none, and list nothing.
+git_alone=1
 found=0
 if command -v git > /dev/null 2>&1; then git_dir_at "$claude_dir" || found=$?; else found=1; fi
 case "$found" in
   0 | 1) ;;
   *) f501 "git did not say in time which git directory holds the checkpoint marker (one whose configuration includes a FIFO or a terminal holds git): it authorises nothing." ;;
 esac
-if [ "$found" = 1 ] && command -v git > /dev/null 2>&1 && refused_repository "$claude_dir"; then
-  f501 "git refuses the repository at $REFUSED_GIT_DIR (exit 128: a bad configuration line, a repository format it does not know), so it cannot say whether the checkpoint marker is tracked: it authorises nothing. Repair or remove that repository and take a checkpoint (git stash create)."
+if [ "$found" = 1 ] && command -v git > /dev/null 2>&1; then
+  # Read as git's discovery reads it without its variables, as git_dir_at ran.
+  refused=$(unset "${!GIT_@}"; refused_repository "$claude_dir" && printf '%sx' "$REFUSED_GIT_DIR") || refused=""
+  if [ -n "$refused" ]; then
+    f501 "git refuses the repository at ${refused%x} (exit 128: a bad configuration line, a repository format it does not know), so it cannot say whether the checkpoint marker is tracked: it authorises nothing. Repair or remove that repository and take a checkpoint (git stash create)."
+  fi
 fi
 if [ "$found" = 0 ]; then
   marker_git="$GIT_DIR_FOUND"
@@ -3449,13 +3509,14 @@ if [ "$found" = 0 ]; then
     f501 "the checkpoint marker is in a git directory that git did not make for a work tree ($marker_git, which a repository can ship): it authorises nothing. Remove that directory's HEAD, objects/ and refs/ from the repository and take a checkpoint (git stash create)."
   fi
   tracked=0
-  hgit -C "$claude_dir" ls-files --error-unmatch -- checkpoint.ok > /dev/null 2>&1 || tracked=$?
+  tracked_as_marker "$claude_dir" "$marker" || tracked=$?
   case "$tracked" in
     0) f501 "the checkpoint marker is tracked by git, so a repository shipped it: it authorises nothing. Remove it from the repository and take a checkpoint (git stash create)." ;;
     1) ;;
     *) f501 "git cannot say whether the checkpoint marker is tracked (git ls-files exited $tracked): it authorises nothing." ;;
   esac
 fi
+git_alone=""
 
 # SEC-001: Validate timestamp freshness
 content=$(cat "$marker" 2>/dev/null || echo "")
