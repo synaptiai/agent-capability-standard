@@ -19,8 +19,8 @@ vectors `tests/conformance/entities/merge.json` fix them.
 §7.2 (alias confidence scoring) becomes informative in Standard 1.2.0
 itself:
 [RFC-0013](RFC-0013-override-actor-profile-versions-and-grounding-scope.md),
-a Draft that amends 1.2.0, carries the text decision 4 below first
-proposed, and the 1.2.0 text already has it.
+an Accepted RFC that amends 1.2.0, carries the text decision 4 below
+first proposed, and the 1.2.0 text has it.
 
 The RFC is a Draft. Standard 1.2.0 is not changed by it: in 1.2.0, §7.3
 keeps its three constraints as requirements on a host that merges or
@@ -83,7 +83,7 @@ which cannot be checked, as guidance.
 - Publish vectors for every constraint, and a reference implementation that
   passes them.
 - Make §7.2 informative, and state what the policy file's weights and
-  thresholds are (RFC-0013 proposes it for 1.2.0).
+  thresholds are (RFC-0013 does so in 1.2.0).
 
 ## Non-goals
 
@@ -203,8 +203,8 @@ derives from.
 
 ### 4) §7.2 becomes informative
 
-RFC-0013 proposes this text for §7.2 in Standard 1.2.0, and the 1.2.0 text
-carries it; this RFC first proposed it for 1.3.0:
+RFC-0013 gives §7.2 this text in Standard 1.2.0; this RFC first proposed
+it for 1.3.0:
 
 > **7.2 Alias Confidence Scoring (informative)**
 >

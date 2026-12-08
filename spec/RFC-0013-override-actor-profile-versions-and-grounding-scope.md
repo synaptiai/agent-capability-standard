@@ -1,18 +1,20 @@
 # RFC-0013: Override actors, profile versions and the scope of grounding
 
-**Status:** Draft
+**Status:** Accepted
 **Target:** Standard v1.2.0
-**Date:** 2026-11-29
+**Date:** 2026-12-08
+**Review window:** 2026-11-29 to 2026-12-08
+**Window closed early:** The maintainer closed the review early so that Standard 1.2.0 is released with plugin 3.0.0.
+**Accepted by:** @danielbentes
 **Tracking issue:** [#162](https://github.com/synaptiai/agent-capability-standard/issues/162)
 
 ## Summary
 
-This RFC proposes amendments to Standard 1.2.0, a Candidate Standard,
-before its release. The 1.2.0 text carries them, and they bind once this
-RFC is Accepted. Its review opens with its pull request on 2026-11-29, so
-under `spec/GOVERNANCE.md` it can be Accepted from 2026-12-13, with a
-maintainer's approval. Three of its changes tighten rules that 1.2.0
-already has:
+This RFC amends Standard 1.2.0, a Candidate Standard, before its
+release. The 1.2.0 text carries the amendments, and they bind. Its review
+opened with its pull request on 2026-11-29; a maintainer closed the review
+early and accepted it on 2026-12-08, as `spec/GOVERNANCE.md` allows. Three
+of its changes tighten rules that 1.2.0 already has:
 
 1. **Manual overrides (§8.4).** Every override names who made it, and is
    refused without an actor identity. A trust model may require that a
@@ -78,8 +80,8 @@ maintainer decided on 2026-11-27 (issue #150, decision 6) that §7.2 is
 informative and §7.3 normative and checkable. That decision names no
 version. The same day's decision 2 sends identity resolution to 1.3.0 and
 gives this RFC only tightenings, so RFC-0012 first proposed the §7.2 change
-for 1.3.0. This RFC proposes making it in 1.2.0 instead; accepting this RFC
-is the maintainer's choice between the two.
+for 1.3.0. This RFC makes it in 1.2.0 instead; by accepting this RFC the
+maintainer chose 1.2.0.
 
 ## Goals
 
@@ -230,10 +232,9 @@ RFC-0012 proposes them as checks for 1.3.0. RFC-0012 no longer carries the
 §7.2 change.
 
 This change removes a requirement. Decision 6 for issue #150 made §7.2
-informative without naming a version; this RFC proposes doing so in 1.2.0,
-beside three tightenings, which decision 2 did not foresee. The maintainer
-accepts or rejects that timing with this RFC. If it is rejected, §7.2 keeps
-its 1.2.0 text and RFC-0012 carries the change to 1.3.0.
+informative without naming a version; this RFC does so in 1.2.0, beside
+three tightenings, which decision 2 did not foresee. The maintainer accepted
+that timing with this RFC.
 
 ### 9) Where each rule is implemented
 
@@ -303,7 +304,7 @@ alter no released version.
 - **Leave §7.2 normative until 1.3.0**, as RFC-0012 first proposed and
   as decision 2 places identity resolution. Not proposed here: 1.2.0 would
   be released with a requirement that no implementation can meet in a
-  testable way. The maintainer chooses between this and the RFC's text.
+  testable way. The maintainer chose the RFC's text.
 
 ## Open questions
 

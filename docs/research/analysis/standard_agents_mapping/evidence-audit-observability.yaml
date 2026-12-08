@@ -49,7 +49,7 @@ changes_in_1_2_0:
 - row: audit-04
   sections: '§8.4, §6.4'
   effect: 'Manual trust overrides are specified, and `require_record` makes a step depend on its record.
-    Under RFC-0013 (a Draft), every override is recorded before it takes effect, and a model that sets
+    Under RFC-0013, every override is recorded before it takes effect, and a model that sets
     `audit_required` to `false` is invalid.'
 - row: action-01
   sections: '§6.4'
@@ -68,7 +68,7 @@ changes_in_1_2_0:
 - row: trust-01
   sections: '§8.1, §8.2, §8.4'
   effect: 'The trust score is `weight × confidence × decay`, the conflict strategies are defined with a
-    default, and manual overrides are specified. Under RFC-0013 (a Draft), an override names its actor
+    default, and manual overrides are specified. Under RFC-0013, an override names its actor
     identity, cites an anchor and is recorded before it takes effect, and `requires_person` can require
     the actor to be a person.'
 - row: trust-02
@@ -98,8 +98,8 @@ changes_in_1_2_0:
     diagnostics, traces or persisted memory.'
 - row: entity-01
   sections: '§7.1, §7.2, §7.3'
-  effect: 'Entity ids take the taxonomy''s form `<class>:<namespace>/<local_id>`. Under RFC-0013 (a
-    Draft), alias scoring is informative (a host chooses its features, weights and thresholds), and the
+  effect: 'Entity ids take the taxonomy''s form `<class>:<namespace>/<local_id>`. Under RFC-0013,
+    alias scoring is informative (a host chooses its features, weights and thresholds), and the
     merge and split constraints bind a host that merges or splits entity records.'
 rows:
 - id: anchors-01

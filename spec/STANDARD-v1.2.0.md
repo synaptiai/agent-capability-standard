@@ -7,14 +7,13 @@
 [RFC-0007](RFC-0007-delegation-catalogs-and-diagnostics.md),
 [RFC-0008](RFC-0008-evidence-grounding-and-secrets.md),
 [RFC-0009](RFC-0009-checkpoint-rollback-send-memory.md),
-[RFC-0010](RFC-0010-profiles-trust-versioning-and-dialect.md) and
-[RFC-0011](RFC-0011-shell-like-tools-and-os-boundary.md); this text also
-carries the amendments that
+[RFC-0010](RFC-0010-profiles-trust-versioning-and-dialect.md),
+[RFC-0011](RFC-0011-shell-like-tools-and-os-boundary.md) and
 [RFC-0013](RFC-0013-override-actor-profile-versions-and-grounding-scope.md),
-a Draft, proposes (§3.1, §5.20, §5.21.2, §7.2, §7.3, §8.4, §10.3), which
-bind once RFC-0013 is Accepted; the reference validator and executor implement §4, §5
-and §9–§11 and claim class EX (§10.5); the Python SDK adapter and the
-Standard Agents binding implement §5.18 and claim class SL (§10.4), and the
+whose amendments are in §3.1, §5.20, §5.21.2, §7.2, §7.3, §8.4 and §10.3;
+the reference validator and executor implement §4, §5 and §9–§11 and
+claim class EX (§10.5); the Python SDK adapter and the Standard Agents
+binding implement §5.18 and claim class SL (§10.4), and the
 adapter relaxes a Bash call only under the operating-system boundary it
 declares and verifies (§5.18.3); the executor and both layers check
 grounding (§5.20) and apply domain profiles (§5.21); `grounded_agency`
@@ -22,7 +21,7 @@ implements §7.1's entity ids and §8's arithmetic, and `grounded_agency` and
 the TypeScript package implement §8.4's overrides; §7.2 is informative, and
 §7.3 binds a host that merges or splits entity records, which no reference
 layer does
-**Date:** 2026-11-27
+**Date:** 2026-12-08
 **Supersedes:** [STANDARD-v1.1.0](STANDARD-v1.1.0.md) (still supported; see §11.5)
 
 ---
@@ -5459,7 +5458,7 @@ Clarifications of 1.1 semantics apply to 1.0 and 1.1 workflows too.
   `shell_tools`; a class SL criterion for classifying calls (§10.4)
 - The terms shell-like tool and operating-system boundary (§2)
 
-### D.9 Override actors, profile versions and the scope of grounding (RFC-0013, a Draft)
+### D.9 Override actors, profile versions and the scope of grounding (RFC-0013)
 
 **Clarifications** (apply to workflows of every version):
 

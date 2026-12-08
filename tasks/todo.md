@@ -365,7 +365,7 @@ findings file and the PVC review, checked against the tree.
      (`verify_audit_log.py --witness`), which a deployment must set up.
 7. **The PVC review's actions:** 33 P1 and 25 P2.
 8. **Standard 1.2.0 §7.3:** no reference layer merges or splits entities.
-   §7.2 is informative under RFC-0013 (a Draft), and §7.3 binds a host that merges or
+   §7.2 is informative under RFC-0013, and §7.3 binds a host that merges or
    splits entity records; SECURITY.md §1.4 says the same (PVC action
    ASSUR-601-D). RFC-0012, a Draft for Standard 1.3.0, proposes §7.3 as
    checks with vectors.
@@ -394,8 +394,6 @@ findings file and the PVC review, checked against the tree.
 ## Release 3.0.0
 
 *Decisions (3 December 2026).*
-- RFC-0013 is accepted when its review window ends on 13 December 2026;
-  the maintainer approves the acceptance pull request.
 - Before the tag, full-method security rounds ran on the non-shell layers
   of #142 (six finders, one verifier per finding), rounds 9 to 12, the
   last the decision of 4 December 2026 allowed. Round 12 confirmed a
@@ -418,11 +416,20 @@ findings file and the PVC review, checked against the tree.
 - Issues: every open issue is triaged before the tag. At release, #77 and
   #56 are closed and #83 and #113 get a comment.
 
+*Decision (8 December 2026).*
+- RFC-0013 is accepted on 8 December 2026, before its 14-day window ends:
+  the maintainer closed the review early so that Standard 1.2.0 is
+  released with plugin 3.0.0. `spec/GOVERNANCE.md` lets a maintainer
+  close an RFC's window early, and the RFC's header records the reason
+  (`**Window closed early:**`); `tools/validate_rfcs.py` checks it. The
+  maintainer's approval of the acceptance pull request is the acceptance.
+  The release follows the acceptance.
+
 *Phase A (now).*
-- [ ] This pull request: the install documentation says where the
-      packages will be published, RFC-0013's open questions link #164
-      and #239, and this plan.
-- [ ] The wheels pull request.
+- [x] #240: the install documentation says where the packages will be
+      published, RFC-0013's open questions link #164 and #239, and this
+      plan.
+- [x] #241: the wheels pull request.
 - [x] Security rounds, from round 9, until two rounds in a row confirm
       nothing of medium severity or higher, or until round 12. Rounds 9
       to 12 ran; each confirmed medium defects, so the review ended at
@@ -437,8 +444,9 @@ findings file and the PVC review, checked against the tree.
       `pypi`.
 - [ ] npm token ready.
 
-*Phase B (13 December 2026).*
-- [ ] Accept RFC-0013.
+*Phase B (8 December 2026).*
+- [x] Accept RFC-0013: accepted on 8 December 2026, the window closed
+      early by the maintainer's decision.
 
 *Phase C (release day).*
 - [ ] Release pull request:

@@ -57,7 +57,7 @@ changes_in_1_2_0:
 - row: conf-02
   sections: '§10.3, §10.4'
   effect: 'Trigger, grounding, trust, profile, entity id and digest vectors are normative, and binding and
-    call-sequence fixtures are added. Under RFC-0013 (a Draft), override vectors fix the results of manual
+    call-sequence fixtures are added. Under RFC-0013, override vectors fix the results of manual
     overrides.'
 - row: gov-02
   sections: '§11.5'
