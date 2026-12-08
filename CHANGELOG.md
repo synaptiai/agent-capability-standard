@@ -3307,16 +3307,15 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   The job checks out with `fetch-depth: 0` so the tags are present. Part of
   #164.
 - RFC review rule in `spec/GOVERNANCE.md`: a Standard or ontology RFC is
-  open for review for at least 14 days and is accepted by one maintainer
-  that `.github/CODEOWNERS` names. `tools/validate_rfcs.py` requires an
-  Accepted RFC's header to carry `**Review window:**` and `**Accepted
-  by:**`; RFC-0001 and RFC-0003 to RFC-0011, accepted before the rule, are
-  exempt. Part of #164.
-- A maintainer named in `.github/CODEOWNERS` may close an RFC's review
-  window before its 14 days end (`spec/GOVERNANCE.md`). The RFC's header
-  then records the reason on a `**Window closed early:** <reason>` line,
-  and `tools/validate_rfcs.py` accepts a window shorter than 14 days only
-  with that line, not empty. RFC-0013 is the first RFC accepted this way.
+  open for review for at least 14 days, unless a maintainer that
+  `.github/CODEOWNERS` names closes the window early, and is accepted by
+  one such maintainer. `tools/validate_rfcs.py` requires an Accepted RFC's
+  header to carry `**Review window:**` and `**Accepted by:**`. A window
+  shorter than 14 days also needs a `**Window closed early:** <reason>`
+  line, not empty; the validator rejects that line on a window of 14 days
+  or more and on an RFC that is not Accepted. RFC-0001 and RFC-0003 to
+  RFC-0011, accepted before the rule, are exempt. RFC-0013 was accepted
+  with its window closed early. Part of #164.
 - `.github/CODEOWNERS` names the maintainers who review the ontology, the
   domain profiles, `hooks/`, `grounded_agency/capabilities/mapper.py`,
   `spec/` and the file itself. Part of #164.

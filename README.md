@@ -123,8 +123,9 @@ This standard makes failures **visible and recoverable**:
 
 [Standard 1.2.0](spec/STANDARD-v1.2.0.md) is a Candidate Standard, accepted
 by [RFC-0005](spec/RFC-0005-tool-calling-hosts.md) to
-[RFC-0011](spec/RFC-0011-shell-like-tools-and-os-boundary.md), with
-capability ontology 2.2.0. A workflow valid under 1.1.0 validates and runs
+[RFC-0011](spec/RFC-0011-shell-like-tools-and-os-boundary.md) and
+[RFC-0013](spec/RFC-0013-override-actor-profile-versions-and-grounding-scope.md),
+with capability ontology 2.2.0. A workflow valid under 1.1.0 validates and runs
 as before. It adds:
 
 - **Tool-calling hosts** ([§5.18](spec/STANDARD-v1.2.0.md#518-tool-calling-hosts)):
@@ -165,6 +166,15 @@ as before. It adds:
   ([§5.21](spec/STANDARD-v1.2.0.md#521-domain-profiles)): the executor, the
   safety layers and the validator apply a profile's flags, person
   requirements, grounding, confidence and destination rules.
+- **Overrides and profile versions**
+  ([RFC-0013](spec/RFC-0013-override-actor-profile-versions-and-grounding-scope.md)):
+  a manual override ([§8.4](spec/STANDARD-v1.2.0.md#84-manual-overrides))
+  names its actor, cites evidence and is recorded before it takes effect; a
+  profile's version number follows rules for MAJOR, MINOR and PATCH changes
+  ([§5.21.2](spec/STANDARD-v1.2.0.md#5212-loading-a-profile)); alias
+  confidence scoring
+  ([§7.2](spec/STANDARD-v1.2.0.md#72-alias-confidence-scoring)) is
+  informative.
 - **[`@synaptiai/acs-core`](packages/acs-core/README.md)**: the ontology,
   effective flags and approval digest in TypeScript, and the Rust core
   through WebAssembly.
