@@ -2,7 +2,7 @@
 
 **Regulation:** EU AI Act (Regulation 2024/1689)
 **Article:** 17 — Quality Management System
-**Framework:** Grounded Agency (Agent Capability Standard v2.0.0)
+**Framework:** Grounded Agency (Agent Capability Standard 1.2.0, plugin 3.0.0)
 **Status:** Reference implementation — Maps Art. 17 requirements to framework controls and ISO 42001 AIMS documents
 
 ---

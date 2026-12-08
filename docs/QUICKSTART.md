@@ -61,7 +61,7 @@ source .venv/bin/activate  # On Windows: .venv\Scripts\activate
 pip install -e ".[dev]" -c constraints.txt
 ```
 
-This quickstart works in a clone, because it uses the repository's workflows, profiles and tools. The Python package alone is published to PyPI as `grounded-agency`, with prebuilt wheels for Linux (x86_64, aarch64) and macOS (x86_64, arm64), starting with its first published version, which is not yet published. Until then, it installs from a clone with a Rust toolchain, as above.
+This quickstart works in a clone, because it uses the repository's workflows, profiles and tools. The Python package alone is published to PyPI: `pip install grounded-agency` installs a prebuilt wheel on Linux (x86_64, aarch64) and macOS (x86_64, arm64), and on another platform builds it from its source distribution with a Rust toolchain.
 
 ```mermaid
 ---

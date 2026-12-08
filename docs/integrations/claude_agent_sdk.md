@@ -6,7 +6,7 @@ The adapter is a safety layer for tool calls that a model chooses freely, outsid
 
 ## Quick Start
 
-The adapter is in the Python package `grounded-agency` (`pip install "grounded-agency[sdk]"`), which is published to PyPI with prebuilt wheels for Linux (x86_64, aarch64) and macOS (x86_64, arm64) starting with its first published version, which is not yet published. Until then, install it from a clone with a Rust toolchain: `pip install -e ".[sdk]" -c constraints.txt` from the repository root.
+The adapter is in the Python package `grounded-agency`: `pip install "grounded-agency[sdk]"`. PyPI has prebuilt wheels for Linux (x86_64, aarch64) and macOS (x86_64, arm64); on another platform pip builds the package from its source distribution, which needs a Rust toolchain. In a clone, install it with `pip install -e ".[sdk]" -c constraints.txt` from the repository root.
 
 ```python
 from claude_agent_sdk import ClaudeAgentOptions, PermissionResultAllow, PermissionResultDeny

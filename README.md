@@ -4,12 +4,12 @@
 
 [![Claude Code Plugin](https://img.shields.io/badge/Claude_Code-Plugin-blueviolet?logo=anthropic)](https://github.com/synaptiai/synapti-marketplace)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
-[![Spec](https://img.shields.io/badge/Spec-v1.2.0_Candidate_Standard-blue.svg)](spec/STANDARD-v1.2.0.md)
-[![Plugin](https://img.shields.io/badge/Plugin-v2.0.0-green.svg)](CHANGELOG.md)
+[![Spec](https://img.shields.io/badge/Spec-v1.2.0_Standard-blue.svg)](spec/STANDARD-v1.2.0.md)
+[![Plugin](https://img.shields.io/badge/Plugin-v3.0.0-green.svg)](CHANGELOG.md)
 
 **Documentation:** [acs.synapti.ai](https://acs.synapti.ai/) has the specification, a page for every capability, workflow and domain, and search. Coding agents can start from [acs.synapti.ai/llms.txt](https://acs.synapti.ai/llms.txt).
 
-> **Versioning:** The spec version tracks the standard itself: v1.2.0 is a Candidate Standard, accepted by RFC-0005 to RFC-0011 and RFC-0013 and not yet released; [v1.1.0](spec/STANDARD-v1.1.0.md) is the released Standard; [v1.0.0](spec/STANDARD-v1.0.0.md) is Supported. The plugin version (v2.0.0) tracks the Claude Code implementation. The Python package (`grounded-agency`) uses its own SemVer. See [GOVERNANCE.md](spec/GOVERNANCE.md) for the versioning policy.
+> **Versioning:** The spec version tracks the standard itself: [v1.2.0](spec/STANDARD-v1.2.0.md), accepted by RFC-0005 to RFC-0011 and RFC-0013, is the released Standard; [v1.1.0](spec/STANDARD-v1.1.0.md) and [v1.0.0](spec/STANDARD-v1.0.0.md) are Supported. The plugin version (v3.0.0) tracks the Claude Code implementation. The Python package (`grounded-agency`) and the TypeScript package (`@synaptiai/acs-core`) use their own SemVer. See [GOVERNANCE.md](spec/GOVERNANCE.md) for the versioning policy.
 
 ```bash
 # Install as Claude Code plugin
@@ -121,9 +121,10 @@ This standard makes failures **visible and recoverable**:
 
 ### What Standard 1.2.0 Adds
 
-[Standard 1.2.0](spec/STANDARD-v1.2.0.md) is a Candidate Standard, accepted
-by [RFC-0005](spec/RFC-0005-tool-calling-hosts.md) to
-[RFC-0011](spec/RFC-0011-shell-like-tools-and-os-boundary.md), with
+[Standard 1.2.0](spec/STANDARD-v1.2.0.md) is the released Standard,
+accepted by [RFC-0005](spec/RFC-0005-tool-calling-hosts.md) to
+[RFC-0011](spec/RFC-0011-shell-like-tools-and-os-boundary.md) and
+[RFC-0013](spec/RFC-0013-override-actor-profile-versions-and-grounding-scope.md), with
 capability ontology 2.2.0. A workflow valid under 1.1.0 validates and runs
 as before. It adds:
 
@@ -375,8 +376,8 @@ flowchart TB
 
 | Document | Purpose |
 |----------|---------|
-| [STANDARD-v1.2.0.md](spec/STANDARD-v1.2.0.md) | Formal specification (Candidate Standard, accepted by [RFC-0005](spec/RFC-0005-tool-calling-hosts.md) to [RFC-0011](spec/RFC-0011-shell-like-tools-and-os-boundary.md) and [RFC-0013](spec/RFC-0013-override-actor-profile-versions-and-grounding-scope.md)) |
-| [STANDARD-v1.1.0.md](spec/STANDARD-v1.1.0.md) | Released specification (Standard) |
+| [STANDARD-v1.2.0.md](spec/STANDARD-v1.2.0.md) | Released specification (Standard, accepted by [RFC-0005](spec/RFC-0005-tool-calling-hosts.md) to [RFC-0011](spec/RFC-0011-shell-like-tools-and-os-boundary.md) and [RFC-0013](spec/RFC-0013-override-actor-profile-versions-and-grounding-scope.md)) |
+| [STANDARD-v1.1.0.md](spec/STANDARD-v1.1.0.md) | Earlier specification (Supported) |
 | [STANDARD-v1.0.0.md](spec/STANDARD-v1.0.0.md) | Earlier specification (Supported) |
 | [CONFORMANCE.md](spec/CONFORMANCE.md) | Conformance levels and testing |
 | [SECURITY.md](spec/SECURITY.md) | Threat model and mitigations |
@@ -480,7 +481,7 @@ async with ClaudeSDKClient(options) as client:
 
 See [docs/integrations/claude_agent_sdk.md](docs/integrations/claude_agent_sdk.md) for the full integration guide.
 
-**Install the Python package:** `pip install "grounded-agency[sdk]"`. It is published to PyPI as `grounded-agency`, with prebuilt wheels for Linux (x86_64, aarch64) and macOS (x86_64, arm64), starting with its first published version, which is not yet published. Until then, install it from a clone; the install compiles its Rust core, so it needs Python >= 3.14 and Rust >= 1.88:
+**Install the Python package:** `pip install "grounded-agency[sdk]"`. It is published to PyPI as `grounded-agency` and needs Python >= 3.14. PyPI has prebuilt wheels for Linux (x86_64, aarch64) and macOS (x86_64, arm64); on another platform pip builds the package from its source distribution, which compiles its Rust core and needs Rust >= 1.88. To work on the repository, install it from a clone, which also compiles the Rust core:
 
 ```bash
 git clone https://github.com/synaptiai/agent-capability-standard.git
@@ -581,4 +582,4 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines and [spec/GOVERNANCE.md](s
 
 ---
 
-**Status:** Candidate Standard v1.2.0 (accepted by RFC-0005 to RFC-0011 and RFC-0013, not yet released); v1.1.0, released 2026-10-28, is the released Standard; v1.0.0, released 2026-01-24, is Supported. [GOVERNANCE](spec/GOVERNANCE.md#standard-versions) defines these statuses.
+**Status:** Standard v1.2.0 (accepted by RFC-0005 to RFC-0011 and RFC-0013), released 2026-12-08 with plugin 3.0.0; v1.1.0, released 2026-10-28, and v1.0.0, released 2026-01-24, are Supported. [GOVERNANCE](spec/GOVERNANCE.md#standard-versions) defines these statuses.

@@ -1,7 +1,7 @@
 # Internal Audit Checklist — ISO/IEC 42001 (All 10 Clauses)
 
 **Standard:** ISO/IEC 42001:2023 — Artificial Intelligence Management System (AIMS)
-**Framework:** Grounded Agency (Agent Capability Standard v2.0.0)
+**Framework:** Grounded Agency (Agent Capability Standard 1.2.0, plugin 3.0.0)
 **Status:** Ready for use — Adapt evidence sources to organizational context
 
 ---

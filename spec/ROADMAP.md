@@ -2,9 +2,8 @@
 
 The Standard and the plugin have separate version numbers. The Standard is the
 specification. The plugin is the reference implementation: the validator, the
-executor, the skills, the hooks and the Python package. Plugin 2.0.0 implements
-Standard 1.1.0. The unreleased work on `main` implements the Standard 1.2.0
-Candidate.
+executor, the skills, the hooks and the Python package. Plugin 3.0.0 implements
+Standard 1.2.0.
 
 For the full list of changes, see the [specification changelog](CHANGELOG.md)
 and the [project changelog](../CHANGELOG.md).
@@ -18,8 +17,8 @@ Five version numbers are in use. Each is declared in one file, and
 |--------------|---------|-------------|
 | Standard | 1.2.0 | The `**Version:**` line of [STANDARD-v1.2.0.md](STANDARD-v1.2.0.md) |
 | Capability ontology | 2.2.0 | `meta.version` in [capability_ontology.yaml](../schemas/capability_ontology.yaml) |
-| Plugin | 2.0.0 | `version` in [plugin.json](../.claude-plugin/plugin.json) |
-| Python package `grounded-agency` | 0.1.0 | `version` under `[project]` in [pyproject.toml](../pyproject.toml); `grounded_agency.__version__` repeats it |
+| Plugin | 3.0.0 | `version` in [plugin.json](../.claude-plugin/plugin.json) |
+| Python package `grounded-agency` | 0.2.0 | `version` under `[project]` in [pyproject.toml](../pyproject.toml); `grounded_agency.__version__` repeats it |
 | TypeScript package `@synaptiai/acs-core` | 0.1.0 | `version` in [package.json](../packages/acs-core/package.json) |
 
 ## Standard
@@ -31,8 +30,8 @@ RFCs were accepted; for a released version, its release date.
 
 | Version | Date | Status |
 |---------|------|--------|
-| [1.2.0](STANDARD-v1.2.0.md) | 2026-12-08 | Candidate Standard (unreleased) |
-| [1.1.0](STANDARD-v1.1.0.md) | 2026-10-28 | Standard (released with plugin 2.0.0) |
+| [1.2.0](STANDARD-v1.2.0.md) | 2026-12-08 | Standard (released with plugin 3.0.0) |
+| [1.1.0](STANDARD-v1.1.0.md) | 2026-10-28 | Supported (released with plugin 2.0.0) |
 | [1.0.0](STANDARD-v1.0.0.md) | 2026-01-24 | Supported (released with plugin 1.0.0) |
 
 Standard 1.2.0 is accepted by
@@ -93,14 +92,15 @@ and targets a later 1.x version.
 title: The Standard's versions
 ---
 flowchart LR
-  accDescr: Standard 1.0.0 is supported; 1.1.0, accepted through RFC-0003 and RFC-0004, is the released Standard; 1.2.0, accepted through RFC-0005 to RFC-0011 and RFC-0013, is a Candidate Standard; RFC-0002 is a draft for a later 1.x version.
-  v10["1.0.0: Supported"] --> v11["1.1.0: Standard, via RFC-0003 and RFC-0004"] --> v12["1.2.0: Candidate Standard, via RFC-0005 to RFC-0011 and RFC-0013"] --> v1x["Later 1.x: RFC-0002 in draft"]
+  accDescr: Standards 1.0.0 and 1.1.0, the second accepted through RFC-0003 and RFC-0004, are supported; 1.2.0, accepted through RFC-0005 to RFC-0011 and RFC-0013, is the released Standard; RFC-0002 is a draft for a later 1.x version.
+  v10["1.0.0: Supported"] --> v11["1.1.0: Supported, via RFC-0003 and RFC-0004"] --> v12["1.2.0: Standard, via RFC-0005 to RFC-0011 and RFC-0013"] --> v1x["Later 1.x: RFC-0002 in draft"]
 ```
 
 ## Plugin and tools
 
 | Version | Date | Main changes |
 |---------|------|--------------|
+| 3.0.0 | 2026-12-08 | Implements Standard 1.2.0. The hooks run for every tool call, give each gated call its own checkpoint and an approval, and relax Bash only under Claude Code's strict sandbox; the Python SDK adapter and the Standard Agents binding are safety layers of class SL; the TypeScript package `@synaptiai/acs-core`; `grounded-agency` on PyPI with prebuilt wheels; two skills renamed. |
 | 2.0.0 | 2026-10-29 | Implements Standard 1.1.0. The validator and the executor are one Rust core, used by `tools/validate_workflows.py` and by the Python package. |
 | 1.2.0 | 2026-02-04 | Workflow execution engine; multi-agent coordination runtime (delegate, synchronize, invoke); OASF mapping and extension mechanism; vision, audio and multimodal profiles; EU AI Act, NIST AI RMF and ISO 42001 documents. |
 | 1.0.0 to 1.1.1 | 2026-01-24 to 2026-01-27 | Early releases, listed in the [project changelog](../CHANGELOG.md). |
@@ -110,10 +110,11 @@ flowchart LR
 ---
 title: The plugin's versions and the Standard they implement
 ---
-flowchart LR
-  accDescr: The plugin went from the early 1.0.0 to 1.1.1 releases to 1.2.0 and then 2.0.0, which implements Standard 1.1.0 with one Rust core for the validator and the executor.
-  p1["Plugin 1.0.0 to 1.1.1"] --> p12["Plugin 1.2.0"] --> p20["Plugin 2.0.0: one Rust core"]
+flowchart TB
+  accDescr: The plugin went from the early 1.0.0 to 1.1.1 releases to 1.2.0, then 2.0.0, which implements Standard 1.1.0 with one Rust core for the validator and the executor, then 3.0.0, which implements Standard 1.2.0 with safety layers over tool calls.
+  p1["Plugin 1.0.0 to 1.1.1"] --> p12["Plugin 1.2.0"] --> p20["Plugin 2.0.0: one Rust core"] --> p30["Plugin 3.0.0: safety layers over tool calls"]
   p20 -->|implements| s11[Standard 1.1.0]
+  p30 -->|implements| s12[Standard 1.2.0]
 ```
 
 ## Next
@@ -129,7 +130,7 @@ The open items are listed below.
 ### Runtime and ecosystem
 
 - [Streaming events for real-time evidence collection](https://github.com/synaptiai/agent-capability-standard/issues/77):
-  delivered in the Standard 1.2.0 Candidate as the optional
+  delivered in Standard 1.2.0 as the optional
   `acs.evidence_recorded` notification (STANDARD-v1.2.0 §6.6), which the
   Python evidence stores and the Standard Agents binding send
 - [Trust calibration tooling](https://github.com/synaptiai/agent-capability-standard/issues/78)
@@ -137,7 +138,7 @@ The open items are listed below.
   catalogs and domain profiles declare the catalogs and profiles they
   depend on, with version ranges, and a host resolves them (RFC-0007,
   open question 1). Catalog manifests, catalog sets and qualified workflow
-  ids are in the Standard 1.2.0 Candidate (STANDARD-v1.2.0 §5.1.1)
+  ids are in Standard 1.2.0 (STANDARD-v1.2.0 §5.1.1)
 - [Automated compliance reporting](https://github.com/synaptiai/agent-capability-standard/issues/80)
 
 ### Standards and scale

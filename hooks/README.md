@@ -2220,8 +2220,9 @@ gives the reasons. Tracked items are in
   ([Keeping the Agent from the Records](#keeping-the-agent-from-the-records));
   accepted otherwise.
 - **Settings given when Claude Code starts, and the sources it applied,**
-  are not visible to a hook. Tracked: a host feature request, not yet
-  filed ([RFC-0011](../spec/RFC-0011-shell-like-tools-and-os-boundary.md),
+  are not visible to a hook. Tracked: a host feature request,
+  [anthropics/claude-code#113778](https://github.com/anthropics/claude-code/issues/113778)
+  ([RFC-0011](../spec/RFC-0011-shell-like-tools-and-os-boundary.md),
   open question 3). Until then, managed settings narrow these sources but
   do not stop a `--settings` file from adding an excluded command, a
   writable path or another entry to a list no managed setting locks.

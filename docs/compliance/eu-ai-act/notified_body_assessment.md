@@ -2,7 +2,7 @@
 
 **Regulation:** EU AI Act (Regulation 2024/1689)
 **Articles:** 43 (Conformity Assessment), 39 (Notified Bodies)
-**Framework:** Grounded Agency (Agent Capability Standard v2.0.0)
+**Framework:** Grounded Agency (Agent Capability Standard 1.2.0, plugin 3.0.0)
 **Status:** Reference analysis — Decision tree for conformity assessment route selection
 
 ---

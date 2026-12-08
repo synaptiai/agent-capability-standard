@@ -1,7 +1,7 @@
 # EU AI Act Conformity Assessment Preparation
 
 **Regulation:** EU AI Act (Regulation 2024/1689)
-**Framework:** Grounded Agency (Agent Capability Standard v2.0.0)
+**Framework:** Grounded Agency (Agent Capability Standard 1.2.0, plugin 3.0.0)
 **Suite Status:** Reference implementation — Adapt bracketed fields to organizational context
 
 ---

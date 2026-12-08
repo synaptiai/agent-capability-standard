@@ -522,11 +522,10 @@ One-time setup before the first release that publishes to PyPI:
 - in this repository, the GitHub environment `pypi` (*Settings → Environments*). If it limits the branches and tags that may deploy, it must allow `main` (a run by hand) and the tags `v*`;
 - on PyPI, in the organization `synapti`, a pending trusted publisher for the project `grounded-agency`: owner `synaptiai`, repository `agent-capability-standard`, workflow `release.yml`, environment `pypi`. The first upload creates the project.
 
-The plugin release that carries the renamed skills (`/capability-gap-analysis`,
-`/digital-twin-sync-loop`, ACS-59) changes two slash commands, so under
-SemVer it is a plugin MAJOR version (3.0.0). That release publishes the
-Python package to PyPI for the first time, as `grounded-agency` 0.2.0 (its two
-version lines change in that release). The TypeScript package has its
+Plugin 3.0.0 carries the renamed skills (`/capability-gap-analysis`,
+`/digital-twin-sync-loop`, ACS-59), which change two slash commands, so
+under SemVer it is a MAJOR version. Its release publishes the Python package
+to PyPI for the first time, as `grounded-agency` 0.2.0. The TypeScript package has its
 own tag, `acs-core-vX.Y.Z` on `main` (its version in
 `packages/acs-core/package.json`), which `.github/workflows/publish-npm.yml`
 publishes.

@@ -3,7 +3,7 @@
 This procedure says how a deployer assesses a third-party component before an AI system built on the Grounded Agency framework uses it, and how the deployer monitors that component while the system runs. It closes gap G-03 of the NIST AI RMF profile (GV-6, policies and procedures for third-party AI) and gap G-10 (MG-3, third-party risk monitoring).
 
 **Framework:** NIST AI Risk Management Framework (AI RMF 1.0), GV-6 and MG-3
-**Subject Framework:** Grounded Agency (Agent Capability Standard v2.0.0)
+**Subject Framework:** Grounded Agency (Agent Capability Standard 1.2.0, plugin 3.0.0)
 **Status:** Template — The deployer fills in the register (section 7) for each system
 **Document ID:** NIST-TPR-001
 

@@ -1352,7 +1352,7 @@ gaps of its own: 64 findings, listed with their evidence and their status in
 [`findings_agent_capability_standard.yaml`](../research/analysis/standard_agents_mapping/findings_agent_capability_standard.yaml).
 All 64 are fixed. Those that needed no new normative text were fixed in this
 repository first. The rest are in [Standard 1.2.0](../../spec/STANDARD-v1.2.0.md),
-a Candidate Standard, through changes that
+the released Standard, through changes that
 [RFC-0005](../../spec/RFC-0005-tool-calling-hosts.md) to
 [RFC-0010](../../spec/RFC-0010-profiles-trust-versioning-and-dialect.md)
 record and the maintainers accepted, as [GOVERNANCE](../../spec/GOVERNANCE.md)

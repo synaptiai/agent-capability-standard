@@ -1,7 +1,7 @@
 # Standard: Agent Capability Ontology + Workflow DSL
 
 **Version:** 1.2.0
-**Status:** Candidate Standard — accepted by
+**Status:** Standard — accepted by
 [RFC-0005](RFC-0005-tool-calling-hosts.md),
 [RFC-0006](RFC-0006-host-protocol-approval-and-runs.md),
 [RFC-0007](RFC-0007-delegation-catalogs-and-diagnostics.md),
@@ -10,7 +10,8 @@
 [RFC-0010](RFC-0010-profiles-trust-versioning-and-dialect.md),
 [RFC-0011](RFC-0011-shell-like-tools-and-os-boundary.md) and
 [RFC-0013](RFC-0013-override-actor-profile-versions-and-grounding-scope.md),
-whose amendments are in §3.1, §5.20, §5.21.2, §7.2, §7.3, §8.4 and §10.3;
+whose amendments are in §3.1, §5.20, §5.21.2, §7.2, §7.3, §8.4 and §10.3,
+and released with plugin 3.0.0;
 the reference validator and executor implement §4, §5 and §9–§11 and
 claim class EX (§10.5); the Python SDK adapter and the Standard Agents
 binding implement §5.18 and claim class SL (§10.4), and the

@@ -19,13 +19,13 @@ async function pageOf(source: string, text?: string): Promise<{ page: PageMeta; 
 }
 
 describe('remark-page-meta', () => {
-  it('reads the spec header block (spec/STANDARD-v1.1.0.md lines 1-10)', async () => {
+  it('reads the spec header block (spec/STANDARD-v1.1.0.md lines 1-11)', async () => {
     const { page, html } = await pageOf('spec/STANDARD-v1.1.0.md');
     expect(page.title).toBe('Standard: Agent Capability Ontology + Workflow DSL');
     expect(page.version).toBe('1.1.0');
     expect(page.date).toBe('2026-10-28');
-    // The Status value spans lines 4-8 and holds two links.
-    expect(page.status).toMatch(/^Standard — accepted by RFC-0003 and RFC-0004 and released with plugin 2.0.0; the reference validator/);
+    // The Status value spans lines 4-9 and holds three links.
+    expect(page.status).toMatch(/^Supported — accepted by RFC-0003 and RFC-0004 and released with plugin 2.0.0; superseded by STANDARD-v1.2.0; the reference validator/);
     expect(page.status).toMatch(/identity resolution or F505$/);
     expect(page.meta.map((m) => m.key)).toEqual(['Version', 'Status', 'Date', 'Supersedes']);
     // Kept in the body as a definition list, links rewritten.

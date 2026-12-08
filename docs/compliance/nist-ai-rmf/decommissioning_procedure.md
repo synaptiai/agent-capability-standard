@@ -3,7 +3,7 @@
 This procedure says how to take an AI system built on the Grounded Agency framework out of service, and how the framework itself retires a capability, a workflow or a domain profile. It closes gap G-01 of the NIST AI RMF profile (GV-1.7, processes for decommissioning).
 
 **Framework:** NIST AI Risk Management Framework (AI RMF 1.0), GV-1.7
-**Subject Framework:** Grounded Agency (Agent Capability Standard v2.0.0)
+**Subject Framework:** Grounded Agency (Agent Capability Standard 1.2.0, plugin 3.0.0)
 **Status:** Template — The deployer fills in the bracketed fields for each system
 **Document ID:** NIST-DCM-001
 

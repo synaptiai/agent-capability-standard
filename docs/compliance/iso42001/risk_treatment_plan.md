@@ -2,7 +2,7 @@
 
 **Standard:** ISO/IEC 42001:2023 — Artificial Intelligence Management System (AIMS)
 **Clause:** 6 — Planning
-**Framework:** Grounded Agency (Agent Capability Standard v2.0.0)
+**Framework:** Grounded Agency (Agent Capability Standard 1.2.0, plugin 3.0.0)
 **Status:** Reference implementation — Maps framework risk model to ISO 42001 risk treatment requirements
 
 ---
@@ -191,4 +191,4 @@ After applying all treatments:
 
 ---
 
-*This risk treatment plan maps the Grounded Agency framework's three-tier risk model to ISO/IEC 42001:2023 Clause 6 requirements. All bracketed fields should be adapted to organizational context. The capability-to-risk mappings are derived from `schemas/capability_ontology.yaml` and are current as of framework v2.0.0.*
+*This risk treatment plan maps the Grounded Agency framework's three-tier risk model to ISO/IEC 42001:2023 Clause 6 requirements. All bracketed fields should be adapted to organizational context. The capability-to-risk mappings are derived from `schemas/capability_ontology.yaml` and are current as of Agent Capability Standard 1.2.0, plugin 3.0.0.*
