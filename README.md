@@ -125,8 +125,8 @@ This standard makes failures **visible and recoverable**:
 accepted by [RFC-0005](spec/RFC-0005-tool-calling-hosts.md) to
 [RFC-0011](spec/RFC-0011-shell-like-tools-and-os-boundary.md) and
 [RFC-0013](spec/RFC-0013-override-actor-profile-versions-and-grounding-scope.md), with
-capability ontology 2.2.0. A workflow valid under 1.1.0 validates and runs
-as before. It adds:
+capability ontology 2.2.0. A workflow valid under 1.1.0 is valid under
+1.2.0. It adds:
 
 - **Tool-calling hosts** ([§5.18](spec/STANDARD-v1.2.0.md#518-tool-calling-hosts)):
   the ontology's rules applied to the tool calls a model chooses, a

@@ -15,15 +15,20 @@ skills, the new TypeScript package `@synaptiai/acs-core` and the Standard
 Agents binding. Standard 1.2.0 is now the Standard; 1.1.0 and 1.0.0 are
 Supported, and validators still accept workflows that target them. The
 Python package `grounded-agency` 0.2.0 is published to PyPI, with prebuilt
-wheels for Linux (x86_64, aarch64) and macOS (x86_64, arm64), and
-`@synaptiai/acs-core` 0.1.0 to npm.
+wheels for Linux (x86_64, aarch64) and macOS (x86_64, arm64). The
+TypeScript package `@synaptiai/acs-core` 0.1.0 is not published by this
+release's tag: npm receives it from its own tag, `acs-core-v0.1.0`, through
+`.github/workflows/publish-npm.yml`, once the repository enables npm
+publishing (`NPM_PUBLISH_ENABLED` and `NPM_TOKEN`).
 The Standard and its implementation resolve the findings of the Standard Agents mapping, which this release
 also adds: all 64 findings about this standard are fixed
 ([`findings_agent_capability_standard.yaml`](docs/research/analysis/standard_agents_mapping/findings_agent_capability_standard.yaml)).
 Every change to the Standard is backward compatible: a workflow valid under
-1.1.0 validates and runs as before, and a change that would invalidate one
-is phased in as a warning (Standard 1.2.0, Appendix D). The implementations
-change in the ways listed under Upgrading. Plugin 3.0.0 is a MAJOR version,
+1.1.0 is valid under 1.2.0, and a change that would invalidate one is phased
+in as a warning (Standard 1.2.0, Appendix D). The implementations change in
+the ways listed under Upgrading; among them, the reference executor records
+an approved step that fails as `failed`, so the records of a run of a 1.1
+workflow can differ from v2.0.0's. Plugin 3.0.0 is a MAJOR version,
 for the renamed skills and the hooks' behaviour.
 
 The security review of the layers outside shell reading (the Standard
@@ -115,9 +120,10 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   ([failed record](#upgrade-failed-record), [snapshots](#upgrade-snapshots)).
 - The plugin's hooks need Claude Code 2.1.295 or later, the first version
   that honours `onFailure: "block"`; an older one runs a call whose hook
-  failed or timed out. Set `disableSkillShellExecution`: no hook sees the
-  shell commands a skill's file embeds
-  ([requirements](#upgrade-claude-code)).
+  failed or timed out. Before Claude Code 2.1.332 no hook sees the shell
+  commands a skill's file embeds, so set `disableSkillShellExecution`; from
+  2.1.332 the pre-tool-use hook refuses every such command it does not let
+  pass outright ([requirements](#upgrade-claude-code)).
 - The hooks' and the Python Bash classifier's reading of shell text is
   advisory. The security review of the safety layers fixed 130 confirmed
   defects in five rounds and stopped at its cap without converging, about
@@ -136,10 +142,12 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   0.11 requires it.
 - <a id="upgrade-claude-code"></a>The plugin's hooks need Claude Code 2.1.295 or later, the first
   version that honours `onFailure: "block"`; an older one runs a call
-  whose hook failed or timed out. Set Claude Code's
-  `disableSkillShellExecution` in user or managed settings: no hook sees
+  whose hook failed or timed out. Before Claude Code 2.1.332 no hook sees
   the shell commands a skill's file embeds, and the plugin's own verify,
-  search and audit skills embed such commands
+  search and audit skills embed such commands: set Claude Code's
+  `disableSkillShellExecution` in user or managed settings. From 2.1.332
+  the pre-tool-use hook runs on `PreSkillShellCommand` and refuses (F502)
+  every such command it does not let pass outright
   ([SECURITY.md §5.5](spec/SECURITY.md#decisions-on-the-host-gaps)).
 
 **Python SDK: tool calls and the adapter (Standard 1.2.0 §5.18).**
@@ -2228,11 +2236,12 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   `Json` from `@synaptiai/acs-core`, and `CAPABILITIES`, `REQUIRES` and
   `ONTOLOGY_VERSION` from it or from `src/acs/ontology.ts`. The binding's
   copy of the approval digest vectors, `test/fixtures/approval-digests.json`,
-  is removed: read `tests/conformance/approval/digests.json`. The package
-  is not on npm until `.github/workflows/publish-npm.yml` publishes it (it
-  does only when `NPM_PUBLISH_ENABLED` and `NPM_TOKEN` are set), so a copy
-  of the binding outside this repository builds the package from
-  `packages/acs-core` or bundles it.
+  is removed: read `tests/conformance/approval/digests.json`. npm receives
+  the package from its own tags, `acs-core-vX.Y.Z`, through
+  `.github/workflows/publish-npm.yml`, which publishes only when
+  `NPM_PUBLISH_ENABLED` and `NPM_TOKEN` are set. A copy of the binding
+  outside this repository installs a version that is on npm, or builds the
+  package from `packages/acs-core`, or bundles it.
 - Standard Agents binding: `STANDARD_VERSION` is 1.2.0 and the `ai.synapti/acs`
   annotation carries the tool binding record (`tool`, declared `flags`,
   `additional_capabilities`, `invokes`, `approval`); the copies of the layer
@@ -2512,8 +2521,8 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   replaced by `meta.agent_capability_standard.standard` and `.ontology`.
 
 ### Added
-- Standard 1.2.0 (Candidate Standard), `spec/STANDARD-v1.2.0.md`, with
-  capability ontology 2.2.0, accepted by RFC-0005 to RFC-0011 and RFC-0013
+- Standard 1.2.0, `spec/STANDARD-v1.2.0.md`, released with plugin 3.0.0,
+  with capability ontology 2.2.0, accepted by RFC-0005 to RFC-0011 and RFC-0013
   (RFC-0002 and RFC-0012 are Drafts). Appendix D lists every change from 1.1.0 and
   `spec/CHANGELOG.md` summarises them; the entries below follow the RFCs.
   Ontology 2.2.0 is additive (§11.6, which now says how the ontology is
@@ -3101,8 +3110,8 @@ that works with v2.0.0, each linked to its entry under Upgrading.
 - `spec/GOVERNANCE.md` defines the statuses of a Standard document
   (Candidate Standard, Standard, Supported, Unsupported), the criteria for
   releasing a Candidate Standard, what the `**Date:**` line gives for each
-  status, and the support window. Standard 1.1.0 is the released Standard,
-  1.0.0 is Supported and 1.2.0 is a Candidate Standard. The site states each
+  status, and the support window. Standard 1.2.0 is the released Standard,
+  and 1.1.0 and 1.0.0 are Supported. The site states each
   version's status from its own header. `tests/test_standard_statuses.py`
   checks each header against GOVERNANCE, the Standard table and the
   "Plugin X implements Standard Y" sentence of the roadmap, and the

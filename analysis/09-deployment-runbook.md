@@ -430,7 +430,7 @@ This validates every YAML file in `schemas/profiles/` (excluding `profile_schema
 
 **File:** `schemas/capability_ontology.yaml`
 **Version field:** `meta.version`
-**Current value:** `2.1.0`
+**Current value:** `2.2.0`
 
 The ontology version is independent of the SDK and plugin versions. It tracks changes to the capability graph itself:
 
@@ -443,8 +443,8 @@ The ontology version is embedded in the `meta` block:
 ```yaml
 meta:
   name: Grounded Agency Capability Ontology
-  version: 2.1.0
-  generated_at: '2026-10-28T00:00:00.000Z'
+  version: 2.2.0
+  generated_at: '2026-11-15T00:00:00.000Z'
   description: 36 atomic capabilities derived from first principles
 ```
 
@@ -474,10 +474,10 @@ Four independent version sources must stay synchronized at release time. Failure
 
 | Source | File | Field | Current | Tracks |
 |--------|------|-------|---------|--------|
-| SDK Package | `pyproject.toml` | `project.version` | `0.1.0` | Python package releases |
-| Plugin | `.claude-plugin/plugin.json` | `version` | `2.0.0` | Claude Code plugin releases |
-| Runtime | `grounded_agency/__init__.py` | `__version__` | `0.1.0` | Must match pyproject.toml |
-| Ontology | `schemas/capability_ontology.yaml` | `meta.version` | `2.1.0` | Capability graph changes |
+| SDK Package | `pyproject.toml` | `project.version` | `0.2.0` | Python package releases |
+| Plugin | `.claude-plugin/plugin.json` | `version` | `3.0.0` | Claude Code plugin releases |
+| Runtime | `grounded_agency/__init__.py` | `__version__` | `0.2.0` | Must match pyproject.toml |
+| Ontology | `schemas/capability_ontology.yaml` | `meta.version` | `2.2.0` | Capability graph changes |
 
 ### 4.2 Synchronization Rules
 
@@ -485,7 +485,7 @@ Four independent version sources must stay synchronized at release time. Failure
 The `__version__` in `grounded_agency/__init__.py` must equal the `version` in `pyproject.toml`. A mismatch means `importlib.metadata.version("grounded-agency")` and `grounded_agency.__version__` will return different values.
 
 **Rule 2: Plugin and SDK are independently versioned.**
-The plugin version (`2.0.0`) and SDK version (`0.1.0`) follow separate tracks. A plugin update that only changes skill files does not require an SDK release. An SDK release that only changes adapter logic does not require a plugin update.
+The plugin version (`3.0.0`) and SDK version (`0.2.0`) follow separate tracks. A plugin update that only changes skill files does not require an SDK release. An SDK release that only changes adapter logic does not require a plugin update.
 
 **Rule 3: Ontology version changes propagate.**
 When the ontology version changes, both the plugin and SDK should be tested against the new ontology. If the change is breaking (MAJOR bump), both may need releases.

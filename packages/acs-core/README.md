@@ -25,7 +25,10 @@ Package 0.1.0 implements the Agent Capability Standard 1.2.0
 
 ## Install
 
-The package is published to npm as `@synaptiai/acs-core`:
+The package is published to npm as `@synaptiai/acs-core` from its own
+tags, `acs-core-vX.Y.Z` on `main`, by `.github/workflows/publish-npm.yml`
+when the repository enables npm publishing. Install a version that is on
+npm with:
 
 ```bash
 npm install @synaptiai/acs-core

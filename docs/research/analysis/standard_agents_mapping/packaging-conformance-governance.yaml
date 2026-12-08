@@ -61,7 +61,7 @@ changes_in_1_2_0:
     overrides.'
 - row: gov-02
   sections: '§11.5'
-  effect: 'Versions 1.0, 1.1 and 1.2 are supported, and 1.2.0 is the Candidate Standard.'
+  effect: 'Versions 1.0, 1.1 and 1.2 are supported, and 1.2.0 is the Standard (released with plugin 3.0.0).'
 rows:
 - id: pkg-01
   relation: fits

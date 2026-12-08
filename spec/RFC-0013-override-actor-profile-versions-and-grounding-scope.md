@@ -251,8 +251,8 @@ applies to them, and the core is unchanged.
 
 ## Backward compatibility
 
-1.2.0 is a Candidate Standard and has not been released, so these changes
-alter no released version.
+1.2.0 was a Candidate Standard when this RFC was accepted and had not been
+released, so these changes altered no released version.
 
 - **Overrides.** A host that called the Python `manual_override` without
   `actor_identity` now gets `OverrideRefused` (`no_actor`), and one that

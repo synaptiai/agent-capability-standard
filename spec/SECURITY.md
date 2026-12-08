@@ -1232,7 +1232,7 @@ Unless anonymity is requested.
 - [ ] Incident response plan exists: the runbook of §6, with a person named for each role
 - [ ] Trust model is configured appropriately
 - [ ] Approval workflows are defined for high-risk actions
-- [ ] Claude Code's `disableSkillShellExecution` setting is on, in user or managed settings: a skill's embedded commands then do not run, since no hook sees them (§5.5)
+- [ ] Claude Code's `disableSkillShellExecution` setting is on, in user or managed settings: a skill's embedded commands then do not run; before Claude Code 2.1.332 no hook sees them, and from 2.1.332 the pre-tool-use hook refuses every one it does not let pass outright (§5.5)
 
 **The audit key.** The log hook signs the audit log with the key in
 `~/.config/acs/audit.key`, else with `AUDIT_HMAC_KEY`; without either, it

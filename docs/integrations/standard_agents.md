@@ -1357,7 +1357,7 @@ the released Standard, through changes that
 [RFC-0010](../../spec/RFC-0010-profiles-trust-versioning-and-dialect.md)
 record and the maintainers accepted, as [GOVERNANCE](../../spec/GOVERNANCE.md)
 requires for normative changes. Every change is backward compatible: a
-workflow valid under 1.1.0 validates and runs as before.
+workflow valid under 1.1.0 is valid under 1.2.0.
 
 ### Fixed in this repository
 
@@ -1462,8 +1462,8 @@ workflow valid under 1.1.0 validates and runs as before.
   the TypeScript package [`@synaptiai/acs-core`](../../packages/acs-core/README.md),
   which the binding imports, and its `./wasm` entry runs the reference
   validator and executor, domain profiles included, in process. The package
-  is published to npm from a tag `acs-core-vX.Y.Z` on `main` once the
-  repository enables publishing (`.github/workflows/publish-npm.yml`). What
+  is published to npm from its own tags, `acs-core-vX.Y.Z` on `main`, when
+  the repository enables publishing (`.github/workflows/publish-npm.yml`). What
   stays open is SA's: whether definition code may load WebAssembly, and how
   a packed agent's npm dependencies are resolved (bundle the package to be
   safe). Until a runtime allows it, an ACS workflow does not run inside an

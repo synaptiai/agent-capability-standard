@@ -434,15 +434,24 @@ findings file and the PVC review, checked against the tree.
       nothing of medium severity or higher, or until round 12. Rounds 9
       to 12 ran; each confirmed medium defects, so the review ended at
       round 12 without converging.
-- [ ] Triage of all open issues.
+- [ ] Triage of all open issues. Open: 51 issues were open on
+      8 December 2026; triage them before the tag.
 
 *Maintainer setup before the tag.*
-- [ ] GitHub environment `pypi`.
+- [ ] GitHub environment `pypi`. It exists and allows only the tags
+      `v*` (8 December 2026). Release by pushing the annotated tag
+      `v3.0.0`: a run started by hand runs on `main`, which the
+      environment refuses, so its PyPI upload would fail after the tag
+      and the GitHub Release exist. To release by hand, add `main` to the
+      environment first.
 - [ ] PyPI pending trusted publisher in the organization `synapti`:
       project `grounded-agency`, owner `synaptiai`, repository
       `agent-capability-standard`, workflow `release.yml`, environment
       `pypi`.
-- [ ] npm token ready.
+- [ ] npm token ready. Open: the repository has no `NPM_TOKEN` and no
+      `NPM_PUBLISH_ENABLED` (8 December 2026), and `@synaptiai/acs-core`
+      is not on npm. The release notes say npm receives 0.1.0 from the
+      tag `acs-core-v0.1.0` once publishing is enabled.
 
 *Phase B (8 December 2026).*
 - [x] Accept RFC-0013: accepted on 8 December 2026, the window closed
