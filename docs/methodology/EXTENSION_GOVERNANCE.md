@@ -113,7 +113,7 @@ title: From proposal to decision
 flowchart TB
   accDescr: A proposal starts as an issue, becomes an RFC if it gains support, goes through at least 14 days of review (unless a maintainer closes it early and records why), and the maintainers accept, reject or defer it; an accepted capability is then implemented.
   issue["1 Issue: [Capability Proposal] name"] -->|gains support| rfc["2 RFC: spec/RFC-XXXX-name.md"]
-  rfc --> review["3 Review: at least 14 days"]
+  rfc --> review["3 Review: at least 14 days, unless a maintainer closes it early"]
   review --> decision{"4 Maintainers decide"}
   decision -->|accept| impl["5 Implementation: ontology, skill, docs, workflows, validator"]
   decision -->|"reject or defer"| rej["Not added, with reasons, or deferred for more evidence"]

@@ -1655,6 +1655,38 @@ class TestValidateRFCs:
         assert result.returncode != 0, result.stdout
         assert "ends before it opens" in result.stdout
 
+    @pytest.mark.parametrize(
+        "window", ["2026-11-01 to 2026-11-15", "2026-10-01 to 2026-11-15"]
+    )
+    def test_rejects_the_line_on_a_window_of_14_days_or_more(
+        self, tmp_path: Path, window: str
+    ) -> None:
+        """A window that ran its 14 days was not closed early."""
+        args = self._accepted(tmp_path, window=window, closed_early=" a reason")
+        result = run_validator("validate_rfcs.py", args)
+        assert result.returncode != 0, result.stdout
+        assert "Window closed early:" in result.stdout
+        assert "shorter than 14 days" in result.stdout
+
+    @pytest.mark.parametrize("status", ["Draft", "Rejected", "Superseded"])
+    def test_rejects_the_line_on_an_rfc_that_is_not_accepted(
+        self, tmp_path: Path, status: str
+    ) -> None:
+        """Only an Accepted RFC has a review window that was closed."""
+        directory = tmp_path / "rfcs"
+        directory.mkdir()
+        text = self.RFC.read_text().replace(
+            "**Status:** Draft",
+            f"**Status:** {status}\n**Window closed early:** a reason",
+        )
+        (directory / "RFC-0099-x.md").write_text(
+            text.replace("# RFC-0002:", "# RFC-0099:")
+        )
+        result = run_validator("validate_rfcs.py", ["--rfc-dir", str(directory)])
+        assert result.returncode != 0, result.stdout
+        assert "Window closed early:" in result.stdout
+        assert "Accepted" in result.stdout
+
     def test_a_reason_in_the_body_does_not_count(self, tmp_path: Path) -> None:
         """The line counts only in the header, before the first section."""
         args = self._accepted(tmp_path, window="2026-11-06 to 2026-11-15")

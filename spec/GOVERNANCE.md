@@ -30,8 +30,8 @@ SemVer:
   `**Review window:** YYYY-MM-DD to YYYY-MM-DD` and
   `**Accepted by:** @<login>`. A window closed early, shorter than 14 days,
   also records the reason on its own line:
-  `**Window closed early:** <reason>`. `tools/validate_rfcs.py` checks
-  these lines in CI.
+  `**Window closed early:** <reason>`; no other RFC carries that line.
+  `tools/validate_rfcs.py` checks these lines in CI.
   RFC-0001 and RFC-0003 to RFC-0011 were Accepted before this rule and
   carry neither line.
 - A change to a capability's safety flags or to a `requires`, `precedes` or
