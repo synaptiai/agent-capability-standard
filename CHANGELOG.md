@@ -6,19 +6,42 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
-Standard 1.2.0 (Candidate Standard) and capability ontology 2.2.0, accepted
-by RFC-0005 to RFC-0011 and RFC-0013, with their implementation: the reference validator
-and executor, the Python SDK, the plugin's hooks and skills, the new
-TypeScript package `@synaptiai/acs-core` and the Standard Agents binding.
-They resolve the findings of the Standard Agents mapping, which this release
+## [v3.0.0] — 2026-12-08
+
+Plugin 3.0.0 releases Standard 1.2.0 and capability ontology 2.2.0, accepted
+by RFC-0005 to RFC-0011 and RFC-0013, with their implementation: the
+reference validator and executor, the Python SDK, the plugin's hooks and
+skills, the new TypeScript package `@synaptiai/acs-core` and the Standard
+Agents binding. Standard 1.2.0 is now the Standard; 1.1.0 and 1.0.0 are
+Supported, and validators still accept workflows that target them. The
+Python package `grounded-agency` 0.2.0 is published to PyPI, with prebuilt
+wheels for Linux (x86_64, aarch64) and macOS (x86_64, arm64). The
+TypeScript package `@synaptiai/acs-core` 0.1.0 is not published by this
+release's tag: npm receives it from its own tag, `acs-core-v0.1.0`, through
+`.github/workflows/publish-npm.yml`, once the repository enables npm
+publishing (`NPM_PUBLISH_ENABLED` and `NPM_TOKEN`).
+The Standard and its implementation resolve the findings of the Standard Agents mapping, which this release
 also adds: all 64 findings about this standard are fixed
 ([`findings_agent_capability_standard.yaml`](docs/research/analysis/standard_agents_mapping/findings_agent_capability_standard.yaml)).
 Every change to the Standard is backward compatible: a workflow valid under
-1.1.0 validates and runs as before, and a change that would invalidate one
-is phased in as a warning (Standard 1.2.0, Appendix D). The implementations
-change in the ways listed under Upgrading. The plugin release that carries
-this is a MAJOR version (3.0.0), for the renamed skills and the hooks'
-behaviour; the version files change only at that release.
+1.1.0 is valid under 1.2.0, and a change that would invalidate one is phased
+in as a warning (Standard 1.2.0, Appendix D). The implementations change in
+the ways listed under Upgrading; among them, the reference executor records
+an approved step that fails as `failed`, so the records of a run of a 1.1
+workflow can differ from v2.0.0's. Plugin 3.0.0 is a MAJOR version,
+for the renamed skills and the hooks' behaviour.
+
+The security review of the layers outside shell reading (the Standard
+Agents binding and the TypeScript package, the redactors, the SDK
+adapter's permission callback and checkpoint recorder, and the hooks'
+handling of their own records) ended at round 12, the last round it was
+allowed, without converging: each of rounds 9 to 12 confirmed new defects
+of medium severity. Every confirmed defect is fixed, but defects of the
+same kind are likely to remain in those layers. Do not rely on them alone
+to stop an agent: run its commands under Claude Code's strict sandbox,
+which holds the boundary for Bash, and install patch releases when they
+come. [SECURITY.md §5.5](spec/SECURITY.md#55-hooks-and-the-safety-layer-class)
+states what each layer does and does not enforce.
 
 **Upgrading from v2.0.0.** Every breaking or behaviour change for a user of
 the Python SDK, the plugin, the Standard Agents binding or the TypeScript
@@ -97,15 +120,17 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   ([failed record](#upgrade-failed-record), [snapshots](#upgrade-snapshots)).
 - The plugin's hooks need Claude Code 2.1.295 or later, the first version
   that honours `onFailure: "block"`; an older one runs a call whose hook
-  failed or timed out. Set `disableSkillShellExecution`: no hook sees the
-  shell commands a skill's file embeds
-  ([requirements](#upgrade-claude-code)).
+  failed or timed out. Before Claude Code 2.1.332 no hook sees the shell
+  commands a skill's file embeds, so set `disableSkillShellExecution`; from
+  2.1.332 the pre-tool-use hook refuses every such command it does not let
+  pass outright ([requirements](#upgrade-claude-code)).
 - The hooks' and the Python Bash classifier's reading of shell text is
   advisory. The security review of the safety layers fixed 130 confirmed
   defects in five rounds and stopped at its cap without converging, about
   20 new medium defects a round, many of them in reading shell text. The
   review of the other layers (the binding and the TypeScript package, the
-  redactors, the SDK adapter) has not converged either. Rely on Claude
+  redactors, the SDK adapter) ended at round 12, its last allowed round,
+  without converging. Rely on Claude
   Code's strict sandbox as the boundary for Bash, not on the hooks'
   reading of commands ([review](#upgrade-review-not-converged)).
 
@@ -117,10 +142,12 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   0.11 requires it.
 - <a id="upgrade-claude-code"></a>The plugin's hooks need Claude Code 2.1.295 or later, the first
   version that honours `onFailure: "block"`; an older one runs a call
-  whose hook failed or timed out. Set Claude Code's
-  `disableSkillShellExecution` in user or managed settings: no hook sees
+  whose hook failed or timed out. Before Claude Code 2.1.332 no hook sees
   the shell commands a skill's file embeds, and the plugin's own verify,
-  search and audit skills embed such commands
+  search and audit skills embed such commands: set Claude Code's
+  `disableSkillShellExecution` in user or managed settings. From 2.1.332
+  the pre-tool-use hook runs on `PreSkillShellCommand` and refuses (F502)
+  every such command it does not let pass outright
   ([SECURITY.md §5.5](spec/SECURITY.md#decisions-on-the-host-gaps)).
 
 **Python SDK: tool calls and the adapter (Standard 1.2.0 §5.18).**
@@ -2209,11 +2236,12 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   `Json` from `@synaptiai/acs-core`, and `CAPABILITIES`, `REQUIRES` and
   `ONTOLOGY_VERSION` from it or from `src/acs/ontology.ts`. The binding's
   copy of the approval digest vectors, `test/fixtures/approval-digests.json`,
-  is removed: read `tests/conformance/approval/digests.json`. The package
-  is not on npm until `.github/workflows/publish-npm.yml` publishes it (it
-  does only when `NPM_PUBLISH_ENABLED` and `NPM_TOKEN` are set), so a copy
-  of the binding outside this repository builds the package from
-  `packages/acs-core` or bundles it.
+  is removed: read `tests/conformance/approval/digests.json`. npm receives
+  the package from its own tags, `acs-core-vX.Y.Z`, through
+  `.github/workflows/publish-npm.yml`, which publishes only when
+  `NPM_PUBLISH_ENABLED` and `NPM_TOKEN` are set. A copy of the binding
+  outside this repository installs a version that is on npm, or builds the
+  package from `packages/acs-core`, or bundles it.
 - Standard Agents binding: `STANDARD_VERSION` is 1.2.0 and the `ai.synapti/acs`
   annotation carries the tool binding record (`tool`, declared `flags`,
   `additional_capabilities`, `invokes`, `approval`); the copies of the layer
@@ -2493,8 +2521,8 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   replaced by `meta.agent_capability_standard.standard` and `.ontology`.
 
 ### Added
-- Standard 1.2.0 (Candidate Standard), `spec/STANDARD-v1.2.0.md`, with
-  capability ontology 2.2.0, accepted by RFC-0005 to RFC-0011 and RFC-0013
+- Standard 1.2.0, `spec/STANDARD-v1.2.0.md`, released with plugin 3.0.0,
+  with capability ontology 2.2.0, accepted by RFC-0005 to RFC-0011 and RFC-0013
   (RFC-0002 and RFC-0012 are Drafts). Appendix D lists every change from 1.1.0 and
   `spec/CHANGELOG.md` summarises them; the entries below follow the RFCs.
   Ontology 2.2.0 is additive (§11.6, which now says how the ontology is
@@ -3082,8 +3110,8 @@ that works with v2.0.0, each linked to its entry under Upgrading.
 - `spec/GOVERNANCE.md` defines the statuses of a Standard document
   (Candidate Standard, Standard, Supported, Unsupported), the criteria for
   releasing a Candidate Standard, what the `**Date:**` line gives for each
-  status, and the support window. Standard 1.1.0 is the released Standard,
-  1.0.0 is Supported and 1.2.0 is a Candidate Standard. The site states each
+  status, and the support window. Standard 1.2.0 is the released Standard,
+  and 1.1.0 and 1.0.0 are Supported. The site states each
   version's status from its own header. `tests/test_standard_statuses.py`
   checks each header against GOVERNANCE, the Standard table and the
   "Plugin X implements Standard Y" sentence of the roadmap, and the
@@ -3342,8 +3370,8 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   them to it, and publishes them to PyPI by trusted publishing. It refuses a
   package whose `pyproject.toml` version and `__version__` differ; a release
   that keeps a version already on PyPI uploads nothing and says so in its
-  job summary, and a pre-release tag publishes nothing to PyPI. The package is not on PyPI yet: its first release
-  there is 0.2.0, with plugin 3.0.0.
+  job summary, and a pre-release tag publishes nothing to PyPI. Its first release there is
+  0.2.0, with plugin 3.0.0.
 
 ### Changed
 - RFC-0011 open questions 2 to 4 are decided (#216, #217, #218): the
@@ -3364,8 +3392,7 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   TypeScript package's README say where the packages are published:
   `grounded-agency` on PyPI, with prebuilt wheels for Linux (x86_64,
   aarch64) and macOS (x86_64, arm64), and `@synaptiai/acs-core` on npm
-  from version 0.1.0. Both are not yet published; until then both are
-  built from a clone of the repository.
+  from version 0.1.0.
 - Plugin hooks: every directory the hooks create for the layer's records
   is mode 700 and every record file mode 600, whatever umask Claude Code
   started with; the project's own files are unchanged.
@@ -3593,8 +3620,6 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   accepted more than `expires_ms` after the request, and one stored later
   counts for nothing; a rejection is still accepted until the request is used
   or expires.
-- README: the Python package is not on PyPI. Install it from a clone of the
-  repository, which needs Python >= 3.14 and Rust >= 1.88.
 - Redaction (Python SDK and TypeScript package, security round 7): a
   registered value inside a token the patterns read cut the token at the
   marker, and the rest of it stayed in the record (`ghp_[REDACTED]...`,

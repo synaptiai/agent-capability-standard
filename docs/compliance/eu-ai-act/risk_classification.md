@@ -2,7 +2,7 @@
 
 **Regulation:** EU AI Act (Regulation 2024/1689)
 **Article:** 6 — Classification Rules for High-Risk AI Systems
-**Framework:** Grounded Agency (Agent Capability Standard v2.0.0)
+**Framework:** Grounded Agency (Agent Capability Standard 1.2.0, plugin 3.0.0)
 **Status:** Reference analysis — Maps framework domain profiles to EU AI Act risk categories
 
 ---

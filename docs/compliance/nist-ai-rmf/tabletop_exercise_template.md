@@ -3,7 +3,7 @@
 This template runs a tabletop exercise on one high-risk flow: an agent, working through the Claude Code plugin, makes an approved Write that destroys uncommitted work, and the operator must find the restore point and undo it. It gives the expected codes, what the operator looks at first and the recovery commands, and it closes gap G-09 of the NIST AI RMF profile (MG-2.2, response plans tested).
 
 **Framework:** NIST AI Risk Management Framework (AI RMF 1.0), MG-2.2
-**Subject Framework:** Grounded Agency (Agent Capability Standard v2.0.0)
+**Subject Framework:** Grounded Agency (Agent Capability Standard 1.2.0, plugin 3.0.0)
 **Status:** Template — The deployer fills in the bracketed fields and the exercise record (section 8)
 **Document ID:** NIST-TTX-001
 

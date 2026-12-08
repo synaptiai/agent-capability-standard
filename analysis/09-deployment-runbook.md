@@ -59,7 +59,7 @@ claude plugin install agent-capability-standard
 ```json
 {
   "name": "agent-capability-standard",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "description": "Grounded Agency: 36 atomic capabilities across 9 cognitive layers...",
   "author": {
     "name": "Agent Capability Standard Contributors",
@@ -84,7 +84,7 @@ The `skills` field points Claude Code to the flat skill directory structure. Eac
 **Minimum Rust (building from source):** 1.88
 **License:** Apache-2.0
 
-**Install commands (once the package is on PyPI; it is not yet, so install from a clone with `pip install -e .` until then):**
+**Install commands:**
 
 ```bash
 # Core package (PyYAML plus the compiled core)
@@ -179,12 +179,12 @@ The following steps must be completed in order for each release. Steps marked wi
 
 **File:** `pyproject.toml`
 **Field:** `project.version`
-**Current value:** `0.1.0`
+**Current value:** `0.2.0`
 
 ```toml
 [project]
 name = "grounded-agency"
-version = "0.2.0"  # Update from 0.1.0
+version = "0.3.0"  # Update from 0.2.0
 ```
 
 Follow semantic versioning: MAJOR for breaking API changes, MINOR for new features, PATCH for bug fixes. The SDK package is currently in pre-1.0 development (`0.x.y`), meaning any MINOR bump may include breaking changes per SemVer convention.
@@ -193,7 +193,7 @@ Follow semantic versioning: MAJOR for breaking API changes, MINOR for new featur
 
 **File:** `.claude-plugin/plugin.json`
 **Field:** `version`
-**Current value:** `2.0.0`
+**Current value:** `3.0.0`
 
 ```json
 {
@@ -207,10 +207,10 @@ The plugin version follows its own track. It is already at `1.x.y` because the p
 
 **File:** `grounded_agency/__init__.py`
 **Field:** `__version__`
-**Current value:** `0.1.0`
+**Current value:** `0.2.0`
 
 ```python
-__version__ = "0.2.0"  # Must match pyproject.toml
+__version__ = "0.3.0"  # Must match pyproject.toml
 ```
 
 This value must exactly match the version in `pyproject.toml`. It is the runtime-accessible version (accessible via `grounded_agency.__version__` or `importlib.metadata.version("grounded-agency")`).
@@ -329,8 +329,8 @@ python -m build
 ```
 
 This produces:
-- `dist/grounded_agency-0.2.0.tar.gz` (sdist with the Rust crate, schemas/ and skills/)
-- `dist/grounded_agency-0.2.0-cp314-abi3-<platform>.whl` (abi3 wheel with grounded_agency/ and the compiled `_core` extension, for the build machine's platform only)
+- `dist/grounded_agency-0.3.0.tar.gz` (sdist with the Rust crate, schemas/ and skills/)
+- `dist/grounded_agency-0.3.0-cp314-abi3-<platform>.whl` (abi3 wheel with grounded_agency/ and the compiled `_core` extension, for the build machine's platform only)
 
 Because the wheel contains native code, publishing wheels for every supported platform (Linux, macOS, Windows; x86_64 and arm64) needs one build per platform, e.g. a CI matrix running `maturin build --release` (or `maturin-action`). Platforms without a wheel fall back to the sdist and need Rust >= 1.88.
 
@@ -348,8 +348,8 @@ tar tzf dist/grounded_agency-*.tar.gz | head -20
 
 ```bash
 git add -A
-git commit -m "release: v0.2.0"
-git tag -a v0.2.0 -m "Release v0.2.0 -- description of changes"
+git commit -m "release: v0.3.0"
+git tag -a v0.3.0 -m "Release v0.3.0 -- description of changes"
 git push origin main --tags
 ```
 
@@ -363,7 +363,7 @@ The release workflow publishes `grounded-agency` to PyPI by trusted publishing, 
 
 ```bash
 # Verify installation from PyPI
-pip install grounded-agency==0.2.0
+pip install grounded-agency==0.3.0
 python -c "import grounded_agency; print(grounded_agency.__version__)"
 ```
 
@@ -430,7 +430,7 @@ This validates every YAML file in `schemas/profiles/` (excluding `profile_schema
 
 **File:** `schemas/capability_ontology.yaml`
 **Version field:** `meta.version`
-**Current value:** `2.1.0`
+**Current value:** `2.2.0`
 
 The ontology version is independent of the SDK and plugin versions. It tracks changes to the capability graph itself:
 
@@ -443,8 +443,8 @@ The ontology version is embedded in the `meta` block:
 ```yaml
 meta:
   name: Grounded Agency Capability Ontology
-  version: 2.1.0
-  generated_at: '2026-10-28T00:00:00.000Z'
+  version: 2.2.0
+  generated_at: '2026-11-15T00:00:00.000Z'
   description: 36 atomic capabilities derived from first principles
 ```
 
@@ -452,7 +452,7 @@ meta:
 
 **File:** `.claude-plugin/plugin.json`
 **Field:** `version`
-**Current value:** `2.0.0`
+**Current value:** `3.0.0`
 
 The plugin version tracks changes to the Claude Code integration surface: skill files, hook scripts, and the plugin manifest itself. It follows its own release cadence because plugin updates can ship without SDK changes.
 
@@ -460,7 +460,7 @@ The plugin version tracks changes to the Claude Code integration surface: skill 
 
 **File:** `pyproject.toml`
 **Field:** `project.version`
-**Current value:** `0.1.0`
+**Current value:** `0.2.0`
 
 The SDK version tracks the `grounded_agency` Python package. It is mirrored in `grounded_agency/__init__.py` as `__version__` for runtime access.
 
@@ -474,10 +474,10 @@ Four independent version sources must stay synchronized at release time. Failure
 
 | Source | File | Field | Current | Tracks |
 |--------|------|-------|---------|--------|
-| SDK Package | `pyproject.toml` | `project.version` | `0.1.0` | Python package releases |
-| Plugin | `.claude-plugin/plugin.json` | `version` | `2.0.0` | Claude Code plugin releases |
-| Runtime | `grounded_agency/__init__.py` | `__version__` | `0.1.0` | Must match pyproject.toml |
-| Ontology | `schemas/capability_ontology.yaml` | `meta.version` | `2.1.0` | Capability graph changes |
+| SDK Package | `pyproject.toml` | `project.version` | `0.2.0` | Python package releases |
+| Plugin | `.claude-plugin/plugin.json` | `version` | `3.0.0` | Claude Code plugin releases |
+| Runtime | `grounded_agency/__init__.py` | `__version__` | `0.2.0` | Must match pyproject.toml |
+| Ontology | `schemas/capability_ontology.yaml` | `meta.version` | `2.2.0` | Capability graph changes |
 
 ### 4.2 Synchronization Rules
 
@@ -485,13 +485,13 @@ Four independent version sources must stay synchronized at release time. Failure
 The `__version__` in `grounded_agency/__init__.py` must equal the `version` in `pyproject.toml`. A mismatch means `importlib.metadata.version("grounded-agency")` and `grounded_agency.__version__` will return different values.
 
 **Rule 2: Plugin and SDK are independently versioned.**
-The plugin version (`2.0.0`) and SDK version (`0.1.0`) follow separate tracks. A plugin update that only changes skill files does not require an SDK release. An SDK release that only changes adapter logic does not require a plugin update.
+The plugin version (`3.0.0`) and SDK version (`0.2.0`) follow separate tracks. A plugin update that only changes skill files does not require an SDK release. An SDK release that only changes adapter logic does not require a plugin update.
 
 **Rule 3: Ontology version changes propagate.**
 When the ontology version changes, both the plugin and SDK should be tested against the new ontology. If the change is breaking (MAJOR bump), both may need releases.
 
 **Rule 4: Document cross-version compatibility.**
-Each release should document which ontology version it targets. For example, SDK `0.2.0` might target ontology `2.0.0`, while plugin `1.2.1` also targets ontology `2.0.0`.
+Each release should document which ontology version it targets. For example, SDK `0.3.0` might target ontology `2.0.0`, while plugin `1.2.1` also targets ontology `2.0.0`.
 
 ### 4.3 Pre-Release Version Check Script
 

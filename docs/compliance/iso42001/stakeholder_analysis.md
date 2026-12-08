@@ -2,7 +2,7 @@
 
 **Standard:** ISO/IEC 42001:2023 — Artificial Intelligence Management System (AIMS)
 **Clause:** 4 — Context of the Organization
-**Framework:** Grounded Agency (Agent Capability Standard v2.0.0)
+**Framework:** Grounded Agency (Agent Capability Standard 1.2.0, plugin 3.0.0)
 **Status:** Template — Adapt stakeholder entries to organizational context
 
 ---

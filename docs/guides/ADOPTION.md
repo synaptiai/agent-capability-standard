@@ -23,10 +23,12 @@ at a level, and a layer or an executor conforms to a class.
 
 ## Install
 
-The Python package is not on PyPI. Install it from a clone of the
-repository. You need Python 3.14 or later and a Rust toolchain, version
-1.88 or later, because the install compiles the validator and executor
-core:
+The Python package is published to PyPI as `grounded-agency`
+(`pip install grounded-agency`). This guide's commands use the
+repository's tools and catalogs, so install the package from a clone of
+the repository instead. You need Python 3.14 or later and a Rust
+toolchain, version 1.88 or later, because the install compiles the
+validator and executor core:
 
 ```bash
 git clone https://github.com/synaptiai/agent-capability-standard.git

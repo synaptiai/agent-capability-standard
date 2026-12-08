@@ -1026,7 +1026,7 @@ call's, against its capability's output contract (R402, §5.18.10).
 
 It passes the normative fixtures of the class
 ([CONFORMANCE.md](../../spec/CONFORMANCE.md#safety-layer-conformance-class-sl)):
-the 37 binding fixtures in the package's `test/bindings.test.ts`, and the 33
+the 37 binding fixtures in the package's `test/bindings.test.ts`, and the 34
 call-sequence fixtures, played against the in-memory thread, in the binding's
 `test/calls.test.ts`, which also compares the statement with the binding's
 constants (its maximum age, `MAX_APPROVERS`). It skips two: one needs a call
@@ -1352,12 +1352,12 @@ gaps of its own: 64 findings, listed with their evidence and their status in
 [`findings_agent_capability_standard.yaml`](../research/analysis/standard_agents_mapping/findings_agent_capability_standard.yaml).
 All 64 are fixed. Those that needed no new normative text were fixed in this
 repository first. The rest are in [Standard 1.2.0](../../spec/STANDARD-v1.2.0.md),
-a Candidate Standard, through changes that
+the released Standard, through changes that
 [RFC-0005](../../spec/RFC-0005-tool-calling-hosts.md) to
 [RFC-0010](../../spec/RFC-0010-profiles-trust-versioning-and-dialect.md)
 record and the maintainers accepted, as [GOVERNANCE](../../spec/GOVERNANCE.md)
 requires for normative changes. Every change is backward compatible: a
-workflow valid under 1.1.0 validates and runs as before.
+workflow valid under 1.1.0 is valid under 1.2.0.
 
 ### Fixed in this repository
 
@@ -1462,8 +1462,8 @@ workflow valid under 1.1.0 validates and runs as before.
   the TypeScript package [`@synaptiai/acs-core`](../../packages/acs-core/README.md),
   which the binding imports, and its `./wasm` entry runs the reference
   validator and executor, domain profiles included, in process. The package
-  is published to npm from a tag `acs-core-vX.Y.Z` on `main` once the
-  repository enables publishing (`.github/workflows/publish-npm.yml`). What
+  is published to npm from its own tags, `acs-core-vX.Y.Z` on `main`, when
+  the repository enables publishing (`.github/workflows/publish-npm.yml`). What
   stays open is SA's: whether definition code may load WebAssembly, and how
   a packed agent's npm dependencies are resolved (bundle the package to be
   safe). Until a runtime allows it, an ACS workflow does not run inside an

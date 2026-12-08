@@ -2,7 +2,7 @@
 
 **Regulation:** EU AI Act (Regulation 2024/1689)
 **Article:** 11 — Technical Documentation; Annex IV — Technical Documentation for High-Risk AI Systems
-**Framework:** Grounded Agency (Agent Capability Standard v2.0.0)
+**Framework:** Grounded Agency (Agent Capability Standard 1.2.0, plugin 3.0.0)
 **Status:** Reference implementation — Demonstrates framework coverage of all 7 Annex IV required elements
 
 ---
@@ -20,7 +20,7 @@ The technical documentation shall be drawn up before the high-risk AI system is 
 | Property | Value |
 |----------|-------|
 | **System Name** | Grounded Agency — Agent Capability Standard |
-| **Version** | 2.0.0 |
+| **Version** | Agent Capability Standard 1.2.0, plugin 3.0.0 |
 | **Type** | AI agent capability ontology and safety framework |
 | **Intended Purpose** | Provide a formal specification for building safe, auditable, and composable AI agent systems |
 | **Developer** | [Provider name and contact] |
@@ -56,8 +56,8 @@ AI systems built on this framework inherit its structural safety properties and 
 
 | Component | Version | Purpose |
 |-----------|---------|---------|
-| Capability ontology | 2.1.0 | Core specification |
-| Python SDK integration | 0.1.0 | `grounded_agency/` package |
+| Capability ontology | 2.2.0 | Core specification |
+| Python SDK integration | 0.2.0 | `grounded_agency/` package |
 | Python runtime | 3.14+ | Execution environment |
 | PyYAML | Latest stable | YAML processing for ontology/profiles |
 | Claude Agent SDK | Per deployment | Agent execution runtime |

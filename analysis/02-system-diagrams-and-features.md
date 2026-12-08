@@ -1402,7 +1402,7 @@ This matrix tracks the implementation status of every major feature across all s
 | Skills README | Implemented | `skills/README.md` | Skills directory documentation |
 | Benchmarks | Partial | `benchmarks/` | Benchmark fixtures exist, harness unclear |
 | CI/CD integration | Implemented | `.github/workflows/ci.yml` | Schema validation, Rust core, CEL differential, lint, tests, benchmarks, conformance |
-| npm/PyPI publishing | Planned | `pyproject.toml` | pyproject.toml exists but not published |
+| npm/PyPI publishing | Implemented | `.github/workflows/release.yml`, `.github/workflows/publish-npm.yml` | `grounded-agency` on PyPI from 0.2.0; `@synaptiai/acs-core` from 0.1.0, from its own tags `acs-core-vX.Y.Z` when npm publishing is enabled |
 
 ---
 

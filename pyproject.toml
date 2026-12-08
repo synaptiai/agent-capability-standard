@@ -8,7 +8,7 @@ build-backend = "maturin"
 
 [project]
 name = "grounded-agency"
-version = "0.1.0"
+version = "0.2.0"
 description = "Claude Agent SDK integration for Grounded Agency capability standard"
 readme = "README.md"
 license = "Apache-2.0"

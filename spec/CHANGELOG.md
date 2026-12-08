@@ -2,9 +2,13 @@
 
 This changelog tracks changes to the **Agent Capability Standard specification** itself. For plugin and project-level changes, see the [root CHANGELOG](../CHANGELOG.md).
 
-## v1.2.0 (Candidate Standard, unreleased)
+## v1.2.0 (2026-12-08)
 
-### Added — Standard v1.2.0 (Candidate Standard), RFC-0005 to RFC-0011 and RFC-0013
+Released with plugin 3.0.0. Standard 1.2.0 is the Standard; 1.1.0 is
+Supported, and 1.0.0 stays Supported, since §11.5 of 1.2.0 requires a
+validator to support 1.0, 1.1 and 1.2.
+
+### Added — Standard v1.2.0, RFC-0005 to RFC-0011 and RFC-0013
 - **[STANDARD-v1.2.0](STANDARD-v1.2.0.md)** with ontology 2.2.0. Every change
   is backward compatible: a workflow valid under 1.1.0 is valid under 1.2.0
   and runs the same way unless its host opts in to a new feature, and a

@@ -88,7 +88,7 @@ The plugin metadata is defined in `.claude-plugin/plugin.json`:
 ```json
 {
   "name": "agent-capability-standard",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "description": "Grounded Agency: 36 atomic capabilities across 9 cognitive layers...",
   "skills": "./skills/"
 }
@@ -101,9 +101,14 @@ After installation, the plugin hooks defined in `hooks/hooks.json` are automatic
 
 ### Method B: pip install (SDK Package Only)
 
-This method installs the `grounded_agency` Python package for programmatic integration with the Claude Agent SDK. It does not install the Claude Code plugin, skills, or hooks. The package is not on PyPI yet, so install it from a clone of the repository; the install compiles the Rust core and needs Python 3.14+ and Rust 1.88+.
+This method installs the `grounded_agency` Python package for programmatic integration with the Claude Agent SDK. It does not install the Claude Code plugin, skills, or hooks. The package is published to PyPI as `grounded-agency` and needs Python 3.14+. PyPI has prebuilt wheels for Linux (x86_64, aarch64) and macOS (x86_64, arm64); on another platform pip builds it from the source distribution, which compiles the Rust core and needs Rust 1.88+. To work on the repository, install it from a clone instead, which also compiles the Rust core.
 
 ```bash
+# From PyPI
+pip install grounded-agency
+pip install "grounded-agency[sdk]"   # with Claude Agent SDK integration
+
+# From a clone of the repository:
 # Core package -- PyYAML plus the compiled core, no SDK dependency
 pip install -e .
 
@@ -136,7 +141,7 @@ python -c "from grounded_agency import GroundedAgentAdapter, GroundedAgentConfig
 
 # Verify version
 python -c "import grounded_agency; print(grounded_agency.__version__)"
-# Expected: 0.1.0
+# Expected: 0.2.0
 ```
 
 ### Method C: From Source (Development)

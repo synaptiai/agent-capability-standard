@@ -434,15 +434,24 @@ findings file and the PVC review, checked against the tree.
       nothing of medium severity or higher, or until round 12. Rounds 9
       to 12 ran; each confirmed medium defects, so the review ended at
       round 12 without converging.
-- [ ] Triage of all open issues.
+- [ ] Triage of all open issues. Open: 51 issues were open on
+      8 December 2026; triage them before the tag.
 
 *Maintainer setup before the tag.*
-- [ ] GitHub environment `pypi`.
+- [ ] GitHub environment `pypi`. It exists and allows only the tags
+      `v*` (8 December 2026). Release by pushing the annotated tag
+      `v3.0.0`: a run started by hand runs on `main`, which the
+      environment refuses, so its PyPI upload would fail after the tag
+      and the GitHub Release exist. To release by hand, add `main` to the
+      environment first.
 - [ ] PyPI pending trusted publisher in the organization `synapti`:
       project `grounded-agency`, owner `synaptiai`, repository
       `agent-capability-standard`, workflow `release.yml`, environment
       `pypi`.
-- [ ] npm token ready.
+- [ ] npm token ready. Open: the repository has no `NPM_TOKEN` and no
+      `NPM_PUBLISH_ENABLED` (8 December 2026), and `@synaptiai/acs-core`
+      is not on npm. The release notes say npm receives 0.1.0 from the
+      tag `acs-core-v0.1.0` once publishing is enabled.
 
 *Phase B (8 December 2026).*
 - [x] Accept RFC-0013: accepted on 8 December 2026, the window closed
@@ -450,22 +459,22 @@ findings file and the PVC review, checked against the tree.
 
 *Phase C (release day).*
 - [ ] Release pull request:
-  - [ ] plugin 3.0.0 and Python package 0.2.0 (`plugin.json`,
+  - [x] plugin 3.0.0 and Python package 0.2.0 (`plugin.json`,
         `pyproject.toml`, `__version__`);
-  - [ ] the roadmap;
-  - [ ] both `CITATION.cff` files;
-  - [ ] the 17 compliance headers to "Agent Capability Standard 1.2.0,
+  - [x] the roadmap;
+  - [x] both `CITATION.cff` files;
+  - [x] the 17 compliance headers to "Agent Capability Standard 1.2.0,
         plugin 3.0.0" (count them with
         `git grep -n 'Agent Capability Standard v2' -- docs/compliance`);
-  - [ ] Standard 1.2.0's status to Standard and 1.1.0's to Supported, as
+  - [x] Standard 1.2.0's status to Standard and 1.1.0's to Supported, as
         spec/GOVERNANCE.md says;
-  - [ ] dated changelog sections (`[Unreleased]` becomes `[v3.0.0]`,
+  - [x] dated changelog sections (`[Unreleased]` becomes `[v3.0.0]`,
         which `release.yml` requires); the release notes warn about the
         hooks' behaviour changes and the 1.1 runs that end differently
         (two F503 fixtures, an approved step that fails, a version-1
         restore), which are already in Upgrading;
-  - [ ] the README badges;
-  - [ ] delete the "not yet published" clauses and their "until then"
+  - [x] the README badges;
+  - [x] delete the "not yet published" clauses and their "until then"
         sentences in the install documentation and the CHANGELOG entry
         (`git grep -n "not yet published" -- '*.md' ':!tasks'`).
 - [ ] Tag `v3.0.0`.

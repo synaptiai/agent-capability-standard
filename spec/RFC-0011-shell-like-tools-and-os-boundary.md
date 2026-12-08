@@ -610,7 +610,8 @@ its shell-like tools the worst case and takes checkpoints by another route.
    outside the sandbox under the setup's user settings. Is a host mechanism
    that reports the effective sandbox to the layer needed, or should such a
    source be ruled out by the layer's setup? **Decided** by the maintainer
-   on 2026-12-03 (#217), with the host request still to be filed: ask
+   on 2026-12-03 (#217), with a host request, filed as
+   [anthropics/claude-code#113778](https://github.com/anthropics/claude-code/issues/113778): ask
    Claude Code to give hooks the effective sandbox configuration (an
    environment variable or a hook input field), including settings given
    with `--settings` and the sources `--setting-sources` leaves out, and

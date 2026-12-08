@@ -2,7 +2,7 @@
 
 **Framework:** NIST AI Risk Management Framework (AI RMF 1.0), January 2023
 **Profile Type:** Current/Target Profile for AI Agent Infrastructure
-**Subject Framework:** Grounded Agency (Agent Capability Standard v2.0.0)
+**Subject Framework:** Grounded Agency (Agent Capability Standard 1.2.0, plugin 3.0.0)
 **Status:** Reference analysis — Maps framework capabilities to all four NIST core functions
 **Document ID:** NIST-RMF-001
 
