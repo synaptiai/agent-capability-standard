@@ -1,5 +1,5 @@
 {
-  "layer": { "name": "grounded_agency.adapter", "version": "0.1.0" },
+  "layer": { "name": "grounded_agency.adapter", "version": "0.2.0" },
   "host": "Claude Agent SDK (Python) with Claude Code",
   "standard": "1.2.0",
   "ontology": "2.2.0",
