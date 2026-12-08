@@ -7,7 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 ## [Unreleased]
 
 Standard 1.2.0 (Candidate Standard) and capability ontology 2.2.0, accepted
-by RFC-0005 to RFC-0011, with their implementation: the reference validator
+by RFC-0005 to RFC-0011 and RFC-0013, with their implementation: the reference validator
 and executor, the Python SDK, the plugin's hooks and skills, the new
 TypeScript package `@synaptiai/acs-core` and the Standard Agents binding.
 They resolve the findings of the Standard Agents mapping, which this release
@@ -2494,9 +2494,8 @@ that works with v2.0.0, each linked to its entry under Upgrading.
 
 ### Added
 - Standard 1.2.0 (Candidate Standard), `spec/STANDARD-v1.2.0.md`, with
-  capability ontology 2.2.0, accepted by RFC-0005 to RFC-0011 (RFC-0002,
-  RFC-0012 and RFC-0013 are Drafts; the text carries RFC-0013's
-  amendments). Appendix D lists every change from 1.1.0 and
+  capability ontology 2.2.0, accepted by RFC-0005 to RFC-0011 and RFC-0013
+  (RFC-0002 and RFC-0012 are Drafts). Appendix D lists every change from 1.1.0 and
   `spec/CHANGELOG.md` summarises them; the entries below follow the RFCs.
   Ontology 2.2.0 is additive (§11.6, which now says how the ontology is
   versioned): every output contract declares `confidence`,
@@ -2904,8 +2903,7 @@ that works with v2.0.0, each linked to its entry under Upgrading.
 - Standard 1.2.0, override actors, profile versions and the scope of
   grounding
   ([RFC-0013](spec/RFC-0013-override-actor-profile-versions-and-grounding-scope.md),
-  a Draft whose amendments bind once it is Accepted; #162, #163, #164,
-  #150): the text of §3.1, §5.20, §5.21.2, §7.2, §7.3, §8.4, §10.3 and
+  Accepted on 8 December 2026; #162, #163, #164, #150): the text of §3.1, §5.20, §5.21.2, §7.2, §7.3, §8.4, §10.3 and
   D.9. Every manual override names its actor
   identity, cites evidence and is recorded before it takes effect; `overrides` gains
   `requires_person` and is closed; override vectors
@@ -3314,6 +3312,11 @@ that works with v2.0.0, each linked to its entry under Upgrading.
   Accepted RFC's header to carry `**Review window:**` and `**Accepted
   by:**`; RFC-0001 and RFC-0003 to RFC-0011, accepted before the rule, are
   exempt. Part of #164.
+- A maintainer named in `.github/CODEOWNERS` may close an RFC's review
+  window before its 14 days end (`spec/GOVERNANCE.md`). The RFC's header
+  then records the reason on a `**Window closed early:** <reason>` line,
+  and `tools/validate_rfcs.py` accepts a window shorter than 14 days only
+  with that line, not empty. RFC-0013 is the first RFC accepted this way.
 - `.github/CODEOWNERS` names the maintainers who review the ontology, the
   domain profiles, `hooks/`, `grounded_agency/capabilities/mapper.py`,
   `spec/` and the file itself. Part of #164.

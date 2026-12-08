@@ -9,7 +9,7 @@
 
 **Documentation:** [acs.synapti.ai](https://acs.synapti.ai/) has the specification, a page for every capability, workflow and domain, and search. Coding agents can start from [acs.synapti.ai/llms.txt](https://acs.synapti.ai/llms.txt).
 
-> **Versioning:** The spec version tracks the standard itself: v1.2.0 is a Candidate Standard, accepted by RFC-0005 to RFC-0011 and not yet released; [v1.1.0](spec/STANDARD-v1.1.0.md) is the released Standard; [v1.0.0](spec/STANDARD-v1.0.0.md) is Supported. The plugin version (v2.0.0) tracks the Claude Code implementation. The Python package (`grounded-agency`) uses its own SemVer. See [GOVERNANCE.md](spec/GOVERNANCE.md) for the versioning policy.
+> **Versioning:** The spec version tracks the standard itself: v1.2.0 is a Candidate Standard, accepted by RFC-0005 to RFC-0011 and RFC-0013 and not yet released; [v1.1.0](spec/STANDARD-v1.1.0.md) is the released Standard; [v1.0.0](spec/STANDARD-v1.0.0.md) is Supported. The plugin version (v2.0.0) tracks the Claude Code implementation. The Python package (`grounded-agency`) uses its own SemVer. See [GOVERNANCE.md](spec/GOVERNANCE.md) for the versioning policy.
 
 ```bash
 # Install as Claude Code plugin
@@ -375,7 +375,7 @@ flowchart TB
 
 | Document | Purpose |
 |----------|---------|
-| [STANDARD-v1.2.0.md](spec/STANDARD-v1.2.0.md) | Formal specification (Candidate Standard, accepted by [RFC-0005](spec/RFC-0005-tool-calling-hosts.md) to [RFC-0011](spec/RFC-0011-shell-like-tools-and-os-boundary.md); it carries the amendments [RFC-0013](spec/RFC-0013-override-actor-profile-versions-and-grounding-scope.md), a Draft, proposes) |
+| [STANDARD-v1.2.0.md](spec/STANDARD-v1.2.0.md) | Formal specification (Candidate Standard, accepted by [RFC-0005](spec/RFC-0005-tool-calling-hosts.md) to [RFC-0011](spec/RFC-0011-shell-like-tools-and-os-boundary.md) and [RFC-0013](spec/RFC-0013-override-actor-profile-versions-and-grounding-scope.md)) |
 | [STANDARD-v1.1.0.md](spec/STANDARD-v1.1.0.md) | Released specification (Standard) |
 | [STANDARD-v1.0.0.md](spec/STANDARD-v1.0.0.md) | Earlier specification (Supported) |
 | [CONFORMANCE.md](spec/CONFORMANCE.md) | Conformance levels and testing |
@@ -581,4 +581,4 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines and [spec/GOVERNANCE.md](s
 
 ---
 
-**Status:** Candidate Standard v1.2.0 (accepted by RFC-0005 to RFC-0011, not yet released); v1.1.0, released 2026-10-28, is the released Standard; v1.0.0, released 2026-01-24, is Supported. [GOVERNANCE](spec/GOVERNANCE.md#standard-versions) defines these statuses.
+**Status:** Candidate Standard v1.2.0 (accepted by RFC-0005 to RFC-0011 and RFC-0013, not yet released); v1.1.0, released 2026-10-28, is the released Standard; v1.0.0, released 2026-01-24, is Supported. [GOVERNANCE](spec/GOVERNANCE.md#standard-versions) defines these statuses.

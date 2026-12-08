@@ -22,12 +22,16 @@ SemVer:
   - Alternatives
   - Backward compatibility analysis
   - Conformance test updates
-- An RFC is open for review for at least 14 days before it is Accepted, and
-  its acceptance needs the approval of at least one maintainer named in
-  `.github/CODEOWNERS`. An Accepted RFC's header records both, ending the
-  window on its `**Date:**`:
+- An RFC is open for review for at least 14 days before it is Accepted,
+  unless a maintainer named in `.github/CODEOWNERS` closes the window
+  early. Its acceptance needs the approval of at least one such maintainer.
+  An Accepted RFC's header records both, ending the window on its
+  `**Date:**`:
   `**Review window:** YYYY-MM-DD to YYYY-MM-DD` and
-  `**Accepted by:** @<login>`. `tools/validate_rfcs.py` checks them in CI.
+  `**Accepted by:** @<login>`. A window closed early, shorter than 14 days,
+  also records the reason on its own line:
+  `**Window closed early:** <reason>`. `tools/validate_rfcs.py` checks
+  these lines in CI.
   RFC-0001 and RFC-0003 to RFC-0011 were Accepted before this rule and
   carry neither line.
 - A change to a capability's safety flags or to a `requires`, `precedes` or
@@ -36,7 +40,7 @@ SemVer:
   one at the latest release tag and fails in CI when such a change keeps the
   MAJOR version.
 - A new version of a domain profile raises its `version` as STANDARD
-  §5.21.2 says, a rule that binds once RFC-0013 is Accepted.
+  §5.21.2 says (RFC-0013).
   `tools/check_profile_versions.py` compares each shipped profile with the
   one at the latest release tag and fails in CI when the version does not
   rise enough.

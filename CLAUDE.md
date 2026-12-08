@@ -47,7 +47,9 @@ python tools/validate_rfcs.py
 ```
 An Accepted RFC's header records `**Review window:**` (at least 14 days,
 ending on its `**Date:**`) and `**Accepted by:**` (a maintainer that
-`.github/CODEOWNERS` names); RFC-0001 and RFC-0003 to RFC-0011 are exempt.
+`.github/CODEOWNERS` names); a shorter window, which only a maintainer
+may close, needs a `**Window closed early:** <reason>` line. RFC-0001 and
+RFC-0003 to RFC-0011 are exempt.
 
 ### Check the ontology version against the latest release (STANDARD §11.6)
 ```bash

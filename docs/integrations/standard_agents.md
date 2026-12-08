@@ -1489,8 +1489,8 @@ continued instead of restarted.
   which lists every change from 1.1.0 by RFC, was walked against
   each concern, D.1 to D.10 at commit `541b076` on 1 December 2026. The
   concern files list 231 of the 319 rows as changed by a 1.2.0 section, each
-  with the section and the effect; an effect that names RFC-0013 is a Draft
-  amendment, which binds once that RFC is Accepted. The Standard Agents
+  with the section and the effect; an effect that names RFC-0013 is one
+  of that RFC's amendments, Accepted on 8 December 2026. The Standard Agents
   side was checked again at commit `f462a67`: no file under `content/`
   changed, and the quoted passages of the types are unchanged in 0.45.13.
   The two findings files are kept as the same record: their references cite

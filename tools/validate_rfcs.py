@@ -12,10 +12,12 @@ Validates:
 3) Status / Target / Date metadata are present and well-formed
 4) Every section GOVERNANCE requires is present and non-empty
 5) Repository paths referenced by the RFC actually exist
-6) An Accepted RFC records its review window, of at least 14 days and ending
-   on its Date, and who accepted it: at least one maintainer named in
-   .github/CODEOWNERS (spec/GOVERNANCE.md, "Decision-making"). The RFCs
-   accepted before that rule (ACCEPTED_BEFORE_REVIEW_RULE) are exempt.
+6) An Accepted RFC records its review window, ending on its Date, and who
+   accepted it: at least one maintainer named in .github/CODEOWNERS
+   (spec/GOVERNANCE.md, "Decision-making"). The window is at least 14 days,
+   unless a maintainer closed it early: then the header records the reason
+   on a '**Window closed early:**' line that is not empty. The RFCs accepted
+   before that rule (ACCEPTED_BEFORE_REVIEW_RULE) are exempt.
 
 Usage:
 - python3 tools/validate_rfcs.py
@@ -45,11 +47,13 @@ DATE_PATTERN = re.compile(r"^\*\*Date:\*\*\s*(\d{4}-\d{2}-\d{2})\s*$")
 REVIEW_WINDOW_PATTERN = re.compile(
     r"^\*\*Review window:\*\*\s*(\d{4}-\d{2}-\d{2}) to (\d{4}-\d{2}-\d{2})\s*$"
 )
+CLOSED_EARLY_PATTERN = re.compile(r"^\*\*Window closed early:\*\*(.*)$")
 ACCEPTED_BY_PATTERN = re.compile(r"^\*\*Accepted by:\*\*\s*(.*?)\s*$")
 HANDLE_PATTERN = re.compile(r"@[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?")
 
 # spec/GOVERNANCE.md: an RFC is open for review for at least this many days
-# before it is Accepted, and acceptance needs this many maintainers.
+# before it is Accepted, unless a maintainer closes the window early and the
+# header records why, and acceptance needs this many maintainers.
 MIN_REVIEW_DAYS = 14
 MIN_APPROVERS = 1
 CODEOWNERS = ROOT / ".github" / "CODEOWNERS"
@@ -174,10 +178,21 @@ def validate_review(
             errors.append(f"[{name}] Review window has an invalid date")
         else:
             days = (accepted - opened).days
-            if days < MIN_REVIEW_DAYS:
+            reason = next(
+                (
+                    m.group(1).strip()
+                    for line in header
+                    if (m := CLOSED_EARLY_PATTERN.match(line))
+                ),
+                "",
+            )
+            if days < 0:
+                errors.append(f"[{name}] Review window ends before it opens")
+            elif days < MIN_REVIEW_DAYS and not reason:
                 errors.append(
                     f"[{name}] Review window is {days} days; acceptance needs at "
-                    f"least {MIN_REVIEW_DAYS}"
+                    f"least {MIN_REVIEW_DAYS}, or a '**Window closed early:** "
+                    "<reason>' line in the header when a maintainer closed it early"
                 )
             date_value = next(
                 (m.group(1) for line in header if (m := DATE_PATTERN.match(line))),

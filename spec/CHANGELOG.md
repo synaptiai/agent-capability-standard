@@ -4,14 +4,13 @@ This changelog tracks changes to the **Agent Capability Standard specification**
 
 ## v1.2.0 (Candidate Standard, unreleased)
 
-### Added — Standard v1.2.0 (Candidate Standard), RFC-0005 to RFC-0011
+### Added — Standard v1.2.0 (Candidate Standard), RFC-0005 to RFC-0011 and RFC-0013
 - **[STANDARD-v1.2.0](STANDARD-v1.2.0.md)** with ontology 2.2.0. Every change
   is backward compatible: a workflow valid under 1.1.0 is valid under 1.2.0
   and runs the same way unless its host opts in to a new feature, and a
   change that would invalidate a 1.1 workflow is phased in as a warning.
   v1.0.0 and v1.1.0 remain supported. Appendix D of v1.2.0 lists every
-  change; D.1 to D.9 follow the RFCs below, RFC-0005 to RFC-0011 Accepted
-  and RFC-0013 a Draft whose amendments the text carries:
+  change; D.1 to D.9 follow the RFCs below, all Accepted:
   - **[RFC-0005](RFC-0005-tool-calling-hosts.md)**, tool-calling hosts
     (§5.18, D.1): tool bindings, unbound and composite tools, checkpoints
     and approval over calls, refusals and records, text-only results, the
@@ -56,7 +55,7 @@ This changelog tracks changes to the **Agent Capability Standard specification**
     refuses other hosts. The statement schema's required member
     `shell_tools` names each tool's boundary or `"none"`.
   - **[RFC-0013](RFC-0013-override-actor-profile-versions-and-grounding-scope.md)**
-    (Draft; binds once Accepted), override actors, profile versions and the scope of grounding (§3.1,
+    override actors, profile versions and the scope of grounding (§3.1,
     §5.20, §5.21.2, §7.2, §7.3, §8.4, §10.3, D.9): every manual override
     names its actor identity, cites evidence and is recorded before it
     takes effect, a trust model may require a person

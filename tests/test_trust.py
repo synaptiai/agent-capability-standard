@@ -629,7 +629,7 @@ def test_merge_trust_weights_keeps_the_lowest_per_key() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Manual overrides (§8.4, as RFC-0013 proposes it)
+# Manual overrides (§8.4, as RFC-0013 states it)
 # ---------------------------------------------------------------------------
 
 
