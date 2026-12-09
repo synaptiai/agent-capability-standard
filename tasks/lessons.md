@@ -375,3 +375,15 @@ sweep, add a slot and a site-drawn figure (`spec-slots.ts`,
 `spec-tail-figures.ts` or a module like `spec-tool-figures.ts`), never a
 diagram in the Standard's text. Run `npm test` in `site/` before
 measuring, not only the build and the sweep.
+
+## Every choice that belongs to the maintainer goes through a question
+
+**Pattern.** After the 3.0.0 release, whether to take #79 and #83 off the
+old milestones was left as a line at the end of a status report
+("offered, not answered"). The maintainer had asked several times for
+such decisions to be put to them as questions.
+
+**Rule.** When a choice is the maintainer's (milestones, labels, closing
+or keeping an issue, repository settings, scope), look up the current
+state, then ask with AskUserQuestion: the options, what each changes, and
+a recommendation. Never park it in prose as an offer or an open item.

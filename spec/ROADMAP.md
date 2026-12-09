@@ -119,7 +119,7 @@ flowchart TB
 
 ## Next
 
-Planned work is tracked in three
+Planned work is tracked in
 [GitHub milestones](https://github.com/synaptiai/agent-capability-standard/milestones).
 The open items are listed below.
 
