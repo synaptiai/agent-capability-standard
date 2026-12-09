@@ -448,10 +448,12 @@ findings file and the PVC review, checked against the tree.
       project `grounded-agency`, owner `synaptiai`, repository
       `agent-capability-standard`, workflow `release.yml`, environment
       `pypi`.
-- [ ] npm token ready. Open: `NPM_PUBLISH_ENABLED` is `true`
-      (9 December 2026); the repository has no `NPM_TOKEN`, and
-      `@synaptiai/acs-core` is not on npm. Publishing waits until the
-      maintainer can sign in to npm. The release notes say npm receives 0.1.0 from the
+- [ ] npm token ready. Open: the repository has no `NPM_TOKEN`, and
+      `NPM_PUBLISH_ENABLED` is `false` (9 December 2026), so the npm
+      workflow does a dry run; `@synaptiai/acs-core` is not on npm.
+      Publishing waits until the maintainer can sign in to npm: add the
+      token, set the variable to `true`, then rerun the workflow for
+      `acs-core-v0.1.0`. The release notes say npm receives 0.1.0 from the
       tag `acs-core-v0.1.0` once publishing is enabled.
 
 *Phase B (8 December 2026).*
