@@ -434,23 +434,26 @@ findings file and the PVC review, checked against the tree.
       nothing of medium severity or higher, or until round 12. Rounds 9
       to 12 ran; each confirmed medium defects, so the review ended at
       round 12 without converging.
-- [ ] Triage of all open issues. Open: 51 issues were open on
-      8 December 2026; triage them before the tag.
+- [x] Triage of all open issues: none blocked the release
+      (8 December 2026).
 
 *Maintainer setup before the tag.*
-- [ ] GitHub environment `pypi`. It exists and allows only the tags
+- [x] GitHub environment `pypi`. It exists and allows only the tags
       `v*` (8 December 2026). Release by pushing the annotated tag
       `v3.0.0`: a run started by hand runs on `main`, which the
       environment refuses, so its PyPI upload would fail after the tag
       and the GitHub Release exist. To release by hand, add `main` to the
       environment first.
-- [ ] PyPI pending trusted publisher in the organization `synapti`:
+- [x] PyPI pending trusted publisher in the organization `synapti`:
       project `grounded-agency`, owner `synaptiai`, repository
       `agent-capability-standard`, workflow `release.yml`, environment
       `pypi`.
-- [ ] npm token ready. Open: the repository has no `NPM_TOKEN` and no
-      `NPM_PUBLISH_ENABLED` (8 December 2026), and `@synaptiai/acs-core`
-      is not on npm. The release notes say npm receives 0.1.0 from the
+- [ ] npm token ready. Open: the repository has no `NPM_TOKEN`, and
+      `NPM_PUBLISH_ENABLED` is `false` (9 December 2026), so the npm
+      workflow does a dry run; `@synaptiai/acs-core` is not on npm.
+      Publishing waits until the maintainer can sign in to npm: add the
+      token, set the variable to `true`, then rerun the workflow for
+      `acs-core-v0.1.0`. The release notes say npm receives 0.1.0 from the
       tag `acs-core-v0.1.0` once publishing is enabled.
 
 *Phase B (8 December 2026).*
@@ -458,7 +461,7 @@ findings file and the PVC review, checked against the tree.
       early by the maintainer's decision.
 
 *Phase C (release day).*
-- [ ] Release pull request:
+- [x] Release pull request (#257):
   - [x] plugin 3.0.0 and Python package 0.2.0 (`plugin.json`,
         `pyproject.toml`, `__version__`);
   - [x] the roadmap;
@@ -477,13 +480,15 @@ findings file and the PVC review, checked against the tree.
   - [x] delete the "not yet published" clauses and their "until then"
         sentences in the install documentation and the CHANGELOG entry
         (`git grep -n "not yet published" -- '*.md' ':!tasks'`).
-- [ ] Tag `v3.0.0`.
-- [ ] Install `grounded-agency` from PyPI and check it.
-- [ ] npm: dry run, token, publish, then install and check.
-- [ ] Marketplace pull request.
-- [ ] Close #77 and #56; comment on #83 (it stays open for Go and Java)
+- [x] Tag `v3.0.0`: GitHub Release published on 9 December 2026.
+- [x] Install `grounded-agency` 0.2.0 from PyPI and check it.
+- [ ] npm: dry run, token, publish, then install and check. The dry
+      run passed; the rest waits for the token (#138).
+- [x] Marketplace pull request (synaptiai/synapti-marketplace#386).
+- [x] Close #77 and #56; comment on #83 (it stays open for Go and Java)
       and #113.
-- [ ] Check the live site.
+- [x] Check the live site: plugin 3.0.0 and Standard 1.2.0
+      (9 December 2026).
 
 ## Round 2: fix our side, pull request, merge
 
