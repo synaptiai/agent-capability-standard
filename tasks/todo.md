@@ -378,8 +378,8 @@ findings file and the PVC review, checked against the tree.
     3 December 2026; the decisions are in
     `docs/reviews/2026-11-27_rfc-open-questions.md`, and each RFC's "Open
     questions" section marks its questions.
-    - [ ] Record the decisions in the RFCs and the table, and file the new
-          issues (#151).
+    - [x] Record the decisions in the RFCs and the table, and file the new
+          issues (#151, closed on 3 December 2026).
     - RFCs to write for Standard 1.3.0, by working name: runs and
       triggers; audit records; checkpoint and send; delegation and
       inquiry; evidence and grounding; taint marking (#169); retention
@@ -1132,10 +1132,9 @@ cited on #114 and here); CHANGELOG split by release; a release workflow.
   CLAUDE.md and the runbook document it.
 - [x] CI green; #116 merged as a merge commit (`c0bc9be`); #114 and #115
   closed by it.
-- [ ] Tag and release: this session's git proxy refuses tag pushes (403,
-  only the working branch). User chose a manual trigger: release.yml gains
-  `workflow_dispatch` (creates the annotated tag on main's head, then
-  publishes); follow-up PR, merge, run it, check the Release.
+- [x] Tag and release: v2.0.0 was released on 29 October 2026, through
+  `release.yml`'s manual trigger (`workflow_dispatch`), because that
+  session's git proxy refused tag pushes.
 
 
 # H8: dependencies to latest; Python 3.14/3.15 only (user, 2026-11-11)
